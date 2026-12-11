@@ -1,0 +1,169 @@
+// The data the Rust side hands the window: rows, sidebar entries,
+// sheet items and the rest.
+
+export struct SideItem {
+    // 0 section, 1 source, 2 label, 3 gap, 4 a favorite
+    kind: int,
+    label: string,
+    // A second line under the label: the kawaii themes' Japanese names.
+    sub: string,
+    count: string,
+    icon: string,
+    active: bool,
+    // sources: 0 watching, 1 scanning, 2 missing, 3 idle
+    dot: int,
+}
+
+export struct Row {
+    // 0 track, 1 album, 2 artist, 3 folder, 4 genre, 5 playlist, 6 station,
+    // 7 podcast, 8 episode, 9 header, 10 info, 11 missing file, 12 setting,
+    // 13 pinned for offline, 14 a download, 15 a button in the list,
+    // 16 a saved mix, 17 a smart playlist, 18 a playlist or album on the
+    // iPod
+    kind: int,
+    num: string,
+    title: string,
+    sub: string,
+    meta: string,
+    right: string,
+    playing: bool,
+    dim: bool,
+    warn: bool,
+    selectable: bool,
+    art: image,
+    has-art: bool,
+    // Its cover is still being read: a shimmer, not the "no cover" mark.
+    wait: bool,
+    downloaded: bool,
+    // Settings rows (kind 12): 1 toggle, 2 choice, 3 number, 4 text,
+    // 5 library folder, 6 add folder, 7 read-only.
+    ctl: int,
+    on: bool,
+    // Its server can't be reached and none of it is kept here.
+    off: bool,
+    // Pinned for offline, and whether it could be.
+    pinned: bool,
+    can-pin: bool,
+    // A mix can start from it.
+    can-mix: bool,
+    // Songs and albums: your rating, 0 to 5. -1 where it doesn't apply.
+    rating: int,
+    // "★★★" after the title, for a rated row.
+    stars: string,
+    // Folders, albums and artists: 1 in Favorites, 0 not. -1 elsewhere.
+    fav: int,
+    // A playlist that can't be renamed or deleted (Hearted songs).
+    fixed: bool,
+    // Picked for a multiple selection.
+    marked: bool,
+    // Inside an open Settings group: 0 no, 1 yes, 2 yes and the group's
+    // last row.
+    nest: int,
+}
+
+// A rule row in the smart playlist editor. `kind` is what the value part
+// looks like: 0 text, 1 number, 2 stars, 3 a range, 4 an age with its
+// unit, 5 a date, 6 nothing. `line` is 0 for a rule, 1 for a rule in a
+// group, 2 for a group's head, whose all or any is `any`.
+export struct SmartRule {
+    line: int,
+    any: bool,
+    field: int,
+    ops: [string],
+    op: int,
+    kind: int,
+    value: string,
+    value2: string,
+    unit: int,
+}
+
+// One entry in the touch menu (the sheet that slides up on a long press).
+// `action` is what the row's right-click menu would send: "play",
+// "go-album", "cover-find". `danger` draws it in the warning color.
+export struct SheetItem {
+    action: string,
+    label: string,
+    icon: string,
+    danger: bool,
+}
+
+// One line on the Info page: a label and its value, or a heading (its
+// label already in capitals). `code` is a path or an id, broken anywhere.
+export struct InfoRow {
+    label: string,
+    value: string,
+    head: bool,
+    code: bool,
+}
+
+// A cover found online, in the picker.
+export struct CoverPick {
+    art: image,
+    has-art: bool,
+    title: string,
+    source: string,
+}
+
+export struct QueueRow {
+    title: string,
+    sub: string,
+    playing: bool,
+    failed: bool,
+    off: bool,
+    marked: bool,
+    art: image,
+    has-art: bool,
+    wait: bool,
+}
+
+// One EQ band as the EQ panel draws it.
+export struct EqBand {
+    // Across the graph, 0 to 1 (20 Hz to 20 kHz on a log scale).
+    x: float,
+    gain: float,
+    label: string,
+    has-gain: bool,
+}
+
+// One knob on a rack unit.
+export struct AmpKnob {
+    label: string,
+    text: string,
+    // 0 to 1 around the dial.
+    pos: float,
+    // The lit part of the dial, as path commands in a 100 x 100 box.
+    arc: string,
+    // A choice (tape speed, compressor style): click steps it.
+    choice: bool,
+}
+
+// One unit in the rack.
+export struct AmpUnit {
+    name: string,
+    on: bool,
+    knobs: [AmpKnob],
+}
+
+// One stage of the sound chain, for the Now Playing page.
+export struct ChainRow {
+    name: string,
+    state: string,
+    // Doing something to the sound right now.
+    on: bool,
+}
+
+export struct Hero {
+    show: bool,
+    // An album's rating, 0 to 5; -1 for other headers.
+    rating: int,
+    // In Favorites: 1, 0, or -1 where it can't be.
+    fav: int,
+    kicker: string,
+    title: string,
+    sub: string,
+    meta: string,
+    art: image,
+    has-art: bool,
+}
+
+// ----- Small parts -----

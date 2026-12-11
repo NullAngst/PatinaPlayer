@@ -1,0 +1,181 @@
+// A tile of the album grid.
+
+import { P, Ui, Icon, Icons, LongPress } from "theme.slint";
+import { Row } from "types.slint";
+import { Cover } from "cover.slint";
+
+export component AlbumTile inherits Rectangle {
+    in property <Row> item;
+    in property <bool> selected;
+    in property <bool> marking;
+    in property <bool> ipod;
+    callback select;
+    callback activate;
+    callback act(string);
+    callback mark(bool);
+    // A long press with a finger: the touch menu, which Rust fills.
+    callback sheet;
+    property <bool> long-fired;
+    property <bool> mod-click;
+    property <length> press-x;
+    property <length> press-y;
+    border-radius: 8px * P.round;
+    // No hover under a finger, as for list rows.
+    background: selected || item.marked ? P.raised : (ta.has-hover && !Ui.touch ? P.hover : transparent);
+    border-width: item.marked ? 2px : 0px;
+    border-color: P.verdigris;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        Rectangle {
+            height: self.width;
+            Cover {
+                width: parent.width;
+                height: parent.height;
+                art: item.art;
+                has-art: item.has-art;
+                waiting: item.wait;
+                empty-icon: item.kind == 2 ? Icons.artists : Icons.disc;
+                radius: 6px;
+                // Its server is away and none of it is kept: faded.
+                opacity: item.off ? 0.35 : 1.0;
+            }
+            // Picked: a check in the corner.
+            if item.marked: Rectangle {
+                x: 6px;
+                y: 6px;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: P.verdigris;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.check;
+                    size: 14px;
+                    stroke: P.on-accent;
+                }
+            }
+            // Pinned for offline: a badge in the corner.
+            if item.pinned: Rectangle {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: P.verdigris;
+                Text {
+                    text: "↓";
+                    color: P.on-accent;
+                    font-size: 13px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        tile-title := Text {
+            text: item.title;
+            overflow: elide;
+            font-size: 13px;
+            font-weight: P.kawaii ? 700 : 600;
+            color: item.playing ? P.accent-text : (item.off ? P.wave : P.text);
+        }
+        // A rated album shows its stars after the artist.
+        tile-sub := Text {
+            text: item.stars != "" ? item.sub + "  " + item.stars : item.sub;
+            overflow: elide;
+            font-size: 12px;
+            color: item.off ? P.wave : P.muted;
+        }
+    }
+    tcm := ContextMenuArea {
+        Menu {
+            // The whole name, when the tile cuts it short.
+            if tile-title.preferred-width > tile-title.width + 0.5px: MenuItem { title: item.title; enabled: false; }
+            if tile-sub.preferred-width > tile-sub.width + 0.5px: MenuItem { title: item.sub; enabled: false; }
+            if tile-title.preferred-width > tile-title.width + 0.5px || tile-sub.preferred-width > tile-sub.width + 0.5px: MenuSeparator {}
+            MenuItem { title: item.marked ? "Unselect" : "Select"; activated => { root.act("select"); } }
+            MenuSeparator {}
+            MenuItem { title: "Play"; activated => { root.act("play"); } }
+            MenuItem { title: "Play next"; activated => { root.act("next"); } }
+            MenuItem { title: "Add to queue"; activated => { root.act("queue"); } }
+            MenuItem { title: "Add to playlist…"; activated => { root.act("playlist"); } }
+            if root.ipod: MenuItem { title: "Send to iPod"; activated => { root.act("ipod"); } }
+            if item.can-mix: MenuItem { title: "Artist mix"; activated => { root.act("mix"); } }
+            if item.kind == 1: MenuItem { title: "View info"; activated => { root.act("info"); } }
+            Menu {
+                title: item.kind == 2 ? "Artist picture" : "Cover art";
+                MenuItem { title: "Find online…"; activated => { root.act("cover-find"); } }
+                MenuItem { title: "From an image file…"; activated => { root.act("cover-file"); } }
+            }
+            // Ratings and favorites.
+            if item.rating >= 0 || item.fav >= 0: MenuSeparator {}
+            if item.rating >= 0: Menu {
+                title: item.rating > 0 ? "Rated " + item.stars : "Rate";
+                MenuItem { title: "★★★★★"; activated => { root.act("rate-5"); } }
+                MenuItem { title: "★★★★"; activated => { root.act("rate-4"); } }
+                MenuItem { title: "★★★"; activated => { root.act("rate-3"); } }
+                MenuItem { title: "★★"; activated => { root.act("rate-2"); } }
+                MenuItem { title: "★"; activated => { root.act("rate-1"); } }
+                MenuItem { title: "No rating"; activated => { root.act("rate-0"); } }
+            }
+            if item.fav >= 0: MenuItem {
+                title: item.fav == 1 ? "Remove from Favorites" : "Add to Favorites";
+                activated => { root.act("fav"); }
+            }
+            if item.can-pin: MenuSeparator {}
+            if item.can-pin: MenuItem {
+                title: item.pinned ? "Stop keeping offline" : "Keep offline";
+                activated => { root.act("pin"); }
+            }
+        }
+        hold := Timer {
+            interval: LongPress.after;
+            running: false;
+            triggered => {
+                self.running = false;
+                if ta.pressed {
+                    root.long-fired = true;
+                    if Ui.touch { root.sheet(); } else { tcm.show({ x: ta.mouse-x, y: ta.mouse-y }); }
+                }
+            }
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                Ui.saw(e);
+                if e.kind == PointerEventKind.down {
+                    root.long-fired = false;
+                    root.mod-click = false;
+                    if e.button == PointerEventButton.left && (e.modifiers.control || e.modifiers.shift) {
+                        root.mod-click = true;
+                        root.mark(e.modifiers.shift);
+                        return;
+                    }
+                    root.select();
+                    if e.button == PointerEventButton.right {
+                        tcm.show({ x: self.mouse-x, y: self.mouse-y });
+                    } else if e.button == PointerEventButton.left && Ui.touch {
+                        root.press-x = self.mouse-x;
+                        root.press-y = self.mouse-y;
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    hold.running = false;
+                }
+            }
+            moved => {
+                if abs(self.mouse-x - root.press-x) > LongPress.slop || abs(self.mouse-y - root.press-y) > LongPress.slop {
+                    hold.running = false;
+                }
+            }
+            clicked => {
+                if root.long-fired || root.mod-click { return; }
+                if root.marking { root.mark(false); } else { root.activate(); }
+            }
+        }
+    }
+}

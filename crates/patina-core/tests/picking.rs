@@ -808,7 +808,7 @@ fn listenbrainz_checks_the_token_and_sends_listens() {
         }
         match r.path.as_str() {
             "/1/validate-token" => {
-                Response::json(json!({"valid": true, "user_name": "zack", "code": 200}))
+                Response::json(json!({"valid": true, "user_name": "user", "code": 200}))
             }
             "/1/submit-listens" => {
                 g.lock()
@@ -838,7 +838,7 @@ fn listenbrainz_checks_the_token_and_sends_listens() {
     wait("refusal", &|| lb.status().problem.is_some());
     assert!(!lb.live());
     lb.set_token("good");
-    wait("the account", &|| lb.status().user == "zack");
+    wait("the account", &|| lb.status().user == "user");
     assert!(lb.live());
 
     let play = patina_core::lastfm::Play {
@@ -883,7 +883,7 @@ fn an_ipod_takes_songs_converts_flac_and_gives_them_back() {
     std::fs::create_dir_all(&mount).unwrap();
     // A 5th generation iPod (video, 30 GB), as libgpod knows it: the last
     // one before the database needed signing with the device's id.
-    g.init(&mount, "MA002", "Zack's iPod").unwrap();
+    g.init(&mount, "MA002", "Someone's iPod").unwrap();
     assert_eq!(
         patina_core::ipod::find_in(
             &format!("/dev/sdz1 {} vfat rw 0 0\n", mount.display()),

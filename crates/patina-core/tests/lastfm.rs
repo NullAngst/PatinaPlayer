@@ -94,7 +94,7 @@ fn lastfm(st: &Mutex<Fm>, r: &Request) -> Response {
         "auth.getToken" => Response::json(json!({"token": "tok123"})),
         "auth.getSession" if !s.approved => err(14, "Unauthorized Token"),
         "auth.getSession" => Response::json(
-            json!({"session": {"name": "zack", "key": "session-key", "subscriber": 0}}),
+            json!({"session": {"name": "user", "key": "session-key", "subscriber": 0}}),
         ),
         "track.updateNowPlaying" => {
             let a = r.get("artist").unwrap_or("").to_string();
@@ -171,8 +171,8 @@ fn play(n: i64) -> Play {
 /// A linked service: the session key already in the secrets file.
 fn linked(dir: &Path, base: &str) -> ScrobbleService {
     let secrets = Arc::new(Secrets::with(None, dir.join("secrets.toml")));
-    secrets.set(SECRET_NAME, "zack", "session-key").unwrap();
-    ScrobbleService::start_with(&dir.join("lib.db"), setup("zack"), secrets, base).unwrap()
+    secrets.set(SECRET_NAME, "user", "session-key").unwrap();
+    ScrobbleService::start_with(&dir.join("lib.db"), setup("user"), secrets, base).unwrap()
 }
 
 #[test]
@@ -202,18 +202,18 @@ fn linking_goes_through_the_approval_page() {
     assert!(svc.status().user.is_empty());
     fm.lock().unwrap().approved = true;
     match svc.events().recv_timeout(Duration::from_secs(10)).unwrap() {
-        ScrobbleEvent::Linked(u) => assert_eq!(u, "zack"),
+        ScrobbleEvent::Linked(u) => assert_eq!(u, "user"),
         other => panic!("{other:?}"),
     }
-    assert_eq!(svc.status().user, "zack");
+    assert_eq!(svc.status().user, "user");
     assert_eq!(
-        secrets.get(SECRET_NAME, "zack").unwrap().as_deref(),
+        secrets.get(SECRET_NAME, "user").unwrap().as_deref(),
         Some("session-key")
     );
     assert_eq!(fm.lock().unwrap().bad_sigs, 0);
     svc.unlink();
     assert!(wait_for(5, || svc.status().user.is_empty()));
-    assert_eq!(secrets.get(SECRET_NAME, "zack").unwrap(), None);
+    assert_eq!(secrets.get(SECRET_NAME, "user").unwrap(), None);
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn scrobbles_wait_out_an_outage_and_keep_their_times() {
     let (base, fm) = stand_in();
     let dir = tempfile::tempdir().unwrap();
     let svc = linked(dir.path(), &base);
-    assert!(wait_for(5, || svc.status().user == "zack"));
+    assert!(wait_for(5, || svc.status().user == "user"));
     fm.lock().unwrap().down = Some(16);
     for n in 0..3 {
         svc.scrobble(play(n));
@@ -262,7 +262,7 @@ fn a_dead_session_keeps_the_queue_for_a_new_link() {
     let (base, fm) = stand_in();
     let dir = tempfile::tempdir().unwrap();
     let svc = linked(dir.path(), &base);
-    assert!(wait_for(5, || svc.status().user == "zack"));
+    assert!(wait_for(5, || svc.status().user == "user"));
     fm.lock().unwrap().down = Some(9);
     svc.scrobble(play(1));
     let ev = svc.events().recv_timeout(Duration::from_secs(5)).unwrap();
@@ -279,7 +279,7 @@ fn love_and_loved() {
     let (base, fm) = stand_in();
     let dir = tempfile::tempdir().unwrap();
     let svc = linked(dir.path(), &base);
-    assert!(wait_for(5, || svc.status().user == "zack"));
+    assert!(wait_for(5, || svc.status().user == "user"));
     svc.love("Nirvana", "Blew", true);
     svc.ask_loved("Nirvana", "Blew");
     match svc.events().recv_timeout(Duration::from_secs(5)).unwrap() {
@@ -333,11 +333,11 @@ fn rig(name: &str, mode: ScrobbleMode, linked_here: bool, song_secs: u32) -> Rig
     let dir = tempfile::tempdir().unwrap();
     let song = dir.path().join("blew.flac");
     tone(&song, song_secs);
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     let sc = ServerConfig {
         name: name.into(),
         url: srv.url.clone(),
-        user: "zack".into(),
+        user: "user".into(),
         kind: ServerKind::Subsonic,
         stream: StreamFormat::Raw,
         bitrate: 192,
@@ -347,8 +347,8 @@ fn rig(name: &str, mode: ScrobbleMode, linked_here: bool, song_secs: u32) -> Rig
     remote::registry().set_client(name, Some(remote::connect(&sc, "pw").unwrap()));
     let secrets = Arc::new(Secrets::with(None, dir.path().join("secrets.toml")));
     let user = if linked_here {
-        secrets.set(SECRET_NAME, "zack", "session-key").unwrap();
-        "zack"
+        secrets.set(SECRET_NAME, "user", "session-key").unwrap();
+        "user"
     } else {
         ""
     };
@@ -507,11 +507,11 @@ fn short_songs_and_podcasts_never_scrobble() {
 
 #[test]
 fn stars_go_to_the_server() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     let sc = ServerConfig {
         name: "StarSrv".into(),
         url: srv.url.clone(),
-        user: "zack".into(),
+        user: "user".into(),
         kind: ServerKind::Subsonic,
         stream: StreamFormat::Raw,
         bitrate: 192,

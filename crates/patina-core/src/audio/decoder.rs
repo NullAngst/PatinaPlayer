@@ -888,6 +888,6 @@ mod tests {
     fn network_detection() {
         assert!(is_network("https://x/stream"));
         assert!(is_network("HTTP://x"));
-        assert!(!is_network("/home/zack/Music/a.flac"));
+        assert!(!is_network("/home/user/Music/a.flac"));
     }
 }

@@ -1,0 +1,70 @@
+//! Your radio stations: saving, deleting, reordering and testing them.
+
+use super::*;
+
+impl Browser {
+    pub(super) fn save_stations(&mut self) {
+        if let Err(e) = config::set_stations(&self.config_path, &self.stations) {
+            self.error(format!("couldn't save stations: {e}"));
+        }
+        self.refresh_section(Section::Radio);
+        self.sync_settings();
+    }
+
+    /// Add a station, or replace station `edit`. Tests it straight away.
+    pub fn save_station(&mut self, edit: Option<usize>, name: &str, url: &str) {
+        let (name, url) = (name.trim(), url.trim());
+        if name.is_empty() || url.is_empty() {
+            return self.error("A station needs a name and a URL");
+        }
+        let st = Station {
+            name: name.to_string(),
+            url: url.to_string(),
+        };
+        match edit {
+            Some(i) if i < self.stations.len() => self.stations[i] = st,
+            _ => self.stations.push(st),
+        }
+        self.save_stations();
+        self.test_station(url.to_string());
+    }
+
+    pub fn delete_station(&mut self, i: usize) {
+        if i < self.stations.len() {
+            let station = self.stations.remove(i);
+            self.save_stations();
+            self.offer_undo(
+                format!("Deleted the station \"{}\"", station.name),
+                undo::Undo::Station { index: i, station },
+            );
+        }
+    }
+
+    /// Move station `i` by `delta`. Returns its new index.
+    pub fn move_station(&mut self, i: usize, delta: isize) -> usize {
+        let to = i as isize + delta;
+        if to < 0 || to as usize >= self.stations.len() || i >= self.stations.len() {
+            return i;
+        }
+        self.stations.swap(i, to as usize);
+        self.save_stations();
+        if let Some(l) = self.level_mut() {
+            l.selected = to as usize;
+        }
+        to as usize
+    }
+
+    /// Resolve and open a station in the background; the result arrives
+    /// through [`poll`](Self::poll) as a note and in `checks`.
+    pub fn test_station(&mut self, url: String) {
+        self.note(format!("Testing {url}"));
+        let tx = self.check_tx.clone();
+        std::thread::spawn(move || {
+            let summary = match crate::radio::check(&url) {
+                Ok(c) => c.summary(),
+                Err(e) => format!("Not working: {e}"),
+            };
+            let _ = tx.send((url, summary));
+        });
+    }
+}

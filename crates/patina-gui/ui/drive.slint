@@ -1,0 +1,312 @@
+// The driving view: big buttons and big text.
+
+import { P, Icons } from "theme.slint";
+import { Row } from "types.slint";
+import { Cover } from "cover.slint";
+
+// A big round button for the Drive screen: easy to hit at a glance.
+export component DriveButton inherits Rectangle {
+    in property <string> icon;
+    in property <length> size: 84px;
+    in property <bool> primary;
+    // Lit: the heart while loved, shuffle while on.
+    in property <bool> lit;
+    // Solid shapes (play, skip, the heart) rather than lines.
+    in property <bool> solid: true;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: self.size;
+    height: self.size;
+    border-radius: self.size / 2;
+    opacity: self.enabled ? 1 : 0.4;
+    background: self.primary
+        ? (dta.pressed ? P.accent-hover : P.verdigris)
+        : (dta.pressed ? P.raised : (self.lit ? P.verdigris-dim : P.surface));
+    border-width: self.primary ? 0px : 1px;
+    border-color: self.lit ? P.verdigris : P.border;
+    property <color> ink: self.primary ? P.on-accent : (self.lit ? P.accent-text : P.text);
+    Path {
+        width: root.size * 0.42;
+        height: root.size * 0.42;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        fill: root.solid ? root.ink : transparent;
+        stroke: root.solid ? transparent : root.ink;
+        stroke-width: 2.4px;
+    }
+    dta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The song on the Drive screen: big type, and a thick bar for where it is.
+export component DriveInfo inherits VerticalLayout {
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <string> remaining;
+    spacing: 8px;
+    Text {
+        text: root.has-track ? root.title : "Nothing playing";
+        horizontal-alignment: center;
+        overflow: elide;
+        font-size: 28px;
+        font-weight: 700;
+        color: P.text;
+    }
+    Text {
+        text: root.artist;
+        horizontal-alignment: center;
+        overflow: elide;
+        font-size: 19px;
+        color: P.muted;
+    }
+    Rectangle { height: 6px; }
+    Rectangle {
+        height: 8px;
+        border-radius: 4px;
+        background: P.raised;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.position, 0, 1);
+            border-radius: 4px;
+            background: P.verdigris;
+        }
+    }
+    HorizontalLayout {
+        Text { text: root.elapsed; font-size: 15px; color: P.muted; font-family: P.mono; }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: root.remaining; font-size: 15px; color: P.muted; font-family: P.mono; }
+    }
+}
+
+// The Drive screen's buttons: skip and play big in the middle, the heart,
+// shuffle and volume under them.
+export component DriveControls inherits VerticalLayout {
+    in property <bool> has-track;
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <int> love-state;
+    in property <float> volume;
+    in property <bool> volume-locked;
+    callback play-pause;
+    callback prev;
+    callback next;
+    callback toggle-shuffle;
+    callback love;
+    callback set-volume(float);
+    spacing: 22px;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 26px;
+        DriveButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.prev;
+            size: 92px;
+            enabled: root.has-track;
+            clicked => { root.prev(); }
+        }
+        DriveButton {
+            icon: root.playing ? Icons.pause : Icons.play;
+            size: 124px;
+            primary: true;
+            enabled: root.has-track;
+            clicked => { root.play-pause(); }
+        }
+        DriveButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.next;
+            size: 92px;
+            enabled: root.has-track;
+            clicked => { root.next(); }
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 18px;
+        if root.love-state > 0: DriveButton {
+            icon: Icons.heart;
+            size: 68px;
+            lit: root.love-state == 2;
+            solid: root.love-state == 2;
+            clicked => { root.love(); }
+        }
+        DriveButton {
+            icon: Icons.shuffle;
+            size: 68px;
+            solid: false;
+            lit: root.shuffle;
+            clicked => { root.toggle-shuffle(); }
+        }
+        DriveButton {
+            icon: Icons.volume-low;
+            size: 68px;
+            solid: false;
+            enabled: !root.volume-locked;
+            clicked => { root.set-volume(max(0, root.volume - 0.1)); }
+        }
+        DriveButton {
+            icon: Icons.volume;
+            size: 68px;
+            solid: false;
+            enabled: !root.volume-locked;
+            clicked => { root.set-volume(min(1, root.volume + 0.1)); }
+        }
+    }
+}
+
+// The car screen in the app: Minimal UX while driving. What Android Auto
+// shows, and no more: the cover, the song, where it is, and buttons a
+// thumb finds without looking twice. Swipe anywhere for the next or the
+// previous song.
+export component DriveView inherits Rectangle {
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <image> art;
+    in property <bool> has-art;
+    in property <bool> playing;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <string> remaining;
+    in property <bool> shuffle;
+    in property <int> love-state;
+    in property <float> volume;
+    in property <bool> volume-locked;
+    callback play-pause;
+    callback prev;
+    callback next;
+    callback toggle-shuffle;
+    callback love;
+    callback set-volume(float);
+    // Back to the whole app, until driving ends.
+    callback leave;
+    property <bool> wide: self.width > self.height * 1.15;
+    // Room for the cover: what the rest leaves.
+    property <length> cover: self.wide
+        ? max(120px, min(self.height - 48px, self.width * 0.42))
+        : max(120px, min(self.width - 48px, self.height - 470px, 520px));
+    property <length> slide: swipe.swiping ? swipe.current-position.x - swipe.pressed-position.x : 0px;
+    background: P.bg;
+    // Swallow taps that miss a button, so nothing behind reacts.
+    TouchArea {}
+
+    swipe := SwipeGestureHandler {
+        handle-swipe-left: root.has-track;
+        handle-swipe-right: root.has-track;
+        swiped => {
+            if self.current-position.x - self.pressed-position.x < -60px {
+                root.next();
+            } else if self.current-position.x - self.pressed-position.x > 60px {
+                root.prev();
+            }
+        }
+
+        // Top: the way back to the whole app.
+        Rectangle {
+            x: parent.width - self.width - 16px;
+            y: 12px;
+            width: 132px;
+            height: 44px;
+            z: 2;
+            border-radius: 22px;
+            background: lta.pressed ? P.raised : P.surface;
+            border-width: 1px;
+            border-color: P.border;
+            Text {
+                text: "Full app";
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 15px;
+                font-weight: 600;
+                color: P.text;
+            }
+            lta := TouchArea { clicked => { root.leave(); } }
+        }
+
+        GridLayout {
+            padding: 20px;
+            padding-top: 64px;
+            spacing: 18px;
+            // The cover, beside everything else on a wide screen and
+            // above it on a tall one.
+            Row {
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: root.cover;
+                        height: root.cover;
+                        Cover {
+                            x: root.slide;
+                            opacity: 1 - min(0.6, abs(root.slide) / root.cover);
+                            width: root.cover;
+                            height: root.cover;
+                            art: root.art;
+                            has-art: root.has-art;
+                            radius: 18px;
+                        }
+                    }
+                }
+                if root.wide: VerticalLayout {
+                    alignment: center;
+                    spacing: 18px;
+                    horizontal-stretch: 1;
+                    DriveInfo {
+                        has-track: root.has-track;
+                        title: root.title;
+                        artist: root.artist;
+                        position: root.position;
+                        elapsed: root.elapsed;
+                        remaining: root.remaining;
+                    }
+                    DriveControls {
+                        has-track: root.has-track;
+                        playing: root.playing;
+                        shuffle: root.shuffle;
+                        love-state: root.love-state;
+                        volume: root.volume;
+                        volume-locked: root.volume-locked;
+                        play-pause => { root.play-pause(); }
+                        prev => { root.prev(); }
+                        next => { root.next(); }
+                        toggle-shuffle => { root.toggle-shuffle(); }
+                        love => { root.love(); }
+                        set-volume(v) => { root.set-volume(v); }
+                    }
+                }
+            }
+            if !root.wide: Row {
+                DriveInfo {
+                    has-track: root.has-track;
+                    title: root.title;
+                    artist: root.artist;
+                    position: root.position;
+                    elapsed: root.elapsed;
+                    remaining: root.remaining;
+                }
+            }
+            if !root.wide: Row {
+                DriveControls {
+                    has-track: root.has-track;
+                    playing: root.playing;
+                    shuffle: root.shuffle;
+                    love-state: root.love-state;
+                    volume: root.volume;
+                    volume-locked: root.volume-locked;
+                    play-pause => { root.play-pause(); }
+                    prev => { root.prev(); }
+                    next => { root.next(); }
+                    toggle-shuffle => { root.toggle-shuffle(); }
+                    love => { root.love(); }
+                    set-volume(v) => { root.set-volume(v); }
+                }
+            }
+        }
+    }
+}

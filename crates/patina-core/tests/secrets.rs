@@ -258,29 +258,29 @@ fn passwords_go_in_the_keyring_not_the_file() {
     let s = Secrets::with(Some(connect(&bus)), file.clone());
     assert!(s.has_keyring());
 
-    assert_eq!(s.get("https://music.example", "zack").unwrap(), None);
+    assert_eq!(s.get("https://music.example", "user").unwrap(), None);
     assert_eq!(
-        s.set("https://music.example", "zack", "hunter2").unwrap(),
+        s.set("https://music.example", "user", "hunter2").unwrap(),
         Stored::Keyring
     );
     assert!(!file.exists(), "nothing written to disk");
     assert_eq!(
-        s.get("https://music.example", "zack").unwrap().as_deref(),
+        s.get("https://music.example", "user").unwrap().as_deref(),
         Some("hunter2")
     );
     // Saving again replaces it rather than piling up items.
-    s.set("https://music.example", "zack", "correct horse")
+    s.set("https://music.example", "user", "correct horse")
         .unwrap();
     assert_eq!(store.lock().unwrap().items.len(), 1);
     assert_eq!(
-        s.get("https://music.example", "zack").unwrap().as_deref(),
+        s.get("https://music.example", "user").unwrap().as_deref(),
         Some("correct horse")
     );
     // Other users and servers don't see it.
     assert_eq!(s.get("https://music.example", "someone").unwrap(), None);
 
-    s.delete("https://music.example", "zack").unwrap();
-    assert_eq!(s.get("https://music.example", "zack").unwrap(), None);
+    s.delete("https://music.example", "user").unwrap();
+    assert_eq!(s.get("https://music.example", "user").unwrap(), None);
     assert!(store.lock().unwrap().items.is_empty());
 }
 

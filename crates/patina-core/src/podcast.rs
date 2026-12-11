@@ -379,7 +379,7 @@ mod tests {
   <title>Rust Decay</title>
   <link>https://example.com</link>
   <description>&lt;p&gt;About &amp;amp; things&lt;/p&gt;</description>
-  <itunes:author>Zack</itunes:author>
+  <itunes:author>Someone</itunes:author>
   <item>
     <title>Episode 2</title>
     <guid>ep-2</guid>
@@ -401,7 +401,7 @@ mod tests {
     fn parses_feed() {
         let f = parse_feed(FEED.as_bytes()).unwrap();
         assert_eq!(f.title.as_deref(), Some("Rust Decay"));
-        assert_eq!(f.author.as_deref(), Some("Zack"));
+        assert_eq!(f.author.as_deref(), Some("Someone"));
         assert_eq!(f.episodes.len(), 2, "the item without audio is skipped");
         let e2 = &f.episodes[0];
         assert_eq!(e2.guid, "ep-2");

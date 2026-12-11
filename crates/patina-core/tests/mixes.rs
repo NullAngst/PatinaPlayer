@@ -34,7 +34,7 @@ fn add(srv: &Subsonic, name: &str, db: &Path) {
     let sc = ServerConfig {
         name: name.into(),
         url: srv.url.clone(),
-        user: "zack".into(),
+        user: "user".into(),
         kind: ServerKind::Subsonic,
         stream: StreamFormat::Raw,
         bitrate: 192,
@@ -84,8 +84,8 @@ fn two_genres(srv: &Subsonic) {
 #[test]
 fn genre_mixes_take_albums_with_every_genre_once_each() {
     let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let a = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
-    let b = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let a = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let b = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     two_genres(&a);
     two_genres(&b);
     let dir = tempfile::tempdir().unwrap();
@@ -135,7 +135,7 @@ fn genre_mixes_take_albums_with_every_genre_once_each() {
 #[test]
 fn artist_mixes_draw_on_the_servers_similar_artists_and_go_on() {
     let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     srv.state.lock().unwrap().similar_artists.insert(
         "Nirvana".into(),
         vec!["My Bloody Valentine".into(), "Not In Your Library".into()],
@@ -187,7 +187,7 @@ fn artist_mixes_draw_on_the_servers_similar_artists_and_go_on() {
 fn track_mixes_ask_the_server_then_last_fm_then_your_tags() {
     let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
     // The server knows: Blew is like the Loveless songs.
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     srv.state
         .lock()
         .unwrap()
@@ -235,7 +235,7 @@ fn track_mixes_ask_the_server_then_last_fm_then_your_tags() {
             }
         }
     }));
-    let srv2 = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv2 = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     let dir2 = tempfile::tempdir().unwrap();
     let db2 = dir2.path().join("lib.db");
     let _s2 = Servers(vec!["MixT2".into()]);
@@ -289,7 +289,7 @@ fn saved_mixes_play_again_and_show_in_the_sidebar() {
     use patina_core::config::Config;
     use patina_core::{Backend, OutputConfig, Player, PlayerConfig};
     let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     srv.state
         .lock()
         .unwrap()

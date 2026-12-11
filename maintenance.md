@@ -19,7 +19,7 @@ THE TESTS NEED A FEW GIGABYTES FREE FOR THE BUILD DIRECTORY. With debug info the
 
 ## 2.5. Smart playlists stay injection-proof
 
-`cargo test -p patina-core --test picking cannot_inject` throws SQL injection payloads and random rule strings at the smart playlist code. If you or anyone changes `crates/patina-core/src/library/smart.rs`, run it. The rule for that file: a value from the user only ever reaches SQL through `self.arg(...)`, which makes it a bound `?N` parameter. NEVER PUT A USER'S VALUE INTO THE SQL TEXT WITH `format!`. The only things `format!` may put into that SQL are the fixed strings in the code and numbers the code produced itself.
+`cargo test -p patina-core --test picking cannot_inject` throws SQL injection payloads and random rule strings at the smart playlist code. If you or anyone changes `crates/patina-core/src/library/smart/sql.rs` (or the rest of `library/smart`), run it. The rule for that file: a value from the user only ever reaches SQL through `self.arg(...)`, which makes it a bound `?N` parameter. NEVER PUT A USER'S VALUE INTO THE SQL TEXT WITH `format!`. The only things `format!` may put into that SQL are the fixed strings in the code and numbers the code produced itself.
 
 ## 3. The Servers workflow
 

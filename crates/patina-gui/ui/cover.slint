@@ -1,0 +1,186 @@
+// Covers and what's drawn with them: the cover itself, the backdrop's
+// wash, panel grounds, the visualizer and the cover menu.
+
+import { P, Ui, Tint, Icon, Icons, LongPress } from "theme.slint";
+import { Shimmer } from "controls.slint";
+
+export component Cover inherits Rectangle {
+    in property <image> art;
+    in property <bool> has-art;
+    in property <length> radius: 6px;
+    // Round, for an artist's picture.
+    in property <bool> round;
+    // What shows when there's no picture.
+    in property <string> empty-icon: Icons.disc;
+    // The picture is still being read.
+    in property <bool> waiting;
+    border-radius: root.round ? min(self.width, self.height) / 2 : radius * P.round;
+    background: P.raised;
+    border-width: has-art ? 0px : 1px;
+    border-color: P.border;
+    clip: true;
+    if has-art: Image {
+        source: art;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    if !has-art && waiting: Shimmer {
+        width: parent.width;
+        height: parent.height;
+    }
+    if !has-art && !waiting: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.empty-icon;
+        size: min(parent.width, parent.height) * 0.35;
+        stroke: P.wave;
+        stroke-width: 1.2px;
+    }
+}
+
+// The playing song's cover, blurred, washed over the theme: the blur is
+// done in Rust on a small copy, and drawn stretched, which softens it
+// further. A gradient down to the theme's own ground keeps text readable
+// over a bright cover.
+export component Wash inherits Rectangle {
+    in property <image> art;
+    // 0.1 to 1.
+    in property <float> strength: 0.6;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.art;
+        image-fit: cover;
+        image-rendering: smooth;
+        opacity: root.strength;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg,
+            P.bg.with-alpha(max(P.wash-veil, 0.2 * (1 - root.strength))) 0%,
+            P.bg.with-alpha(max(P.wash-veil, 0.9 - 0.3 * root.strength)) 100%);
+    }
+}
+
+// The ground of a side panel that covers the view (a phone, a narrow
+// window). Beside the list on a wide window a panel can let the backdrop
+// through, but over the list that let the rows show through too, under
+// the lyrics. This is solid: the theme's ground, the cover backdrop drawn
+// again lined up with the window's own, then the panel's tint, so it
+// matches the rest of the screen without the list showing.
+export component PanelGround inherits Rectangle {
+    in property <bool> wash;
+    in property <image> art;
+    in property <float> strength;
+    // The window's top left corner, from this panel's, and its size.
+    in property <length> win-x;
+    in property <length> win-y;
+    in property <length> win-w;
+    in property <length> win-h;
+    background: P.bg;
+    clip: true;
+    if root.wash: Wash {
+        x: root.win-x;
+        y: root.win-y;
+        width: root.win-w;
+        height: root.win-h;
+        art: root.art;
+        strength: root.strength;
+    }
+    Rectangle { background: P.panel; }
+}
+
+// What's playing, drawn over Now Playing's cover: 1 bars, 2 mirrored
+// bars, 3 oscilloscope, 4 a ring of rays. A dark veil under it keeps it
+// readable over any cover. The wave and the ring are path commands in a
+// 100 by 100 box, from Rust.
+export component Visualizer inherits Rectangle {
+    in property <int> style;
+    in property <[float]> bars;
+    in property <string> wave;
+    in property <string> ring;
+    in property <length> radius;
+    clip: true;
+    border-radius: root.radius;
+    background: #000000.with-alpha(root.style == 4 ? 0.4 : 0.58);
+    property <length> bw: (self.width - 16px) / max(1, root.bars.length);
+    for v[i] in root.bars: Rectangle {
+        visible: root.style == 1 || root.style == 2;
+        x: 8px + i * root.bw + root.bw * 0.14;
+        width: root.bw * 0.72;
+        height: max(2px, v * (root.height - 24px));
+        y: root.style == 2 ? (root.height - self.height) / 2 : root.height - 12px - self.height;
+        border-radius: min(self.width / 2, 3px);
+        background: Tint.accent;
+        opacity: 0.55 + 0.45 * v;
+    }
+    if root.style == 3: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.wave;
+        stroke: Tint.accent;
+        stroke-width: 2.5px;
+    }
+    if root.style == 4: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.ring;
+        stroke: Tint.accent;
+        stroke-width: 3px;
+    }
+}
+
+// Right-click a cover, or press and hold it on a touch screen: find one
+// online, or use an image file. Laid over the cover.
+export component CoverMenu inherits Rectangle {
+    callback act(string);
+    // A plain click or tap, not one that opened the menu.
+    callback clicked;
+    cma := ContextMenuArea {
+        Menu {
+            MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
+            MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
+        }
+        hold := Timer {
+            interval: LongPress.after;
+            running: false;
+            triggered => {
+                self.running = false;
+                if ta.pressed {
+                    ta.held = true;
+                    cma.show({ x: ta.mouse-x, y: ta.mouse-y });
+                }
+            }
+        }
+        ta := TouchArea {
+            in-out property <bool> held;
+            clicked => {
+                if self.held {
+                    self.held = false;
+                } else {
+                    root.clicked();
+                }
+            }
+            pointer-event(e) => {
+                Ui.saw(e);
+                if e.kind == PointerEventKind.down {
+                    self.held = false;
+                    if e.button == PointerEventButton.right {
+                        cma.show({ x: self.mouse-x, y: self.mouse-y });
+                    } else if e.button == PointerEventButton.left && Ui.touch {
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    hold.running = false;
+                }
+            }
+        }
+    }
+}

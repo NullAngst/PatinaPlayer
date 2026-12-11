@@ -73,7 +73,7 @@ fn rig(name: &str, cfg: CacheConfig, body: Option<Vec<u8>>) -> Rig {
 }
 
 fn rig_on(flavor: Flavor, name: &str, cfg: CacheConfig, body: Option<Vec<u8>>) -> Rig {
-    let srv = Subsonic::start(flavor, "zack", "pw", None);
+    let srv = Subsonic::start(flavor, "user", "pw", None);
     if let Some(b) = body {
         let mut st = srv.state.lock().unwrap();
         for a in &mut st.albums {
@@ -86,7 +86,7 @@ fn rig_on(flavor: Flavor, name: &str, cfg: CacheConfig, body: Option<Vec<u8>>) -
     let sc = ServerConfig {
         name: name.into(),
         url: srv.url.clone(),
-        user: "zack".into(),
+        user: "user".into(),
         kind: ServerKind::Subsonic,
         stream: StreamFormat::Raw,
         bitrate: 192,

@@ -101,7 +101,7 @@ fn names(b: &Browser) -> Vec<String> {
 
 #[test]
 fn a_server_is_added_synced_used_and_removed() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "listener", "pw", None);
     let Setup {
         _dir,
         mut b,
@@ -109,7 +109,7 @@ fn a_server_is_added_synced_used_and_removed() {
     } = setup();
 
     // A wrong password doesn't get saved.
-    b.add_server("Home", &srv.url, "zack", "nope");
+    b.add_server("Home", &srv.url, "listener", "nope");
     wait(&mut b, "the refusal", |b| {
         b.take_notes()
             .iter()
@@ -117,7 +117,7 @@ fn a_server_is_added_synced_used_and_removed() {
     });
     assert!(b.config.servers.is_empty());
 
-    b.add_server("Home", &srv.url, "zack", "pw");
+    b.add_server("Home", &srv.url, "listener", "pw");
     wait(&mut b, "the sync", |b| {
         b.servers
             .iter()
@@ -265,7 +265,7 @@ fn a_server_is_added_synced_used_and_removed() {
             .contains("[[server]]")
     );
     let secrets = std::fs::read_to_string(_dir.path().join("secrets.toml")).unwrap_or_default();
-    assert!(!secrets.contains("zack"), "{secrets}");
+    assert!(!secrets.contains("listener"), "{secrets}");
     b.player.send(Command::Quit);
 }
 

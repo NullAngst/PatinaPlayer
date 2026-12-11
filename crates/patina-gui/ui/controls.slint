@@ -1,0 +1,479 @@
+// Small controls used all over: buttons, chips, badges, tooltips, the
+// switch, the scroll arrows and the letter scrubber.
+
+import { P, Ui, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
+
+// Goes inside (or over) a text that may be cut short. Right-click, or a
+// long press, shows the whole text when it is cut. A plain click still
+// does whatever `tapped` does; the release that ends a long press doesn't.
+export component PeekArea inherits TouchArea {
+    in property <string> full;
+    in property <bool> cut;
+    callback tapped;
+    // Any press, before anything else: rows use it to select.
+    callback down;
+    property <bool> fired;
+    property <length> press-x;
+    property <length> press-y;
+    function peek(mx: length, my: length) {
+        Peek.show(root.full, root.absolute-position.x + mx, root.absolute-position.y + my);
+    }
+    hold := Timer {
+        interval: LongPress.after;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.pressed && root.cut {
+                root.fired = true;
+                root.peek(root.press-x, root.press-y);
+            }
+        }
+    }
+    pointer-event(e) => {
+        Ui.saw(e);
+        if e.kind == PointerEventKind.down {
+            root.fired = false;
+            root.down();
+            if e.button == PointerEventButton.right {
+                if root.cut { root.peek(self.mouse-x, self.mouse-y); }
+            } else if e.button == PointerEventButton.left {
+                root.press-x = self.mouse-x;
+                root.press-y = self.mouse-y;
+                hold.running = false;
+                hold.running = root.cut;
+            }
+        }
+        if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+            hold.running = false;
+        }
+    }
+    moved => {
+        if abs(self.mouse-x - root.press-x) > LongPress.slop || abs(self.mouse-y - root.press-y) > LongPress.slop {
+            hold.running = false;
+        }
+    }
+    clicked => {
+        if !root.fired { root.tapped(); }
+    }
+}
+
+// ----- Data from Rust -----
+
+// A tooltip with the window's own look, for buttons that only show an
+// icon. Slint shows it after the pointer rests a moment, and not on touch.
+export component Tip inherits Rectangle {
+    in property <string> text;
+    border-radius: 6px * P.round;
+    border-width: 1px;
+    border-color: P.border;
+    background: P.raised;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: P.shadow;
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        Text { text: root.text; font-size: 12px; color: P.text; }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> filled: false;
+    in property <bool> active: false;
+    // The color it lights up in when active.
+    in property <color> tint: P.verdigris;
+    in property <bool> enabled: true;
+    in property <length> icon-size: 18px;
+    in property <string> tip;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px * P.round;
+    border-width: 1px;
+    border-color: ta.has-hover && enabled ? P.border : transparent;
+    accessible-role: button;
+    accessible-label: tip;
+    accessible-action-default => { if enabled { clicked(); } }
+    if !filled: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: icon;
+        size: icon-size;
+        stroke: !enabled ? P.border : (active ? root.tint : (ta.has-hover ? P.text : P.muted));
+    }
+    if filled: FilledIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: icon;
+        size: icon-size;
+        fill: !enabled ? P.border : (active ? root.tint : (ta.has-hover ? P.text : P.muted));
+    }
+    ta := TouchArea {
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { if enabled { root.clicked(); } }
+    }
+    if root.tip != "" && !Ui.touch: Tooltip {
+        Tip { text: root.tip; }
+    }
+}
+
+// A row of buttons that scrolls sideways when it doesn't fit, instead of
+// making everything around it wider. A row that won't fit used to push
+// the whole view (header and all) past the right edge of a phone.
+// The arrow at the edge of a row that scrolls sideways.
+export component EdgeArrow inherits Rectangle {
+    in property <string> icon;
+    callback clicked;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: P.raised;
+    border-width: 1px;
+    border-color: P.border;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: P.shadow;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        size: 14px;
+        stroke: P.text;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HScroll inherits Rectangle {
+    in property <length> spacing: 8px;
+    in property <LayoutAlignment> align: start;
+    min-width: 0px;
+    preferred-width: row.preferred-width;
+    height: row.preferred-height;
+    // More past either edge: a small arrow there says so, and a tap on it
+    // scrolls that way. Without it, a cut-off chip looked like the end.
+    property <bool> more-right: fl.content-width > fl.width + 1px && fl.content-x > fl.width - fl.content-width + 1px;
+    property <bool> more-left: fl.content-x < -1px;
+    fl := Flickable {
+        width: root.width;
+        height: root.height;
+        content-width: max(self.width, row.preferred-width);
+        content-height: self.height;
+        animate content-x { duration: 220ms; easing: ease-out; }
+        row := HorizontalLayout {
+            width: fl.content-width;
+            height: root.height;
+            spacing: root.spacing;
+            alignment: root.align;
+            @children
+        }
+    }
+    if root.more-right: EdgeArrow {
+        x: root.width - self.width;
+        y: (root.height - self.height) / 2;
+        icon: Icons.forward;
+        clicked => { fl.content-x = max(fl.width - fl.content-width, fl.content-x - fl.width * 0.7); }
+    }
+    if root.more-left: EdgeArrow {
+        x: 0px;
+        y: (root.height - self.height) / 2;
+        icon: Icons.back;
+        clicked => { fl.content-x = min(0px, fl.content-x + fl.width * 0.7); }
+    }
+}
+
+// The letter scrubber down the right edge of a long A to Z list: press or
+// drag on it and the list jumps to that letter. The letters are the ones
+// the list has, from the app.
+export component Scrubber inherits Rectangle {
+    in property <[string]> letters;
+    // The letter's index, when it's pressed or dragged onto.
+    callback jump(int);
+    // A new letter under the finger: the app buzzes.
+    callback tick;
+    property <int> at: -1;
+    property <length> step: self.height / max(1, root.letters.length);
+    width: 22px;
+    border-radius: 11px;
+    background: ta.pressed ? P.raised : transparent;
+    function pick(y: length) {
+        if root.letters.length == 0 { return; }
+        if clamp(floor(y / root.step), 0, root.letters.length - 1) != root.at {
+            root.at = clamp(floor(y / root.step), 0, root.letters.length - 1);
+            root.jump(root.at);
+            root.tick();
+        }
+    }
+    for l[i] in root.letters: Text {
+        x: 0px;
+        y: i * root.step;
+        width: root.width;
+        height: root.step;
+        text: l;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: clamp(root.step * 0.75, 7px, 11px);
+        font-weight: i == root.at && ta.pressed ? 800 : 600;
+        color: i == root.at && ta.pressed ? P.accent-text : P.muted;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        changed pressed => {
+            if self.pressed { root.pick(self.mouse-y); } else { root.at = -1; }
+        }
+        moved => { if self.pressed { root.pick(self.mouse-y); } }
+    }
+    // The letter, big, beside the finger while it's held.
+    if ta.pressed && root.at >= 0: Rectangle {
+        x: -60px;
+        y: clamp(root.at * root.step + root.step / 2 - 24px, 0px, root.height - 48px);
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: P.verdigris;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: P.shadow;
+        Text {
+            text: root.at < root.letters.length ? root.letters[root.at] : "";
+            font-size: 22px;
+            font-weight: 700;
+            color: P.on-accent;
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active: false;
+    in property <bool> danger: false;
+    in property <bool> primary: false;
+    in property <length> h: 32px;
+    callback clicked;
+    // Narrow windows: the icon alone, for chips that have one.
+    in property <bool> icon-only: false;
+    // What a right-click or long press shows when the label is cut short
+    // (or hidden, on an icon-only chip).
+    in property <string> peek: text;
+    // A caret after the label: a choice that opens a list. Drawn, since
+    // "▾" isn't in Inter and Android has no fallback font for it.
+    in property <bool> drop: false;
+    height: h;
+    border-radius: 6px * P.round;
+    border-width: 1px;
+    // Kawaii buttons sit on a pressed-in edge.
+    drop-shadow-offset-y: primary && P.kawaii ? 3px : 0px;
+    drop-shadow-color: primary && P.kawaii ? P.accent-edge : transparent;
+    border-color: primary ? P.verdigris : (danger ? P.copper-dim : (active ? P.verdigris-dim : P.border));
+    background: primary ? (ta.has-hover ? P.accent-hover : P.verdigris) : (ta.has-hover ? P.chip-hover : P.raised);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    // Sized by the icon and label alone. Without these the tooltip's text
+    // counts too, and an icon-only chip comes out as wide as its label.
+    min-width: hl.min-width;
+    preferred-width: hl.preferred-width;
+    hl := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+        if icon != "": Rectangle {
+            width: 15px;
+            Icon {
+            y: (parent.height - self.height) / 2;
+            d: root.icon;
+            size: 15px;
+            stroke: primary ? P.on-accent : (danger ? P.copper : (active ? P.verdigris : P.text));
+            }
+        }
+        if !(root.icon-only && root.icon != ""): Text {
+            text: root.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: 12.5px;
+            font-weight: primary || P.kawaii ? 700 : 400;
+            color: primary ? P.on-accent : (danger ? P.copper : (active ? P.accent-text : P.text));
+        }
+        if root.drop: Rectangle {
+            width: 11px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                d: Icons.chevron-down;
+                size: 11px;
+                stroke: P.muted;
+            }
+        }
+    }
+    // The label at its full width, unseen, to tell whether it fits.
+    measure := Text {
+        width: 0px;
+        height: 0px;
+        visible: false;
+        text: root.text;
+        font-size: 12.5px;
+        font-weight: primary || P.kawaii ? 700 : 400;
+    }
+    ta := PeekArea {
+        mouse-cursor: pointer;
+        full: root.peek;
+        cut: (root.icon-only && root.icon != "")
+            || measure.preferred-width > root.width - 24px - (root.icon != "" ? 22px : 0px) - (root.drop ? 18px : 0px) + 0.5px;
+        tapped => { root.clicked(); }
+    }
+    if root.icon-only && root.icon != "" && !Ui.touch: Tooltip {
+        Tip { text: root.peek; }
+    }
+}
+
+// "…": the actions that don't fit on a phone, as a menu.
+export component MoreChip inherits Rectangle {
+    in property <[string]> actions;
+    in property <[string]> labels;
+    in property <length> h: 32px;
+    callback picked(string);
+    width: self.h + 4px;
+    height: self.h;
+    mcm := ContextMenuArea {
+        Menu {
+            for a[i] in root.actions: MenuItem {
+                title: root.labels[i];
+                activated => { root.picked(a); }
+            }
+        }
+        Chip {
+            width: parent.width;
+            h: root.h;
+            text: "More";
+            icon: Icons.more;
+            icon-only: true;
+            clicked => { mcm.show({ x: 0px, y: root.h + 4px }); }
+        }
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> fg: P.muted;
+    height: 20px;
+    width: t.preferred-width + 16px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: P.border;
+    t := Text {
+        text: root.text;
+        font-family: P.mono;
+        font-size: 11px;
+        color: root.fg;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// The sleep timer: a moon that opens the timer's menu on a click (and on
+// a right-click or long press, like any menu). Lit while a timer runs.
+export component SleepButton inherits Rectangle {
+    in property <bool> active;
+    // Time left, or "end of song".
+    in property <string> label;
+    // A live stream has no end, so no "End of this song".
+    in property <bool> live;
+    callback act(string);
+    width: 36px;
+    height: 36px;
+    scm := ContextMenuArea {
+        Menu {
+            if root.active: MenuItem { title: root.label == "end of song" ? "Pausing at the end of this song" : "Pausing in " + root.label; enabled: false; }
+            if root.active: MenuSeparator {}
+            MenuItem { title: "15 minutes"; activated => { root.act("15"); } }
+            MenuItem { title: "30 minutes"; activated => { root.act("30"); } }
+            MenuItem { title: "45 minutes"; activated => { root.act("45"); } }
+            MenuItem { title: "1 hour"; activated => { root.act("60"); } }
+            MenuItem { title: "1 hour 30 minutes"; activated => { root.act("90"); } }
+            if !root.live: MenuItem { title: "End of this song"; activated => { root.act("end"); } }
+            MenuItem { title: "Custom time…"; activated => { root.act("custom"); } }
+            if root.active: MenuSeparator {}
+            if root.active: MenuItem { title: "Turn off"; activated => { root.act("off"); } }
+        }
+        IconButton {
+            icon: Icons.sleep;
+            tip: root.active ? "Sleep timer: " + root.label : "Sleep timer";
+            active: root.active;
+            clicked => { scm.show({ x: 0px, y: 0px }); }
+        }
+    }
+}
+
+// A soft pulse where something is still loading.
+export component Shimmer inherits Rectangle {
+    in property <length> radius: 0px;
+    in property <float> dim: 1;
+    border-radius: radius;
+    background: P.border;
+    opacity: (0.35 + 0.25 * sin(animation-tick() / 1ms * 0.3deg)) * dim;
+}
+
+// Rows standing in for a section that's still being read.
+export component SkeletonRows inherits VerticalLayout {
+    in property <bool> thumbs: true;
+    padding-top: 6px;
+    spacing: 0px;
+    for w[i] in [0.62, 0.48, 0.71, 0.55, 0.66, 0.42, 0.58, 0.69, 0.5, 0.6]: HorizontalLayout {
+        height: 44px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: start;
+        if root.thumbs: Shimmer {
+            y: 7px;
+            width: 30px;
+            height: 30px;
+            radius: 4px * P.round;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            Shimmer {
+                width: 320px * w;
+                height: 10px;
+                radius: 5px;
+            }
+            Shimmer {
+                width: 200px * w;
+                height: 8px;
+                radius: 4px;
+                dim: 0.7;
+            }
+        }
+    }
+}
+
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: on ? P.verdigris : P.raised;
+    border-width: 1px;
+    border-color: on ? P.verdigris : P.border;
+    accessible-role: switch;
+    accessible-checked: on;
+    accessible-action-default => { toggled(); }
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        y: 2px;
+        x: root.on ? root.width - self.width - 3px : 3px;
+        background: root.on ? P.on-accent : P.muted;
+        animate x { duration: 120ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}

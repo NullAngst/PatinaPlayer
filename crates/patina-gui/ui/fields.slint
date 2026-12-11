@@ -1,0 +1,420 @@
+// Text fields, pickers and the seek and volume bars.
+
+import { P, Ui, Icon, FilledIcon, Icons, LongPress } from "theme.slint";
+
+// Speed and silence skipping for a podcast, on its speed chip. A click
+// steps the speed (or opens the menu where `tap-opens`); a right click
+// or a long press opens the menu.
+export component SpeedMenu inherits Rectangle {
+    in property <float> tempo: 1;
+    in property <bool> trim;
+    in property <bool> tap-opens;
+    callback clicked;
+    callback set-speed(float);
+    callback toggle-trim;
+    cma := ContextMenuArea {
+        Menu {
+            for v in [0.8, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0]: MenuItem {
+                title: (v == 1 ? "Normal speed" : v + "x") + (abs(root.tempo - v) < 0.05 ? "  (now)" : "");
+                activated => { root.set-speed(v); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.trim ? "Skip silence: on" : "Skip silence: off";
+                activated => { root.toggle-trim(); }
+            }
+        }
+        hold := Timer {
+            interval: LongPress.after;
+            running: false;
+            triggered => {
+                self.running = false;
+                if ta.pressed {
+                    ta.held = true;
+                    cma.show({ x: ta.mouse-x, y: ta.mouse-y });
+                }
+            }
+        }
+        ta := TouchArea {
+            in-out property <bool> held;
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                Ui.saw(e);
+                if e.kind == PointerEventKind.down {
+                    self.held = false;
+                    if e.button == PointerEventButton.right {
+                        cma.show({ x: self.mouse-x, y: self.mouse-y });
+                    } else if e.button == PointerEventButton.left && Ui.touch && !root.tap-opens {
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    hold.running = false;
+                }
+            }
+            clicked => {
+                if self.held {
+                    self.held = false;
+                } else if root.tap-opens {
+                    cma.show({ x: self.mouse-x, y: self.mouse-y });
+                } else {
+                    root.clicked();
+                }
+            }
+        }
+    }
+}
+
+// Seek or volume bar. While dragging, it shows the drag position and only
+// reports on release when `live` is off, so a seek happens once.
+export component Bar inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <bool> live: false;
+    in property <color> fill: P.verdigris;
+    in property <length> knob: 14px;
+    in property <string> label;
+    // Show the knob all the time, not just on hover (touch screens have
+    // no hover).
+    in property <bool> show-knob: false;
+    // The mouse wheel moves it (live bars only).
+    in property <bool> wheel: true;
+    callback changed(float);
+    property <float> drag: 0;
+    property <bool> dragging: ta.pressed && enabled;
+    property <float> shown: dragging ? drag : value;
+    height: 18px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value * 100) + "%";
+    Rectangle {
+        y: (parent.height - 6px) / 2;
+        height: 6px;
+        border-radius: 3px;
+        background: enabled ? P.wave : P.border;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.shown, 0, 1);
+            border-radius: 3px;
+            background: root.enabled ? root.fill : transparent;
+        }
+    }
+    // Kawaii: a heart that's always there.
+    if enabled && P.kawaii: FilledIcon {
+        x: parent.width * clamp(root.shown, 0, 1) - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        d: Icons.heart;
+        size: root.knob + 6px;
+        fill: (ta.has-hover || root.dragging) ? P.accent-text : P.verdigris;
+    }
+    if enabled && !P.kawaii && (ta.has-hover || dragging || show-knob): Rectangle {
+        x: parent.width * clamp(root.shown, 0, 1) - root.knob / 2;
+        y: (parent.height - root.knob) / 2;
+        width: root.knob;
+        height: root.knob;
+        border-radius: root.knob / 2;
+        background: P.text;
+    }
+    ta := TouchArea {
+        mouse-cursor: enabled ? pointer : default;
+        pointer-event(e) => {
+            Ui.saw(e);
+            if !enabled { return; }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag = clamp(self.mouse-x / self.width, 0, 1);
+                if root.live { root.changed(root.drag); }
+            }
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && !root.live {
+                root.changed(root.drag);
+            }
+        }
+        moved => {
+            if !enabled { return; }
+            root.drag = clamp(self.mouse-x / self.width, 0, 1);
+            if root.live { root.changed(root.drag); }
+        }
+        scroll-event(e) => {
+            if !enabled || !root.live || !root.wheel { return reject; }
+            root.changed(clamp(root.value + (e.delta-y > 0 ? 0.05 : -0.05), 0, 1));
+            accept
+        }
+    }
+}
+
+// The volume as a tall slider, for the popup on a touch screen: drag up
+// or down anywhere on it, or tap a spot. Big enough for a thumb.
+export component VBar inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <color> fill: P.verdigris;
+    in property <string> label;
+    callback changed(float);
+    property <float> drag: 0;
+    property <bool> dragging: ta.pressed && enabled;
+    property <float> shown: clamp(dragging ? drag : value, 0, 1);
+    // Room top and bottom so the knob stays on the slider at the ends.
+    property <length> pad: 14px;
+    property <length> run: self.height - 2 * self.pad;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value * 100) + "%";
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.pad;
+        width: 10px;
+        height: root.run;
+        border-radius: 5px;
+        background: root.enabled ? P.wave : P.border;
+        Rectangle {
+            y: parent.height * (1 - root.shown);
+            height: parent.height - self.y;
+            border-radius: 5px;
+            background: root.enabled ? root.fill : transparent;
+        }
+    }
+    if root.enabled: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.pad + root.run * (1 - root.shown) - self.height / 2;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: P.text;
+        border-width: 2px;
+        border-color: P.raised;
+    }
+    ta := TouchArea {
+        function at(my: length) -> float {
+            return clamp(1 - (my - root.pad) / root.run, 0, 1);
+        }
+        pointer-event(e) => {
+            Ui.saw(e);
+            if !root.enabled { return; }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag = self.at(self.mouse-y);
+                root.changed(root.drag);
+            }
+        }
+        moved => {
+            if !root.enabled { return; }
+            root.drag = self.at(self.mouse-y);
+            root.changed(root.drag);
+        }
+    }
+}
+
+// A one-line text input that scrolls sideways with the cursor, the way
+// std-widgets' LineEdit does: a plain TextInput just runs off its edge,
+// so the end of a long URL could be neither seen nor reached.
+export component ScrollingInput inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <length> font-size <=> ti.font-size;
+    in property <InputType> input-type <=> ti.input-type;
+    in property <bool> enabled <=> ti.enabled;
+    out property <bool> has-focus: ti.has-focus;
+    callback accepted;
+    callback edited;
+    callback key-pressed(KeyEvent) -> EventResult;
+    public function select-all() { ti.select-all(); }
+    public function set-selection-offsets(anchor: int, cursor: int) {
+        ti.set-selection-offsets(anchor, cursor);
+    }
+    clip: true;
+    forward-focus: ti;
+    ti := TextInput {
+        property <length> scroll-x;
+        x: min(0px, max(root.width - self.width - self.text-cursor-width, self.scroll-x));
+        width: max(root.width - self.text-cursor-width, self.preferred-width);
+        height: root.height;
+        color: P.text;
+        selection-background-color: P.verdigris-dim;
+        vertical-alignment: center;
+        single-line: true;
+        cursor-position-changed(pos) => {
+            if pos.x + self.scroll-x < 0px {
+                self.scroll-x = -pos.x;
+            } else if pos.x + self.scroll-x > root.width - self.text-cursor-width {
+                self.scroll-x = root.width - pos.x - self.text-cursor-width;
+            }
+        }
+        accepted => { root.accepted(); }
+        edited => { root.edited(); }
+        key-pressed(e) => { root.key-pressed(e) }
+    }
+}
+
+export component Field inherits Rectangle {
+    in property <string> label;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> autofocus: false;
+    // Passwords: dots on screen.
+    in property <bool> secret: false;
+    callback accepted;
+    callback edited(string);
+    public function focus-field() { ti.focus(); }
+    // Cursor at the end, so a prefilled "~/" or value is added to, not
+    // typed in front of.
+    init => {
+        if autofocus {
+            ti.focus();
+            ti.set-selection-offsets(ti.text.character-count * 4, ti.text.character-count * 4);
+        }
+    }
+    height: 58px;
+    VerticalLayout {
+        spacing: 6px;
+        Text { text: root.label; font-size: 12px; color: P.muted; }
+        Rectangle {
+            height: 36px;
+            border-radius: 6px * P.round;
+            border-width: 1px;
+            border-color: ti.has-focus ? P.verdigris-dim : P.border;
+            background: P.bg;
+            // The text scrolls sideways inside this to keep the cursor in
+            // view, so a long URL can be typed and read to its end.
+            ti := ScrollingInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text <=> root.text;
+                    font-size: 13px;
+                    input-type: root.secret ? InputType.password : InputType.text;
+                    accepted => { root.accepted(); }
+                    edited => { root.edited(self.text); }
+            }
+            if ti.text == "": Text {
+                x: 10px;
+                text: root.placeholder;
+                color: P.wave;
+                vertical-alignment: center;
+                font-size: 13px;
+            }
+        }
+    }
+}
+
+// ----- Rows -----
+
+// A menu button: shows the choice, opens the list on a click.
+export component Pick inherits Rectangle {
+    in property <[string]> options;
+    in property <int> index;
+    callback picked(int);
+    height: 32px;
+    min-width: 60px;
+    border-radius: 6px * P.round;
+    border-width: 1px;
+    border-color: P.border;
+    background: ta.has-hover ? P.chip-hover : P.raised;
+    accessible-role: combobox;
+    accessible-value: root.options[root.index];
+    // Rows in the list, taller for a finger.
+    property <length> row-h: Ui.touch ? 40px : 30px;
+    // The list's height: all of it, or what fits between the system bars.
+    property <length> pop-h: min(root.options.length * root.row-h + 8px, Ui.win-h - Ui.inset-top - Ui.inset-bottom - 16px);
+    // Under the button, or as far up as it takes to stay clear of the
+    // bottom bar (on a phone the app draws under it).
+    property <length> pop-y: min(root.height + 2px, Ui.win-h - Ui.inset-bottom - 8px - root.pop-h - root.absolute-position.y);
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.options[root.index];
+            overflow: elide;
+            font-size: 13px;
+            color: P.text;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 11px;
+            Icon { y: (parent.height - self.height) / 2; d: Icons.chevron-down; size: 11px; stroke: P.muted; }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { pop.show(); }
+    }
+    // A list of our own rather than a Menu: a Menu doesn't scroll, so a
+    // long one (the smart playlist fields) ran off a phone's screen with
+    // its ends out of reach. This one stays between the system bars,
+    // scrolls, and opens with the current choice in view.
+    // Only a click outside closes it: the default closes on any release,
+    // so lifting the finger at the end of a scroll shut the list before
+    // anything could be picked. A choice closes it itself.
+    pop := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: 0px;
+        y: root.pop-y;
+        width: max(root.width, 160px);
+        height: root.pop-h;
+        Rectangle {
+            background: P.surface;
+            border-radius: 8px * P.round;
+            border-width: 1px;
+            border-color: P.border;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: P.shadow;
+            clip: true;
+            fl := Flickable {
+                y: 4px;
+                height: parent.height - 8px;
+                content-height: root.options.length * root.row-h;
+                content-y: -clamp(root.index * root.row-h - (self.height - root.row-h) / 2, 0px, max(0px, self.content-height - self.height));
+                for o[i] in root.options: Rectangle {
+                    y: i * root.row-h;
+                    height: root.row-h;
+                    background: ita.has-hover ? P.chip-hover : (i == root.index ? P.raised : transparent);
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text: o;
+                        overflow: elide;
+                        font-size: 13px;
+                        color: i == root.index ? P.verdigris : P.text;
+                        vertical-alignment: center;
+                    }
+                    ita := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.picked(i);
+                            pop.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A one-line box for a rule's value.
+export component SmallField inherits Rectangle {
+    in property <string> initial;
+    in property <string> placeholder;
+    callback edited(string);
+    callback accepted;
+    height: 32px;
+    min-width: 50px;
+    border-radius: 6px * P.round;
+    border-width: 1px;
+    border-color: si.has-focus ? P.verdigris-dim : P.border;
+    background: P.bg;
+    si := ScrollingInput {
+        x: 8px;
+        width: parent.width - 16px;
+        text: root.initial;
+        font-size: 13px;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+    }
+    if si.text == "": Text {
+        x: 8px;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: 13px;
+        color: P.wave;
+        vertical-alignment: center;
+    }
+}

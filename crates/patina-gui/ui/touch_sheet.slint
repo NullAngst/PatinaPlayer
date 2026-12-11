@@ -1,0 +1,137 @@
+// The sheet a long press opens on a touch screen: the song or album on
+// top, big buttons, the stars, then the rest of the menu as full-width
+// rows. Back or a tap outside closes it.
+
+import { Icon, P } from "theme.slint";
+import { SheetItem } from "types.slint";
+
+export component TouchSheet inherits Rectangle {
+    in property <[SheetItem]> sheet-items;
+    in-out property <bool> sheet-open;
+    callback sheet-pick(string);
+    in property <[SheetItem]> sheet-quick;
+    in property <int> sheet-rating;
+    in property <string> sheet-sub;
+    in property <string> sheet-title;
+    // Give the keyboard back to the window.
+    callback refocus();
+
+    TouchArea {
+        clicked => { root.sheet-open = false; root.refocus(); }
+    }
+    sheet := Rectangle {
+        property <length> w: min(parent.width, 560px);
+        x: (parent.width - self.w) / 2;
+        width: self.w;
+        height: min(sl.preferred-height, parent.height * 0.85);
+        y: parent.height - self.height;
+        background: P.surface;
+        border-top-left-radius: 16px * P.round;
+        border-top-right-radius: 16px * P.round;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: P.shadow;
+        clip: true;
+        // Takes the presses, so none fall through to the scrim.
+        TouchArea {}
+        sl := VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 10px;
+            padding-bottom: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle { width: 36px; height: 4px; border-radius: 2px; background: P.border; }
+            }
+            Text {
+                text: root.sheet-title;
+                wrap: word-wrap;
+                font-size: 16px;
+                font-weight: 700;
+                color: P.text;
+            }
+            if root.sheet-sub != "": Text {
+                text: root.sheet-sub;
+                wrap: word-wrap;
+                font-size: 12.5px;
+                color: P.muted;
+            }
+            if root.sheet-quick.length > 0: HorizontalLayout {
+                padding-top: 4px;
+                spacing: 6px;
+                for q in root.sheet-quick: Rectangle {
+                    horizontal-stretch: 1;
+                    height: 64px;
+                    border-radius: 12px * P.round;
+                    background: qa.pressed ? P.chip-hover : P.raised;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Icon { d: q.icon; size: 22px; stroke: P.accent-text; }
+                        }
+                        Text {
+                            text: q.label;
+                            horizontal-alignment: center;
+                            font-size: 12px;
+                            color: P.text;
+                            overflow: elide;
+                        }
+                    }
+                    qa := TouchArea {
+                        clicked => { root.sheet-open = false; root.sheet-pick(q.action); root.refocus(); }
+                    }
+                }
+            }
+            if root.sheet-rating >= 0: HorizontalLayout {
+                spacing: 0px;
+                alignment: start;
+                for n in [1, 2, 3, 4, 5]: Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    Text {
+                        text: n <= root.sheet-rating ? "★" : "☆";
+                        font-size: 26px;
+                        color: n <= root.sheet-rating ? P.copper : P.wave;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.sheet-open = false;
+                            root.sheet-pick("rate-" + (n == root.sheet-rating ? 0 : n));
+                            root.refocus();
+                        }
+                    }
+                }
+            }
+            if root.sheet-items.length > 0: Rectangle { height: 1px; background: P.border; }
+            Flickable {
+                vertical-stretch: 1;
+                min-height: min(root.sheet-items.length, 2) * 46px;
+                preferred-height: root.sheet-items.length * 46px;
+                content-height: root.sheet-items.length * 46px;
+                for it[i] in root.sheet-items: Rectangle {
+                    y: i * 46px;
+                    height: 46px;
+                    border-radius: 8px * P.round;
+                    background: ia.pressed ? P.chip-hover : transparent;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: it.label;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        font-size: 14.5px;
+                        color: it.danger ? P.copper : P.text;
+                    }
+                    ia := TouchArea {
+                        clicked => { root.sheet-open = false; root.sheet-pick(it.action); root.refocus(); }
+                    }
+                }
+            }
+        }
+    }
+}

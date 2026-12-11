@@ -904,12 +904,12 @@ mod tests {
 
     #[test]
     fn finds_ipods_in_mounts() {
-        let m = "proc /proc proc rw 0 0\n/dev/sdb2 /run/media/me/ZACK\\040IPOD vfat rw 0 0\n/dev/sda1 / ext4 rw 0 0\n";
+        let m = "proc /proc proc rw 0 0\n/dev/sdb2 /run/media/me/MY\\040IPOD vfat rw 0 0\n/dev/sda1 / ext4 rw 0 0\n";
         let found = find_in(m, |p| p.to_string_lossy().contains("IPOD"));
         assert_eq!(
             found,
             vec![(
-                PathBuf::from("/run/media/me/ZACK IPOD"),
+                PathBuf::from("/run/media/me/MY IPOD"),
                 "/dev/sdb2".to_string()
             )]
         );
