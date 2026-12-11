@@ -40,8 +40,10 @@ pub fn list_devices() -> Vec<HwDevice> {
             continue;
         };
         let (id, card_name) = (id.to_string(), card_name.to_string());
-        for dev in alsa::ctl::DeviceIter::new(&ctl) {
-            let Ok(pi) = ctl.pcm_info(dev as u32, 0, Direction::Playback) else {
+        // An error partway through the list ends it for this card: what
+        // came before it is still listed.
+        for dev in alsa::ctl::PcmDeviceIter::new(&ctl).map_while(Result::ok) {
+            let Ok(pi) = ctl.pcm_info(dev, 0, Direction::Playback) else {
                 continue;
             };
             let pcm_name = pi.get_name().unwrap_or("").to_string();
