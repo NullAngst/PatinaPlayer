@@ -145,6 +145,14 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 3. If the log says pipewire-sys handles FreeBSD itself, the fix went upstream: delete `packaging/pipewire-sys-freebsd.patch`, `packaging/patch-pipewire-freebsd.sh` and the block in `build-freebsd.sh` that calls it, and the paragraph about it in the README. The same goes if FreeBSD's PipeWire port stops renaming `pw_init` (check `multimedia/pipewire/files/` in the ports tree for the `patch-src_pipewire_pipewire_init` file).
 4. Every couple of months, see whether anything else in the build has gone Linux-only: `cargo check` in the FreeBSD job fails first. The usual suspects are new dependencies with `/proc` or `inotify` assumptions.
 
+## 5.17. Version, crash reports, certificates and the network servers
+
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 4.4.0` for `V4.4.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
+3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
+4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
+5. `cargo test -p patina-core --lib http_server control` covers the limits on the remote control and cast servers (header size, slow clients, connection cap).
+
 ## 6. ListenBrainz and Last.fm
 
 1. In Settings, check the ListenBrainz row still shows your user name. If it says the token is refused, make a new one at listenbrainz.org/settings and paste it in.

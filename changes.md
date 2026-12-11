@@ -1,5 +1,22 @@
 # Changes
 
+2026.12.10 - Security patches / Backend overhaul (4.4.0)
+
+* The version the apps report comes from the release tag: `--version`, the User-Agent on every request, Plex, ListenBrainz and Snapcast all said 0.1.0 before. Tags with a capital V work, and the release's smoke test checks the version.
+* config.toml, presets, playlists, smart playlist files, covers and the secrets file are written whole and flushed to disk before they replace the old file. A power cut while the config was being saved could leave it cut short, and the app wouldn't start.
+* A crash writes what happened, with a backtrace, to `crash.txt`, and the next start says where it is. Before, a panic on one of the app's threads went to a stderr nobody sees. A panic no longer takes the window down with it the next time anything touches the queue.
+* Remote control and the cast stream share one small HTTP server with limits: a request has 10 seconds to arrive and 16 KB of headers, and at most 16 connections are open. Anyone on the network could hold connections open forever, or send endless headers. Wrong remote control codes lock out the address that sent them, not everyone. New codes have eight digits.
+* Salts, the remote control code and the device ids come from the system's secure random source. ring is gone: Plex's key uses aws-lc-rs, which HTTPS already builds.
+* Settings, Connections: an extra trusted certificate, for servers with a certificate from your own CA, and on Android, the certificates installed on the phone. Both reach FFmpeg's streams too.
+* Android: only Android Auto, the Assistant, the system and the app itself can browse the library through the media service.
+* PipeWire: a failed start always hands back to ALSA instead of crashing, and the renderer is shared with PipeWire's realtime thread in a way the compiler checks.
+* Answers from the internet (feeds, covers, lyrics, Last.fm, ListenBrainz, plex.tv) are capped in size, and request errors never show their URL, which can carry a login or the Last.fm session key.
+* Packaging scripts pass shellcheck with no warnings, use printf, and pick the newest SDK pieces without parsing `ls`. AppRun uses the AppImage's own APPDIR. The `Cargo.lock` each release was built with goes on the release.
+* Big files split by feature: the window's bridge (7,425 lines) into 37 files, the Slint UI (7,743 lines) into 18 with the sidebar, the bottom bar, the dialogs and the touch sheet taken out of the window, the browser into 16 more, Settings' rows by group, the config, the cache worker, smart playlists, and the terminal app's drawing and keys.
+* The owner's name is out of tests and fixtures, and LRCLIB's User-Agent points at the real project page.
+
+Reasons for changes: a code review of the whole repository.
+
 2026.11.23 - Bug fix (fast scrolling on touch screens)
 
 * Quick flicks scroll the list again. Pull to refresh is gone: Slint's swipe handler, which the pull was built on, holds each touch back while it decides whether it's a swipe, so a fast flick never reached the list, and several fast flicks in a row could start a pull and sync every server. Refresh is a button in Artists, Albums, Songs, Genres, Folders and Playlists now (in the "…" menu on a phone), doing what the pull did. Podcasts keeps its own Refresh.
