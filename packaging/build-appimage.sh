@@ -49,7 +49,7 @@ PKG_CONFIG_PATH="$FFMPEG/lib/pkgconfig" cargo build --release \
     -p patina-gui -p patina-tui \
     --features patina-gui/static-ffmpeg,patina-tui/static-ffmpeg
 if ldd "$BUILD/release/patinaplayer" | grep -q libavcodec; then
-    echo "error: the build linked the system FFmpeg instead of the static one" >&2
+    printf '%s\n' "error: the build linked the system FFmpeg instead of the static one" >&2
     exit 1
 fi
 

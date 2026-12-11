@@ -96,12 +96,24 @@ jobs:
             esac
           done
 
+      # The crate versions this build used, since `cargo update` picks the
+      # newest every run and the repository's Cargo.lock isn't what got
+      # built. Attached to the release beside the AppImage, so a broken
+      # release can be rebuilt exactly: copy it over Cargo.lock and skip
+      # the update. (The APK and FreeBSD jobs update on their own, usually
+      # to the same versions, minutes apart.)
+      - name: Keep the resolved Cargo.lock
+        env:
+          VERSION: ${{ inputs.version }}
+        run: cp Cargo.lock "target/appimage/PatinaPlayer-${VERSION#[vV]}-Cargo.lock"
+
       - uses: actions/upload-artifact@v7
         with:
           name: PatinaPlayer-AppImage
           path: |
             target/appimage/PatinaPlayer-*.AppImage
             target/appimage/PatinaPlayer-*.AppImage.zsync
+            target/appimage/PatinaPlayer-*-Cargo.lock
 
   android:
     runs-on: ubuntu-24.04

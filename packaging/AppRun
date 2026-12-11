@@ -3,7 +3,9 @@
 # app when asked for it:
 #   ./PatinaPlayer-x86_64.AppImage --tui [args]
 #   or a symlink to the AppImage named patinaplayer-tui
-HERE="$(dirname "$(readlink -f "$0")")"
+# The AppImage runtime says where it's mounted. Started some other way
+# (an extracted AppDir), the folder this script is in.
+HERE="${APPDIR:-$(cd "$(dirname "$0")" && pwd -P)}"
 
 # The AppImage runtime puts the name it was started as in ARGV0.
 case "$(basename "${ARGV0:-$0}")" in

@@ -59,7 +59,8 @@ struct Args {
     #[arg(long)]
     shuffle: bool,
 
-    /// Write a log here as well as to stderr.
+    /// Write the log to this file instead of stderr, with more in it
+    /// (info level, rather than warnings only).
     #[arg(long, value_name = "FILE")]
     log: Option<PathBuf>,
 }
