@@ -11,6 +11,7 @@
 //! What devices there are comes from the Java side through
 //! [`set_devices`], since only Java's AudioManager can list them.
 
+use crate::locks::LockExt;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
@@ -48,18 +49,17 @@ static HOOK: Mutex<Option<BitPerfectHook>> = Mutex::new(None);
 /// The output devices there are now. The app calls this whenever Android
 /// says one came or went.
 pub fn set_devices(devices: Vec<AndroidDevice>) {
-    *DEVICES.lock().unwrap() = devices;
+    *DEVICES.locked() = devices;
 }
 
 pub fn set_bit_perfect_hook(hook: BitPerfectHook) {
-    *HOOK.lock().unwrap() = Some(hook);
+    *HOOK.locked() = Some(hook);
 }
 
 /// Devices for the Device setting. The ids are AAudio device ids.
 pub fn list_outputs() -> Vec<OutDevice> {
     DEVICES
-        .lock()
-        .unwrap()
+        .locked()
         .iter()
         .map(|d| OutDevice {
             id: d.id.to_string(),
@@ -71,8 +71,7 @@ pub fn list_outputs() -> Vec<OutDevice> {
 /// USB DACs, for the bit-perfect device setting: `usb:<id>`.
 pub fn list_devices() -> Vec<HwDevice> {
     DEVICES
-        .lock()
-        .unwrap()
+        .locked()
         .iter()
         .filter(|d| d.usb)
         .map(|d| HwDevice {
@@ -104,7 +103,7 @@ impl AAudioOutput {
     pub fn start(cfg: &OutputConfig, mut renderer: Renderer) -> Result<Self, OutputError> {
         // A USB DAC left in bit-perfect mode would play only this app, and
         // only at one format: hand it back to Android's mixer first.
-        if let Some(hook) = HOOK.lock().unwrap().as_ref() {
+        if let Some(hook) = HOOK.locked().as_ref() {
             let _ = hook(-1, 0, 0, 0);
         }
         let sf = renderer.format();
@@ -149,13 +148,12 @@ impl AAudioOutput {
                 AudioCallbackResult::Continue
             }))
             .error_callback(Box::new(move |_s, e| {
-                *err2.lock().unwrap() = Some(format!("AAudio: {e}"));
+                *err2.locked() = Some(format!("AAudio: {e}"));
             }));
         let stream = b.open_stream().map_err(open_error)?;
         stream.request_start().map_err(open_error)?;
         let label = DEVICES
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .find(|d| d.id == stream.device_id())
             .map(|d| d.name.clone())
@@ -173,7 +171,7 @@ impl Output for AAudioOutput {
         format!("AAudio {}", self.label)
     }
     fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
     fn device(&self) -> Option<crate::eq::OutputDevice> {
         // By name: Android hands a device a new id each time it's plugged in.
@@ -231,7 +229,7 @@ impl ExclusiveOutput {
         let want = describe(depth, sf.rate);
         let refuse = |why: String, r: Renderer| -> Refused { Box::new((why, r)) };
         let dev = {
-            let devices = DEVICES.lock().unwrap();
+            let devices = DEVICES.locked();
             let wanted = cfg
                 .bit_perfect_device
                 .as_deref()
@@ -249,7 +247,7 @@ impl ExclusiveOutput {
         // Ask for the DAC's mixer at this format: the system does the rest.
         // Formats that carry the source exactly come first.
         let (exact_list, close_list) = candidates(depth);
-        let guard = HOOK.lock().unwrap();
+        let guard = HOOK.locked();
         let Some(hook) = guard.as_ref() else {
             return Err(refuse(
                 "bit-perfect isn't set up in this build".into(),
@@ -315,7 +313,7 @@ impl ExclusiveOutput {
                     // callback has to fill its buffer, so a short block is
                     // finished with digital silence.
                     let mut w = 0;
-                    if let Ok(mut g) = slot2.try_lock()
+                    if let Some(mut g) = slot2.try_locked()
                         && let Some(r) = g.as_mut()
                     {
                         let block = r.render_exact(n / ch);
@@ -325,16 +323,12 @@ impl ExclusiveOutput {
                     AudioCallbackResult::Continue
                 }))
                 .error_callback(Box::new(move |_s, e| {
-                    *err2.lock().unwrap() = Some(format!("AAudio: {e}"));
+                    *err2.locked() = Some(format!("AAudio: {e}"));
                 }))
                 .open_stream()
         });
         let back = |why: String| -> Refused {
-            let r = slot
-                .lock()
-                .unwrap()
-                .take()
-                .expect("renderer still in its slot");
+            let r = slot.locked().take().expect("renderer still in its slot");
             Box::new((why, r))
         };
         let stream = match opened {
@@ -376,7 +370,7 @@ impl Output for ExclusiveOutput {
         format!("{} {}", self.info.device, self.info.format)
     }
     fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
     fn exclusive(&self) -> Option<ExclusiveInfo> {
         Some(self.info.clone())

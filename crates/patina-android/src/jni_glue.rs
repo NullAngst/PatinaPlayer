@@ -6,6 +6,7 @@
 //! `nativeInit`: a thread Rust started can't look the app's classes up by
 //! name, since it only sees the system's class loader.
 
+use patina_core::locks::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,7 +65,7 @@ static CAN_READ: AtomicBool = AtomicBool::new(false);
 static NEWLY_GRANTED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_player(p: Player) {
-    *PLAYER.lock().unwrap() = Some(p);
+    *PLAYER.locked() = Some(p);
 }
 
 /// True once after the permission to read music is granted, so the app
@@ -107,6 +108,7 @@ pub extern "system" fn Java_dev_patina_player_Native_nativeInit<'local>(
     if let Ok(g) = env.new_global_ref(&class) {
         let _ = NATIVE.set(g);
     }
+    patina_core::extra_certs::set_phone_source(phone_certificates);
 }
 
 /// The media service started with no window (a car connected with the
@@ -176,7 +178,7 @@ pub extern "system" fn Java_dev_patina_player_Native_command<'local>(
         platform::outside_action("love");
         return;
     }
-    let Some(p) = PLAYER.lock().unwrap().clone() else {
+    let Some(p) = PLAYER.locked().clone() else {
         return;
     };
     p.send(match cmd {
@@ -252,12 +254,12 @@ pub extern "system" fn Java_dev_patina_player_Native_pickDone<'local>(
         (_, Some(e)) if !e.is_empty() => Picked::Unavailable(e),
         _ => Picked::Cancelled,
     };
-    let waiting = PICK.lock().unwrap().take();
+    let waiting = PICK.locked().take();
     match waiting {
         Some((w, tx)) if w == what => {
             let _ = tx.send(picked);
         }
-        other => *PICK.lock().unwrap() = other,
+        other => *PICK.locked() = other,
     }
 }
 
@@ -317,7 +319,7 @@ pub extern "system" fn Java_dev_patina_player_Native_promptEdited<'local>(
 static AUTO_LIB: Mutex<Option<patina_core::library::Library>> = Mutex::new(None);
 
 fn auto_children(parent: &str) -> Vec<patina_core::browse::auto::AutoItem> {
-    let mut guard = AUTO_LIB.lock().unwrap();
+    let mut guard = AUTO_LIB.locked();
     if guard.is_none() {
         match patina_core::library::Library::open(&patina_core::config::library_db_path()) {
             Ok(l) => {
@@ -418,7 +420,7 @@ fn car_art_key(art: &CarArt) -> String {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     art.hash(&mut h);
     let key = format!("{:016x}", h.finish());
-    let mut map = CAR_ART.lock().unwrap();
+    let mut map = CAR_ART.locked();
     let map = map.get_or_insert_with(HashMap::new);
     // A long drive through many lists: start over rather than grow
     // forever. The car asks for the lists it shows again.
@@ -440,7 +442,7 @@ pub extern "system" fn Java_dev_patina_player_Native_carArt<'local>(
     key: JString<'local>,
 ) -> jni::sys::jstring {
     let path = opt_string(&mut env, &key).and_then(|k| {
-        let art = CAR_ART.lock().unwrap().as_ref()?.get(&k)?.clone();
+        let art = CAR_ART.locked().as_ref()?.get(&k)?.clone();
         // Only plain keys name files.
         if !k.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
@@ -488,13 +490,13 @@ pub extern "system" fn Java_dev_patina_player_Native_playMediaId<'local>(
 fn pick(what: jint, method: &str) -> Picked {
     let (tx, rx) = mpsc::channel();
     // A pick still open from before (its answer lost) gives way.
-    *PICK.lock().unwrap() = Some((what, tx));
+    *PICK.locked() = Some((what, tx));
     let started = with_java(|env, class| {
         env.call_static_method(class, method, "()V", &[])?;
         Ok(())
     });
     if started.is_none() {
-        PICK.lock().unwrap().take();
+        PICK.locked().take();
         return Picked::Unavailable("The system's picker couldn't be opened".into());
     }
     rx.recv_timeout(PICK_PATIENCE).unwrap_or(Picked::Cancelled)
@@ -514,7 +516,7 @@ pub fn pick_eq_file() -> Picked {
 /// Java copies the file to where it's saved. The answer is that place.
 pub fn save_copy(src: &std::path::Path, name: &str) -> Picked {
     let (tx, rx) = mpsc::channel();
-    *PICK.lock().unwrap() = Some((PICK_SAVE, tx));
+    *PICK.locked() = Some((PICK_SAVE, tx));
     let src = src.to_string_lossy().into_owned();
     let name = name.to_string();
     let started = with_java(|env, class| {
@@ -529,7 +531,7 @@ pub fn save_copy(src: &std::path::Path, name: &str) -> Picked {
         Ok(())
     });
     if started.is_none() {
-        PICK.lock().unwrap().take();
+        PICK.locked().take();
         return Picked::Unavailable("The system's save dialog couldn't be opened".into());
     }
     rx.recv_timeout(PICK_PATIENCE).unwrap_or(Picked::Cancelled)
@@ -716,6 +718,22 @@ pub fn set_bit_perfect(device: i32, rate: u32, bits: u32, channels: u16) -> Resu
 /// The system's Material You colors and dark mode, as one flat list (see
 /// `patina_gui::system_theme::SystemColors::from_flat`). None before
 /// Android 12, which has none.
+/// The CA certificates installed in Android's settings, as PEM:
+/// Native.phoneCertificates.
+fn phone_certificates() -> Option<String> {
+    with_java(|env, class| {
+        let r = env
+            .call_static_method(class, "phoneCertificates", "()Ljava/lang/String;", &[])?
+            .l()?;
+        if r.is_null() {
+            return Ok(None);
+        }
+        let s: String = env.get_string(&JString::from(r))?.into();
+        Ok(Some(s))
+    })
+    .flatten()
+}
+
 /// The phone is in car mode (Android Auto, or a driving mode that turns
 /// it on): Native.isDriving.
 pub fn driving() -> bool {

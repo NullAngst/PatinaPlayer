@@ -6,6 +6,7 @@
 //! queue) goes through that server's thread too, so the UI never waits on
 //! the network and two requests to one server never race.
 
+use crate::locks::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -176,7 +177,7 @@ struct Ctx {
 
 impl Ctx {
     fn set_state(&self, name: &str, f: impl FnOnce(&mut ServerStatus)) {
-        let mut st = self.status.lock().unwrap();
+        let mut st = self.status.locked();
         let s = st.entry(name.to_string()).or_insert_with(|| ServerStatus {
             name: name.to_string(),
             state: ServerState::Connecting,
@@ -227,17 +228,16 @@ impl RemoteService {
 
     /// Every server's status, in config order.
     pub fn statuses(&self) -> Vec<ServerStatus> {
-        let st = self.status.lock().unwrap();
+        let st = self.status.locked();
         self.order
-            .lock()
-            .unwrap()
+            .locked()
             .iter()
             .filter_map(|n| st.get(n).cloned())
             .collect()
     }
 
     pub fn status(&self, name: &str) -> Option<ServerStatus> {
-        self.status.lock().unwrap().get(name).cloned()
+        self.status.locked().get(name).cloned()
     }
 
     /// The configured servers changed: start, stop or reconnect to match.
@@ -283,7 +283,7 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
     for cmd in rx {
         match cmd {
             Cmd::Servers(list) => {
-                *order.lock().unwrap() = list.iter().map(|s| s.name.clone()).collect();
+                *order.locked() = list.iter().map(|s| s.name.clone()).collect();
                 let names: Vec<&str> = list.iter().map(|s| s.name.as_str()).collect();
                 let gone: Vec<String> = workers
                     .keys()
@@ -370,7 +370,7 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
 
 fn forget(ctx: &Ctx, name: &str) {
     registry().remove(name);
-    ctx.status.lock().unwrap().remove(name);
+    ctx.status.locked().remove(name);
     match Library::open(&ctx.db) {
         Ok(mut lib) => {
             if let Err(e) = sync::drop_source(&mut lib, name) {

@@ -262,11 +262,7 @@ fn from_lrclib(info: &TrackInfo) -> Result<Option<Lyrics>, String> {
         return Ok(None);
     };
     let http = crate::net::client_builder()
-        .user_agent(concat!(
-            "PatinaPlayer/",
-            env!("CARGO_PKG_VERSION"),
-            " (https://github.com/patinaplayer)"
-        ))
+        .user_agent(crate::version::USER_AGENT_CONTACT)
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|e| e.to_string())?;
@@ -298,7 +294,8 @@ fn from_lrclib(info: &TrackInfo) -> Result<Option<Lyrics>, String> {
         plain_lyrics: Option<String>,
         instrumental: bool,
     }
-    let body = resp.bytes().map_err(|e| format!("LRCLIB: {e}"))?;
+    let body =
+        crate::net::read_body(resp, crate::net::BODY_JSON).map_err(|e| format!("LRCLIB: {e}"))?;
     let g: Got = serde_json::from_slice(&body).map_err(|e| format!("LRCLIB: {e}"))?;
     if g.instrumental {
         return Ok(Some(Lyrics {

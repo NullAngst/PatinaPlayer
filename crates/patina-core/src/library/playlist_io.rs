@@ -176,13 +176,13 @@ fn resolve(base: &Path, loc: &str) -> PathBuf {
 
 /// Write a playlist's songs as M3U8. Returns how many were written.
 pub fn write_m3u8(path: &Path, tracks: &[TrackRow]) -> std::io::Result<usize> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // Write next to it, then move it over, so a failed write never leaves
-    // half a playlist behind.
-    let tmp = path.with_extension("m3u8.part");
-    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+    crate::atomic_write::write_with(path, crate::atomic_write::Access::Keep, |f| {
+        write_entries(f, tracks)
+    })?;
+    Ok(tracks.len())
+}
+
+fn write_entries(f: &mut impl Write, tracks: &[TrackRow]) -> std::io::Result<()> {
     writeln!(f, "#EXTM3U")?;
     for t in tracks {
         let secs = t.duration.map(|d| d.as_secs() as i64).unwrap_or(-1);
@@ -196,10 +196,7 @@ pub fn write_m3u8(path: &Path, tracks: &[TrackRow]) -> std::io::Result<usize> {
         f.write_all(t.path.as_os_str().as_bytes())?;
         f.write_all(b"\n")?;
     }
-    f.flush()?;
-    drop(f);
-    std::fs::rename(&tmp, path)?;
-    Ok(tracks.len())
+    Ok(())
 }
 
 /// The name a playlist file suggests: its file name without the extension.

@@ -10,6 +10,7 @@ pub mod output;
 pub mod render;
 pub mod scope;
 
+use crate::locks::LockExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
@@ -175,26 +176,26 @@ impl Shared {
         self.level.mode() != crate::level::LevelMode::Off
             || self.out_rate.load(Ordering::Relaxed) != 0
             || self.crossfade_ms.load(Ordering::Relaxed) != 0
-            || self.eq.lock().unwrap().changes_sound()
-            || self.amp.lock().unwrap().changes_sound()
-            || self.channel.lock().unwrap().changes_sound()
+            || self.eq.locked().changes_sound()
+            || self.amp.locked().changes_sound()
+            || self.channel.locked().changes_sound()
     }
 
     /// New channel tool settings for the renderer to pick up.
     pub fn set_channel(&self, p: crate::dsp::channel::ChannelParams) {
-        *self.channel.lock().unwrap() = p;
+        *self.channel.locked() = p;
         self.channel_gen.fetch_add(1, Ordering::Release);
     }
 
     /// A new amp stack for the renderer to pick up.
     pub fn set_amp(&self, p: crate::dsp::amp::AmpParams) {
-        *self.amp.lock().unwrap() = p;
+        *self.amp.locked() = p;
         self.amp_gen.fetch_add(1, Ordering::Release);
     }
 
     /// New EQ settings for the renderer to pick up.
     pub fn set_eq(&self, p: crate::dsp::EqParams) {
-        *self.eq.lock().unwrap() = p;
+        *self.eq.locked() = p;
         self.eq_gen.fetch_add(1, Ordering::Release);
     }
 }

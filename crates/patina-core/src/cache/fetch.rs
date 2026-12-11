@@ -6,6 +6,7 @@
 //! leaves its `.part` behind, and the next try asks the server for the
 //! rest with an HTTP range.
 
+use crate::locks::LockExt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -97,7 +98,7 @@ impl Progress {
     }
 
     pub fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
 
     pub fn set_state(&self, s: State) {
@@ -105,7 +106,7 @@ impl Progress {
     }
 
     pub(crate) fn fail(&self, e: &str) {
-        *self.error.lock().unwrap() = Some(e.to_string());
+        *self.error.locked() = Some(e.to_string());
         self.set_state(State::Failed);
     }
 
@@ -152,7 +153,6 @@ pub enum Outcome {
 
 pub fn client() -> reqwest::blocking::Client {
     crate::net::client_builder()
-        .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         // Per read in the blocking client, so this catches a stalled
         // server without limiting how long a big file may take.

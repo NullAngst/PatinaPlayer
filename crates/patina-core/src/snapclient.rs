@@ -115,13 +115,8 @@ pub fn client_id() -> String {
             return s.to_string();
         }
     }
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&SystemTime::now(), &mut h);
-    std::hash::Hash::hash(&std::process::id(), &mut h);
-    std::hash::Hash::hash(&host_name(), &mut h);
-    let id = format!("{ID_PREFIX}{:016x}", std::hash::Hasher::finish(&h));
-    let _ = std::fs::create_dir_all(crate::config::data_dir());
-    let _ = std::fs::write(&path, &id);
+    let id = format!("{ID_PREFIX}{}", crate::random::hex::<8>());
+    let _ = crate::atomic_write::write(&path, &id);
     id
 }
 
@@ -163,7 +158,7 @@ fn hello(id: &str) -> Vec<u8> {
         "MAC": "00:00:00:00:00:00",
         "OS": std::env::consts::OS,
         "SnapStreamProtocolVersion": 2,
-        "Version": env!("CARGO_PKG_VERSION"),
+        "Version": crate::version::VERSION,
     })
     .to_string();
     let mut payload = (body.len() as u32).to_le_bytes().to_vec();

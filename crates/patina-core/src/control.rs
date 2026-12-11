@@ -12,8 +12,9 @@
 //! The code keeps out the curious on a shared network, nothing more: it
 //! crosses the network in the clear, as everything on plain HTTP does.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use crate::locks::LockExt;
+use std::collections::HashMap;
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
 
+use crate::http_server::{self, respond};
 use crate::player::Player;
 use crate::queue::Repeat;
 use crate::track::MediaKind;
@@ -110,27 +112,30 @@ pub fn machine_name() -> String {
         })
 }
 
-/// A fresh six-digit code.
+/// How many digits a new code has.
+pub const CODE_DIGITS: usize = 8;
+
+/// A fresh code. Codes saved before (six digits) still work.
 pub fn new_code() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    // RandomState is seeded from the system's randomness.
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0),
-    );
-    format!("{:06}", h.finish() % 1_000_000)
+    crate::random::digits(CODE_DIGITS)
 }
 
 // ----- The server -----
 
-/// Wrong codes lately: after too many, everyone waits a minute.
+/// Wrong codes from one address lately: after too many, that address
+/// waits a minute. Kept per address, so someone guessing can't lock out
+/// the phone that has the right code.
 struct Guard {
     misses: u32,
     since: Instant,
 }
+
+/// Wrong codes one address gets in a minute.
+const MAX_MISSES: u32 = 10;
+/// Requests at once. A phone or two polling needs a handful.
+const MAX_CONNS: usize = 16;
+/// The biggest command body: they're a few dozen bytes of JSON.
+const BODY_MAX: usize = 64 * 1024;
 
 struct ServerCtx {
     player: Player,
@@ -139,7 +144,25 @@ struct ServerCtx {
     name: String,
     asks: Sender<Ask>,
     loved: Arc<Mutex<Option<bool>>>,
-    guard: Mutex<Guard>,
+    guards: Mutex<HashMap<IpAddr, Guard>>,
+}
+
+impl ServerCtx {
+    /// True if `ip` may try a code now.
+    fn may_try(&self, ip: IpAddr) -> bool {
+        let mut g = self.guards.locked();
+        g.retain(|_, v| v.since.elapsed() <= Duration::from_secs(60));
+        g.get(&ip).is_none_or(|v| v.misses < MAX_MISSES)
+    }
+
+    fn missed(&self, ip: IpAddr) {
+        let mut g = self.guards.locked();
+        let e = g.entry(ip).or_insert(Guard {
+            misses: 0,
+            since: Instant::now(),
+        });
+        e.misses += 1;
+    }
 }
 
 /// Lets other players control this one. Stops when dropped.
@@ -175,34 +198,16 @@ impl Server {
             name: name.clone(),
             asks,
             loved,
-            guard: Mutex::new(Guard {
-                misses: 0,
-                since: Instant::now(),
-            }),
+            guards: Mutex::new(HashMap::new()),
         });
-        let s2 = stop.clone();
         let ctx2 = ctx.clone();
-        let thread = std::thread::Builder::new()
-            .name("patina-remote".into())
-            .spawn(move || {
-                while !s2.load(Ordering::Relaxed) {
-                    match listener.accept() {
-                        Ok((sock, _)) => {
-                            let ctx = ctx2.clone();
-                            let _ = std::thread::Builder::new()
-                                .name("patina-remote-req".into())
-                                .spawn(move || {
-                                    let _ = sock.set_nonblocking(false);
-                                    handle(sock, &ctx);
-                                });
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(50));
-                        }
-                        Err(_) => std::thread::sleep(Duration::from_millis(200)),
-                    }
-                }
-            })?;
+        let thread = http_server::serve(
+            listener,
+            stop.clone(),
+            MAX_CONNS,
+            "patina-remote",
+            move |sock, ip| handle(sock, ip, &ctx2),
+        )?;
         let mdns = advertise(&name, port);
         log::info!("remote control: listening on port {port}");
         Ok(Server {
@@ -221,10 +226,8 @@ impl Server {
     /// Swap the code. Whoever had the old one gets turned away from the
     /// next request on.
     pub fn set_code(&self, code: &str) {
-        *self.ctx.code.lock().unwrap() = code.to_string();
-        let mut g = self.ctx.guard.lock().unwrap();
-        g.misses = 0;
-        g.since = Instant::now();
+        *self.ctx.code.locked() = code.to_string();
+        self.ctx.guards.locked().clear();
     }
 }
 
@@ -266,59 +269,6 @@ impl Drop for Server {
     }
 }
 
-struct Request {
-    method: String,
-    path: String,
-    code: Option<String>,
-    body: Vec<u8>,
-}
-
-fn read_request(sock: &TcpStream) -> Option<Request> {
-    let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut r = BufReader::new(sock);
-    let mut first = String::new();
-    r.read_line(&mut first).ok()?;
-    let mut parts = first.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.to_string();
-    let (mut code, mut len) = (None, 0usize);
-    for _ in 0..100 {
-        let mut line = String::new();
-        if r.read_line(&mut line).ok()? == 0 || line.trim().is_empty() {
-            break;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            let (k, v) = (k.trim(), v.trim());
-            if k.eq_ignore_ascii_case("x-code") {
-                code = Some(v.to_string());
-            } else if k.eq_ignore_ascii_case("content-length") {
-                len = v.parse().unwrap_or(0);
-            }
-        }
-    }
-    if len > 64 * 1024 {
-        return None;
-    }
-    let mut body = vec![0; len];
-    r.read_exact(&mut body).ok()?;
-    Some(Request {
-        method,
-        path,
-        code,
-        body,
-    })
-}
-
-fn respond(sock: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
-    let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = sock.write_all(head.as_bytes());
-    let _ = sock.write_all(body);
-}
-
 fn json<T: Serialize>(sock: &mut TcpStream, v: &T) {
     let body = serde_json::to_vec(v).unwrap_or_default();
     respond(sock, "200 OK", "application/json", &body);
@@ -330,45 +280,34 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-fn handle(mut sock: TcpStream, ctx: &ServerCtx) {
-    let Some(req) = read_request(&sock) else {
+fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
+    let Some(req) = http_server::read_request(&sock, BODY_MAX) else {
         return;
     };
-    let path = req.path.split('?').next().unwrap_or("");
     // Who's there: no code needed, so a list can show the name.
-    if path == "/api/hello" {
+    if req.path == "/api/hello" {
         return json(
             &mut sock,
             &serde_json::json!({ "app": "PatinaPlayer", "name": ctx.name }),
         );
     }
-    {
-        let mut g = ctx.guard.lock().unwrap();
-        if g.since.elapsed() > Duration::from_secs(60) {
-            g.misses = 0;
-            g.since = Instant::now();
-        }
-        if g.misses >= 10 {
-            drop(g);
-            return respond(
-                &mut sock,
-                "429 Too Many Requests",
-                "text/plain",
-                b"wait a minute",
-            );
-        }
-        let ok = req
-            .code
-            .as_deref()
-            .is_some_and(|c| same(c, &ctx.code.lock().unwrap()));
-        if !ok {
-            g.misses += 1;
-            drop(g);
-            std::thread::sleep(Duration::from_millis(500));
-            return respond(&mut sock, "401 Unauthorized", "text/plain", b"wrong code");
-        }
+    if !ctx.may_try(ip) {
+        return respond(
+            &mut sock,
+            "429 Too Many Requests",
+            "text/plain",
+            b"wait a minute",
+        );
     }
-    match (req.method.as_str(), path) {
+    let ok = req
+        .header("x-code")
+        .is_some_and(|c| same(c, &ctx.code.locked()));
+    if !ok {
+        ctx.missed(ip);
+        std::thread::sleep(Duration::from_millis(500));
+        return respond(&mut sock, "401 Unauthorized", "text/plain", b"wrong code");
+    }
+    match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/state") => json(&mut sock, &state(ctx)),
         ("GET", "/api/queue") => json(&mut sock, &queue(&ctx.player)),
         ("GET", "/api/art") => match art_file(&ctx.player) {
@@ -444,7 +383,7 @@ fn state(ctx: &ServerCtx) -> State {
             Repeat::One => "one",
         }
         .into(),
-        loved: *ctx.loved.lock().unwrap(),
+        loved: *ctx.loved.locked(),
         live: snap.live,
         art,
         queue: q.version,
@@ -601,12 +540,14 @@ impl Client {
     }
 
     pub fn state(&self) -> Result<State, String> {
-        let body = self.get("/api/state")?.bytes().map_err(|e| e.to_string())?;
+        let body = crate::net::read_body(self.get("/api/state")?, crate::net::BODY_JSON)
+            .map_err(|e| e.to_string())?;
         serde_json::from_slice(&body).map_err(|e| e.to_string())
     }
 
     pub fn queue(&self) -> Result<Queue, String> {
-        let body = self.get("/api/queue")?.bytes().map_err(|e| e.to_string())?;
+        let body = crate::net::read_body(self.get("/api/queue")?, crate::net::BODY_JSON)
+            .map_err(|e| e.to_string())?;
         serde_json::from_slice(&body).map_err(|e| e.to_string())
     }
 
@@ -622,8 +563,8 @@ impl Client {
             return Ok(None);
         }
         let r = check(r)?;
-        r.bytes()
-            .map(|b| Some(b.to_vec()))
+        crate::net::read_body(r, crate::net::BODY_IMAGE)
+            .map(Some)
             .map_err(|e| e.to_string())
     }
 
@@ -679,10 +620,10 @@ mod tests {
     }
 
     #[test]
-    fn codes_are_six_digits() {
+    fn codes_are_eight_digits() {
         for _ in 0..20 {
             let c = new_code();
-            assert_eq!(c.len(), 6);
+            assert_eq!(c.len(), CODE_DIGITS);
             assert!(c.chars().all(|c| c.is_ascii_digit()));
         }
         assert!(same("123456", "123456"));

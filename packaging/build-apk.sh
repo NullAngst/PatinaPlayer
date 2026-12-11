@@ -76,7 +76,11 @@ echo "Platform:    android-$TARGET_SDK (minimum android-$API)"
 # ----- Version -----
 
 VERSION="${VERSION:-$(awk -F'"' '/^\[workspace.package\]/{w=1} w && /^version/{print $2; exit}' "$ROOT/Cargo.toml")}"
-VERSION="${VERSION#v}"
+# Tags are V4.4.0 or v4.4.0; the version itself has no letter.
+VERSION="${VERSION#[vV]}"
+# What the app itself reports (--version, User-Agent): see
+# crates/patina-core/build.rs.
+export PATINA_VERSION="$VERSION"
 # Version code: 1.2.3 -> 1002003. Android only installs a higher one over
 # a lower one, and this keeps them in step with the tags.
 IFS=. read -r vmaj vmin vpat _ <<<"${VERSION%%-*}.0.0.0"

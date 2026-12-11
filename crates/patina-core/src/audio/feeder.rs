@@ -23,6 +23,7 @@
 //! stream that ends or errors is reconnected with backoff, trying each of
 //! the station's mirrors in turn, until it plays again or you stop it.
 
+use crate::locks::LockExt;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -467,7 +468,7 @@ impl Feeder {
                 }
             }
             pos = Duration::ZERO;
-            match self.queue.lock().unwrap().step(entry, 1) {
+            match self.queue.locked().step(entry, 1) {
                 Some(next) => entry = next,
                 None => break,
             }
@@ -521,13 +522,7 @@ impl Feeder {
         // Whatever was held back for a crossfade: it's this join's or
         // nobody's.
         let held = std::mem::take(&mut self.hold);
-        let Some(info) = self
-            .queue
-            .lock()
-            .unwrap()
-            .get(entry)
-            .map(|e| e.info.clone())
-        else {
+        let Some(info) = self.queue.locked().get(entry).map(|e| e.info.clone()) else {
             return Opened::No;
         };
         let label = info
@@ -611,7 +606,7 @@ impl Feeder {
                     log::warn!("{label}: {e}");
                     return Opened::Away(r.server.clone());
                 }
-                self.queue.lock().unwrap().mark_failed(entry);
+                self.queue.locked().mark_failed(entry);
                 let _ = self.msgs.send(FeedMsg::TrackError {
                     entry,
                     error: format!("{label}: {e}"),
@@ -649,7 +644,7 @@ impl Feeder {
                 }
             }
         };
-        self.queue.lock().unwrap().set_info(entry, merged.clone());
+        self.queue.locked().set_info(entry, merged.clone());
 
         let fmt = src.format();
         // Bit-perfect is for local files played as they are: never radio,
@@ -833,7 +828,7 @@ impl Feeder {
 
     fn reconnect(&mut self, entry: EntryId, attempt: u32) {
         self.retry = None;
-        if !self.queue.lock().unwrap().contains(entry) {
+        if !self.queue.locked().contains(entry) {
             return;
         }
         if let Opened::Yes = self.open(entry, Duration::ZERO, attempt + 1, false) {
@@ -881,7 +876,7 @@ impl Feeder {
             && !stream
             && !self.shared.level.mixing.load(Ordering::Relaxed)
             && {
-                let q = self.queue.lock().unwrap();
+                let q = self.queue.locked();
                 let near = |d| {
                     q.step(self.entry, d)
                         .and_then(|id| q.get(id))
@@ -1124,8 +1119,7 @@ impl Feeder {
             self.rs = self.resampler(fmt, ring_rate);
             self.entry_info.sample_rate = fmt.rate;
             self.queue
-                .lock()
-                .unwrap()
+                .locked()
                 .set_info(self.entry, self.entry_info.clone());
             return;
         }
@@ -1149,8 +1143,7 @@ impl Feeder {
         self.entry_info.sample_rate = fmt.rate;
         self.entry_info.channels = fmt.channels;
         self.queue
-            .lock()
-            .unwrap()
+            .locked()
             .set_info(self.entry, self.entry_info.clone());
         // Announced with nothing pending, so the segment starts at the
         // first of the fresh samples, still in `dec`.
@@ -1233,7 +1226,7 @@ impl Feeder {
 
     /// End of the current file: move straight on to whatever's next.
     fn next_track(&mut self) {
-        let next = self.queue.lock().unwrap().upcoming(self.entry);
+        let next = self.queue.locked().upcoming(self.entry);
         self.source = None;
         match next {
             Some(n) => self.open_from(n, Duration::ZERO, true),

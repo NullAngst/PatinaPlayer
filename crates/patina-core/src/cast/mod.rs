@@ -27,6 +27,7 @@ pub mod dlna;
 pub mod snapcast;
 mod stream;
 
+use crate::locks::LockExt;
 use std::net::{IpAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -278,7 +279,7 @@ impl Session {
                                 && !stop2.load(Ordering::Relaxed)
                             {
                                 log::warn!("cast: {}: {e}", t.name);
-                                *err2.lock().unwrap() = Some(format!("{}: {e}", t.name));
+                                *err2.locked() = Some(format!("{}: {e}", t.name));
                             }
                         })
                         .map_err(|e| e.to_string())?,
@@ -307,7 +308,7 @@ impl Session {
                         if s.stop.load(Ordering::Relaxed) {
                             return;
                         }
-                        let gap = s.last.lock().unwrap().elapsed();
+                        let gap = s.last.locked().elapsed();
                         if gap > Duration::from_millis(150) {
                             let frames = (RATE as u128 * gap.as_millis().min(200) / 1000) as usize;
                             s.push(&vec![0u8; frames * 4]);
@@ -316,7 +317,7 @@ impl Session {
                 })
                 .map_err(|e| e.to_string())?,
         );
-        *s.threads.lock().unwrap() = threads;
+        *s.threads.locked() = threads;
         Ok(s)
     }
 
@@ -326,17 +327,17 @@ impl Session {
 
     /// 16-bit little-endian stereo frames, as they're due.
     fn push(&self, pcm: &[u8]) {
-        *self.last.lock().unwrap() = Instant::now();
+        *self.last.locked() = Instant::now();
         match &self.sink {
             Sink::Http(b) => b.send(pcm),
             Sink::Tcp(s) => {
                 use std::io::Write;
-                let mut g = s.lock().unwrap();
+                let mut g = s.locked();
                 if let Some(sock) = g.as_mut()
                     && let Err(e) = sock.write_all(pcm)
                 {
                     *g = None;
-                    *self.error.lock().unwrap() = Some(format!(
+                    *self.error.locked() = Some(format!(
                         "{}: the snapserver went away ({e})",
                         self.target.name
                     ));
@@ -346,13 +347,13 @@ impl Session {
     }
 
     fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
 
     fn end(&self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Sink::Tcp(s) = &self.sink
-            && let Some(sock) = s.lock().unwrap().take()
+            && let Some(sock) = s.locked().take()
         {
             let _ = sock.shutdown(std::net::Shutdown::Both);
         }
@@ -361,14 +362,14 @@ impl Session {
         }
         // The controller may be waiting on the device for a few seconds:
         // let it finish on its own.
-        self.threads.lock().unwrap().clear();
+        self.threads.locked().clear();
     }
 }
 
 /// The session for `target`, started if it isn't running. Ends any
 /// session with another device.
 fn session_for(target: &Target, title: &str) -> Result<Arc<Session>, String> {
-    let mut g = SESSION.lock().unwrap();
+    let mut g = SESSION.locked();
     if let Some(s) = g.as_ref() {
         if s.target == *target && !s.stop.load(Ordering::Relaxed) {
             return Ok(s.clone());
@@ -383,7 +384,7 @@ fn session_for(target: &Target, title: &str) -> Result<Arc<Session>, String> {
 
 /// Stop playing on the device, if anything is.
 pub fn end() {
-    if let Some(s) = SESSION.lock().unwrap().take() {
+    if let Some(s) = SESSION.locked().take() {
         log::info!("cast: done with {}", s.target.name);
         s.end();
     }

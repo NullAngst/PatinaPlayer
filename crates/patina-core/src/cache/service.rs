@@ -8,6 +8,7 @@
 //! down. A download that nothing wants any more is cancelled and its
 //! `.part` removed.
 
+use crate::locks::{LockExt, RwLockExt};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -287,11 +288,11 @@ impl CacheService {
     }
 
     pub fn status(&self) -> Status {
-        self.shared.status.lock().unwrap().clone()
+        self.shared.status.locked().clone()
     }
 
     pub fn config(&self) -> CacheConfig {
-        self.shared.cfg.read().unwrap().clone()
+        self.shared.cfg.read_locked().clone()
     }
 
     fn send(&self, c: Cmd) {
@@ -299,7 +300,7 @@ impl CacheService {
     }
 
     pub fn set_config(&self, cfg: CacheConfig) {
-        *self.shared.cfg.write().unwrap() = cfg.clone();
+        *self.shared.cfg.write_locked() = cfg.clone();
         self.send(Cmd::Config(cfg));
     }
 
@@ -335,15 +336,14 @@ impl CacheService {
     pub fn download_episode(&self, id: i64) {
         self.shared
             .status
-            .lock()
-            .unwrap()
+            .locked()
             .episodes
             .insert(id, EpisodeState::Queued);
         self.send(Cmd::Episode(id));
     }
 
     pub fn cancel_episode(&self, id: i64) {
-        self.shared.status.lock().unwrap().episodes.remove(&id);
+        self.shared.status.locked().episodes.remove(&id);
         self.send(Cmd::CancelEpisode(id));
     }
 
@@ -365,8 +365,7 @@ impl CacheService {
     pub fn stored(&self) -> HashMap<SongKey, Tier> {
         self.shared
             .index
-            .read()
-            .unwrap()
+            .read_locked()
             .iter()
             .map(|(k, s)| (k.clone(), s.tier))
             .collect()
@@ -389,8 +388,7 @@ pub(super) fn open(
 ) -> Option<Result<Opening, String>> {
     let on_disk = shared
         .index
-        .read()
-        .unwrap()
+        .read_locked()
         .get(&key)
         .filter(|s| s.file.is_file())
         .map(|s| (s.file.clone(), s.original));
@@ -398,8 +396,8 @@ pub(super) fn open(
         let _ = shared.tx.send(Cmd::Touch(key));
         return Some(Ok(Opening::File { path, original }));
     }
-    let cache_on = shared.cfg.read().unwrap().size_mb > 0;
-    if !cache_on && !shared.wanted.read().unwrap().contains(&key) {
+    let cache_on = shared.cfg.read_locked().size_mb > 0;
+    if !cache_on && !shared.wanted.read_locked().contains(&key) {
         return None;
     }
     let (tx, rx) = bounded(1);
@@ -560,7 +558,7 @@ impl Worker {
             }
             idx.insert(s.key.clone(), s);
         }
-        *self.shared.index.write().unwrap() = idx;
+        *self.shared.index.write_locked() = idx;
         // Half downloads of cached songs from last time: nothing wants them
         // yet, and the cache folder is no place to collect them.
         remove_parts(&self.roots.cache);
@@ -604,7 +602,7 @@ impl Worker {
             }
             Cmd::Touch(key) => {
                 let t = now();
-                if let Some(s) = self.shared.index.write().unwrap().get_mut(&key) {
+                if let Some(s) = self.shared.index.write_locked().get_mut(&key) {
                     s.last_used = t;
                 }
                 let _ = store::touch(&self.lib.conn, &key, t);
@@ -771,14 +769,14 @@ impl Worker {
     }
 
     fn size_of(&self, k: &SongKey) -> u64 {
-        if let Some(s) = self.shared.index.read().unwrap().get(k) {
+        if let Some(s) = self.shared.index.read_locked().get(k) {
             return s.size;
         }
         self.meta.get(k).and_then(|m| m.size).unwrap_or(GUESS_SIZE)
     }
 
     fn stored(&self, k: &SongKey) -> Option<Tier> {
-        self.shared.index.read().unwrap().get(k).map(|s| s.tier)
+        self.shared.index.read_locked().get(k).map(|s| s.tier)
     }
 
     /// The songs prefetch keeps: the next ones in the queue, nearest
@@ -867,7 +865,7 @@ impl Worker {
     /// Work out the window and what should run, and make it so.
     fn plan(&mut self) {
         self.compute_window();
-        *self.shared.wanted.write().unwrap() = self.wanted.iter().cloned().collect();
+        *self.shared.wanted.write_locked() = self.wanted.iter().cloned().collect();
         let wants = self.wants();
         // A running download nothing wants goes. One that something more
         // urgent wants the line for steps aside, and picks up later.
@@ -948,7 +946,7 @@ impl Worker {
     }
 
     fn file_taken(&self, p: &Path, key: &SongKey) -> bool {
-        let idx = self.shared.index.read().unwrap();
+        let idx = self.shared.index.read_locked();
         idx.iter().any(|(k, s)| k != key && s.file == p)
             || self
                 .active
@@ -1158,7 +1156,7 @@ impl Worker {
         let jk = JobKey::Song(key.clone());
         self.failed.remove(&jk);
         self.paused.remove(&jk);
-        if let Some(s) = self.shared.index.read().unwrap().get(&key)
+        if let Some(s) = self.shared.index.read_locked().get(&key)
             && s.file.is_file()
         {
             self.play_open = false;
@@ -1231,7 +1229,7 @@ impl Worker {
                             Ok(()) => self.emit(CacheEvent::EpisodeDone(*id)),
                             Err(e) => self.emit(CacheEvent::Error(e.to_string())),
                         }
-                        self.shared.status.lock().unwrap().episodes.remove(id);
+                        self.shared.status.locked().episodes.remove(id);
                     }
                 }
             }
@@ -1330,7 +1328,7 @@ impl Worker {
             log::warn!("can't note the cached song: {e}");
         }
         let tier = row.tier;
-        self.shared.index.write().unwrap().insert(s.clone(), row);
+        self.shared.index.write_locked().insert(s.clone(), row);
         if tier != a.tier {
             self.move_to(s, tier);
         }
@@ -1346,7 +1344,7 @@ impl Worker {
         let keep: HashSet<&SongKey> = self.window.iter().chain(self.playing.iter()).collect();
         let mut gone = Vec::new();
         {
-            let idx = self.shared.index.read().unwrap();
+            let idx = self.shared.index.read_locked();
             let mut total: u64 = idx
                 .values()
                 .filter(|s| s.tier == Tier::Cache)
@@ -1375,7 +1373,7 @@ impl Worker {
 
     /// Delete a kept song, file and row.
     fn forget(&mut self, k: &SongKey) {
-        let removed = self.shared.index.write().unwrap().remove(k);
+        let removed = self.shared.index.write_locked().remove(k);
         if let Some(s) = removed {
             let _ = std::fs::remove_file(&s.file);
             let root = match s.tier {
@@ -1391,8 +1389,7 @@ impl Worker {
         let keys: Vec<SongKey> = self
             .shared
             .index
-            .read()
-            .unwrap()
+            .read_locked()
             .values()
             .filter(|s| s.tier == Tier::Cache)
             .map(|s| s.key.clone())
@@ -1406,7 +1403,7 @@ impl Worker {
 
     /// Move a kept song between the cache and the offline folder.
     fn move_to(&mut self, k: &SongKey, tier: Tier) {
-        let Some(s) = self.shared.index.read().unwrap().get(k).cloned() else {
+        let Some(s) = self.shared.index.read_locked().get(k).cloned() else {
             return;
         };
         let (from_root, to_root) = match tier {
@@ -1439,7 +1436,7 @@ impl Worker {
                     ..s
                 };
                 let _ = store::put(&self.lib.conn, &row);
-                self.shared.index.write().unwrap().insert(k.clone(), row);
+                self.shared.index.write_locked().insert(k.clone(), row);
             }
             Err(e) => log::warn!("can't move {}: {e}", s.file.display()),
         }
@@ -1476,9 +1473,9 @@ impl Worker {
             self.pin_songs.insert(p.id, keys);
         }
         self.wanted = wanted;
-        *self.shared.wanted.write().unwrap() = set.clone();
+        *self.shared.wanted.write_locked() = set.clone();
         let (promote, demote): (Vec<SongKey>, Vec<SongKey>) = {
-            let idx = self.shared.index.read().unwrap();
+            let idx = self.shared.index.read_locked();
             (
                 self.wanted
                     .iter()
@@ -1506,8 +1503,7 @@ impl Worker {
         let gone: Vec<SongKey> = self
             .shared
             .index
-            .read()
-            .unwrap()
+            .read_locked()
             .keys()
             .filter(|k| !self.servers.contains(&k.server))
             .cloned()
@@ -1533,7 +1529,7 @@ impl Worker {
         let _ = store::rename_server(&self.lib.conn, old, new);
         let _ = store::rename_server_pins(&self.lib.conn, old, new);
         {
-            let mut idx = self.shared.index.write().unwrap();
+            let mut idx = self.shared.index.write_locked();
             let moved: Vec<SongKey> = idx.keys().filter(|k| k.server == old).cloned().collect();
             for k in moved {
                 if let Some(mut s) = idx.remove(&k) {
@@ -1566,7 +1562,7 @@ impl Worker {
             ..Default::default()
         };
         {
-            let idx = self.shared.index.read().unwrap();
+            let idx = self.shared.index.read_locked();
             for s in idx.values() {
                 match s.tier {
                     Tier::Cache => {
@@ -1690,7 +1686,7 @@ impl Worker {
         }
         st.queue = rows;
         let changed = {
-            let mut cur = self.shared.status.lock().unwrap();
+            let mut cur = self.shared.status.locked();
             let changed = *cur != st;
             *cur = st;
             changed

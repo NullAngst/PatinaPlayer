@@ -70,7 +70,7 @@ pub fn expand_tilde(p: &str) -> PathBuf {
 
 /// Write a path back with `~/` when it lives under home, so the file stays
 /// readable and portable between accounts.
-fn contract_tilde(p: &Path) -> String {
+pub fn contract_tilde(p: &Path) -> String {
     let h = home();
     match p.strip_prefix(&h) {
         Ok(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
@@ -107,6 +107,16 @@ pub struct Config {
     pub ipod: IpodConfig,
     pub cast: CastConfig,
     pub remote: RemoteConfig,
+    pub network: NetworkConfig,
+}
+
+/// HTTPS trust beyond the system's: see [`crate::extra_certs`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NetworkConfig {
+    /// A PEM file of CAs to trust too: your own, for a homelab server.
+    pub ca_file: Option<PathBuf>,
+    /// Android: trust the certificates installed in Android's settings.
+    pub trust_phone_certs: bool,
 }
 
 /// Playing on another device.
@@ -764,6 +774,7 @@ impl Default for Config {
             ipod: IpodConfig::default(),
             cast: CastConfig::default(),
             remote: RemoteConfig::default(),
+            network: NetworkConfig::default(),
         }
     }
 }
@@ -794,6 +805,14 @@ struct RawConfig {
     ipod: Option<RawIpod>,
     cast: Option<RawCast>,
     remote: Option<RawRemote>,
+    network: Option<RawNetwork>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RawNetwork {
+    ca_file: Option<String>,
+    trust_phone_certs: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -1400,6 +1419,17 @@ impl Config {
                     control_code: r.control_code.unwrap_or_default().trim().to_string(),
                 }
             },
+            network: {
+                let n = raw.network.unwrap_or_default();
+                NetworkConfig {
+                    ca_file: n
+                        .ca_file
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| expand_tilde(&s)),
+                    trust_phone_certs: n.trust_phone_certs.unwrap_or(false),
+                }
+            },
         })
     }
 
@@ -1408,10 +1438,7 @@ impl Config {
         let path = config_path();
         if !path.exists() {
             let text = default_text();
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            std::fs::write(&path, &text).map_err(|source| ConfigError::Io {
+            crate::atomic_write::write(&path, &text).map_err(|source| ConfigError::Io {
                 path: path.clone(),
                 source,
             })?;
@@ -1517,6 +1544,14 @@ code = ""
 # The player this one last controlled, and its code. Set from the app.
 control = ""
 control_code = ""
+
+[network]
+# A PEM file with your own certificate authority, for servers whose HTTPS
+# certificate it signed (a homelab CA, step-ca). Trusted on top of the
+# system's. Read at start.
+ca_file = ""
+# Android: also trust certificates installed in Android's settings.
+trust_phone_certs = false
 
 [desktop]
 # The desktop app's icon in the system tray.
@@ -1727,10 +1762,7 @@ fn edit(
         msg,
     })?;
     if changed {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        std::fs::write(path, doc.to_string()).map_err(|source| ConfigError::Io {
+        crate::atomic_write::write(path, doc.to_string()).map_err(|source| ConfigError::Io {
             path: path.to_path_buf(),
             source,
         })?;

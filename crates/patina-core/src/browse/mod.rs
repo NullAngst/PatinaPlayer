@@ -6,6 +6,7 @@
 pub mod amp;
 pub mod auto;
 mod cast;
+mod connections;
 pub mod covers;
 mod downloads;
 pub mod eq;
@@ -2349,6 +2350,9 @@ impl Browser {
                     Key::CastSnapcast | Key::RemoteEnabled | Key::RemoteCode | Key::ControlAnother,
                     _,
                 ) => self.change_cast_setting(key, &new)?,
+                (Key::CaFile | Key::TrustPhoneCerts, _) => {
+                    self.change_connection_setting(key, &new)?
+                }
                 (Key::Limiter | Key::LimiterCeiling, _) => self.change_limiter(key, &new)?,
                 (
                     Key::ChannelOn

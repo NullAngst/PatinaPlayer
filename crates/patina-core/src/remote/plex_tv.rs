@@ -19,10 +19,9 @@
 
 use std::time::Duration;
 
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use ring::rand::{SecureRandom, SystemRandom};
-use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -126,17 +125,12 @@ pub fn looks_like_jwt(token: &str) -> bool {
 
 /// A fresh client identifier: 16 random bytes in hex.
 pub fn new_client_id() -> String {
-    let mut b = [0u8; 16];
-    let _ = SystemRandom::new().fill(&mut b);
-    hex::encode(b)
+    crate::random::hex::<16>()
 }
 
 /// A new key pair: its seed and its id.
 fn new_key() -> Result<(String, String)> {
-    let mut seed = [0u8; 32];
-    SystemRandom::new()
-        .fill(&mut seed)
-        .map_err(|_| RemoteError::Parse("no randomness for a key".into()))?;
+    let seed = crate::random::bytes::<32>();
     let pair = Ed25519KeyPair::from_seed_unchecked(&seed)
         .map_err(|_| RemoteError::Parse("couldn't make a key".into()))?;
     // The key's id: a hash of the public key, so it gives nothing away.
@@ -189,7 +183,7 @@ pub fn headers(client: &str) -> Vec<(&'static str, String)> {
         ("Accept", "application/json".into()),
         ("X-Plex-Client-Identifier", client.to_string()),
         ("X-Plex-Product", super::CLIENT.into()),
-        ("X-Plex-Version", env!("CARGO_PKG_VERSION").into()),
+        ("X-Plex-Version", crate::version::VERSION.into()),
         ("X-Plex-Platform", platform.into()),
         ("X-Plex-Device", platform.into()),
         ("X-Plex-Device-Name", crate::control::machine_name()),
@@ -199,7 +193,6 @@ pub fn headers(client: &str) -> Vec<(&'static str, String)> {
 
 fn http() -> Result<reqwest::blocking::Client> {
     crate::net::client_builder()
-        .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .build()
@@ -222,7 +215,8 @@ fn send(rb: reqwest::blocking::RequestBuilder, client: &str) -> Result<Value> {
     }
     let resp = rb.send().map_err(super::http::http_err)?;
     let status = resp.status();
-    let body = resp.bytes().map_err(super::http::http_err)?;
+    let body = crate::net::read_body(resp, crate::net::BODY_JSON)
+        .map_err(|e| RemoteError::Http(format!("plex.tv: {e}")))?;
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Err(RemoteError::Auth);
     }
@@ -494,7 +488,7 @@ mod tests {
         // The signature verifies against the JWK's public key.
         let x = jwk(&login).unwrap()["x"].as_str().unwrap().to_string();
         let pubkey = B64.decode(x).unwrap();
-        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, pubkey)
+        aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ED25519, pubkey)
             .verify(
                 format!("{}.{}", parts[0], parts[1]).as_bytes(),
                 &B64.decode(parts[2]).unwrap(),

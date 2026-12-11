@@ -3,6 +3,7 @@
 //! The TUI, the GUI and MPRIS all talk to this, which is how they stay
 //! feature-identical without writing anything twice.
 
+use crate::locks::LockExt;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -346,12 +347,12 @@ impl Player {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        self.snapshot.lock().unwrap().clone()
+        self.snapshot.locked().clone()
     }
 
     /// Locked view of the queue, for drawing. Keep the guard short.
     pub fn queue(&self) -> MutexGuard<'_, Queue> {
-        self.queue.lock().unwrap()
+        self.queue.locked()
     }
 
     pub fn events(&self) -> &Receiver<Event> {
@@ -771,7 +772,7 @@ impl Core {
         if self.current_is_live() {
             return;
         }
-        let pos = match self.snapshot.lock().unwrap().duration {
+        let pos = match self.snapshot.locked().duration {
             Some(d) => pos.min(d.saturating_sub(Duration::from_millis(250))),
             None => pos,
         };
@@ -798,7 +799,7 @@ impl Core {
             Command::SetQueue { paths, start } => {
                 self.stop();
                 let added = {
-                    let mut q = self.queue.lock().unwrap();
+                    let mut q = self.queue.locked();
                     q.clear();
                     q.append(paths)
                 };
@@ -811,7 +812,7 @@ impl Core {
             Command::PlayAll { tracks, shuffle } => {
                 self.stop();
                 let first = {
-                    let mut q = self.queue.lock().unwrap();
+                    let mut q = self.queue.locked();
                     q.clear();
                     q.set_shuffle(shuffle);
                     q.append_tracks(tracks);
@@ -825,7 +826,7 @@ impl Core {
             Command::SetQueueTracks { tracks, start, pos } => {
                 self.stop();
                 let ids = {
-                    let mut q = self.queue.lock().unwrap();
+                    let mut q = self.queue.locked();
                     q.clear();
                     q.append_tracks(tracks)
                 };
@@ -862,25 +863,25 @@ impl Core {
                 }
             }
             Command::AppendTracks(tracks) => {
-                self.queue.lock().unwrap().append_tracks(tracks);
+                self.queue.locked().append_tracks(tracks);
                 self.emit(Event::QueueChanged);
             }
             Command::PlayNext(tracks) => {
-                self.queue.lock().unwrap().insert_next(tracks);
+                self.queue.locked().insert_next(tracks);
                 self.emit(Event::QueueChanged);
             }
             Command::MoveEntry { id, to } => {
-                if self.queue.lock().unwrap().move_to(id, to) {
+                if self.queue.locked().move_to(id, to) {
                     self.emit(Event::QueueChanged);
                 }
             }
             Command::RemoveEntry(id) => {
                 let next = {
-                    let q = self.queue.lock().unwrap();
+                    let q = self.queue.locked();
                     (self.current == Some(id)).then(|| q.step(id, 1)).flatten()
                 };
                 let was_current = self.current == Some(id);
-                if !self.queue.lock().unwrap().remove(id) {
+                if !self.queue.locked().remove(id) {
                     return;
                 }
                 if was_current && self.state != PlayState::Stopped {
@@ -899,7 +900,7 @@ impl Core {
                 // (or paused) plays to its end, then nothing shows.
                 match self.current.filter(|_| self.state != PlayState::Stopped) {
                     Some(cur) => {
-                        self.queue.lock().unwrap().clear_except(cur);
+                        self.queue.locked().clear_except(cur);
                         // The decoder may already be into the next song
                         // (gapless, or a crossfade lined up). Back to this
                         // one, from where it is, so that one never plays.
@@ -914,7 +915,7 @@ impl Core {
                     }
                     None => {
                         self.stop();
-                        self.queue.lock().unwrap().clear();
+                        self.queue.locked().clear();
                         self.current = None;
                         self.blank = true;
                     }
@@ -922,12 +923,12 @@ impl Core {
                 self.emit(Event::QueueChanged);
             }
             Command::Append(paths) => {
-                let added = self.queue.lock().unwrap().append(paths);
+                let added = self.queue.locked().append(paths);
                 let _ = self.probe_tx.send(added);
                 self.emit(Event::QueueChanged);
             }
             Command::PlayEntry(id) => {
-                if self.queue.lock().unwrap().contains(id) {
+                if self.queue.locked().contains(id) {
                     self.start_entry(id, Duration::ZERO);
                 }
             }
@@ -942,7 +943,7 @@ impl Core {
                 }
                 PlayState::Stopped => {
                     let first = {
-                        let q = self.queue.lock().unwrap();
+                        let q = self.queue.locked();
                         self.current
                             .filter(|&c| q.contains(c))
                             .or_else(|| q.first())
@@ -980,7 +981,7 @@ impl Core {
             }
             Command::Next => {
                 let Some(cur) = self.current else { return };
-                let next = self.queue.lock().unwrap().step(cur, 1);
+                let next = self.queue.locked().step(cur, 1);
                 if let Some(n) = next {
                     self.start_entry(n, Duration::ZERO);
                 }
@@ -991,7 +992,7 @@ impl Core {
                     self.seek(Duration::ZERO);
                     return;
                 }
-                let prev = self.queue.lock().unwrap().step(cur, -1);
+                let prev = self.queue.locked().step(cur, -1);
                 match prev {
                     Some(p) => self.start_entry(p, Duration::ZERO),
                     None => self.seek(Duration::ZERO),
@@ -1132,14 +1133,14 @@ impl Core {
                 self.apply_volume();
             }
             Command::ToggleShuffle => {
-                let mut q = self.queue.lock().unwrap();
+                let mut q = self.queue.locked();
                 let on = !q.shuffle();
                 q.set_shuffle(on);
                 drop(q);
                 self.emit(Event::QueueChanged);
             }
             Command::CycleRepeat => {
-                let mut q = self.queue.lock().unwrap();
+                let mut q = self.queue.locked();
                 q.repeat = q.repeat.cycle();
                 q.version += 1;
             }
@@ -1356,7 +1357,7 @@ impl Core {
             self.live_title = None;
             self.reset_listening();
             self.current = entry;
-            self.queue.lock().unwrap().set_current(entry);
+            self.queue.locked().set_current(entry);
             self.emit(Event::TrackChanged(entry));
         }
 
@@ -1371,7 +1372,7 @@ impl Core {
             self.set_state(PlayState::Stopped);
             // The last song of a cleared queue: it goes, and nothing shows.
             let ended = {
-                let mut q = self.queue.lock().unwrap();
+                let mut q = self.queue.locked();
                 match q.ending() {
                     Some(id) if self.current == Some(id) => {
                         q.remove(id);
@@ -1428,7 +1429,7 @@ impl Core {
         }
         self.run_sleep();
         let (shuffle, repeat) = {
-            let q = self.queue.lock().unwrap();
+            let q = self.queue.locked();
             (q.shuffle(), q.repeat)
         };
         let gain = if self.muted {
@@ -1436,7 +1437,7 @@ impl Core {
         } else {
             volume_to_gain(self.volume)
         };
-        let mut snap = self.snapshot.lock().unwrap();
+        let mut snap = self.snapshot.locked();
         snap.state = self.state;
         snap.current = self.current;
         if self.blank && track.is_none() {
@@ -1521,7 +1522,7 @@ fn spawn_prober(queue: Arc<Mutex<Queue>>, events: Sender<Event>) -> Sender<Vec<(
                 for (id, path) in batch {
                     let info =
                         TrackInfo::probe(&path).unwrap_or_else(|_| TrackInfo::unprobed(&path));
-                    queue.lock().unwrap().set_info(id, info);
+                    queue.locked().set_info(id, info);
                     if last_emit.elapsed() > Duration::from_millis(100) {
                         let _ = events.send(Event::QueueChanged);
                         last_emit = Instant::now();

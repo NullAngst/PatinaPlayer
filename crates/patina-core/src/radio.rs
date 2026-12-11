@@ -54,7 +54,6 @@ const MAX_DEPTH: usize = 3;
 
 fn client() -> Result<reqwest::blocking::Client, RadioError> {
     crate::net::client_builder()
-        .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(15))
         .build()

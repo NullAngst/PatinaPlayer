@@ -17,7 +17,7 @@ use patina_core::session::{self, Options, Session};
 #[derive(Parser, Debug)]
 #[command(
     name = "patinaplayer-tui",
-    version,
+    version = patina_core::VERSION,
     about = "PatinaPlayer, terminal frontend"
 )]
 struct Args {
@@ -76,6 +76,9 @@ struct Args {
 }
 
 fn main() -> Result<()> {
+    // Before the terminal setup, whose own hook puts the terminal back
+    // first and then calls this one.
+    patina_core::crash::install();
     let args = Args::parse();
 
     // Folder management: edit the config and leave.

@@ -44,7 +44,9 @@ fn android_main(app: AndroidApp) {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("PatinaPlayer"),
     );
-    std::panic::set_hook(Box::new(|p| log::error!("panic: {p}")));
+    // Before set_dirs, which the crash file's folder comes from: a panic
+    // before then still reaches the log.
+    patina_core::crash::install();
 
     // Taken by the window from here on: a car connecting now uses this
     // player rather than starting one of its own.

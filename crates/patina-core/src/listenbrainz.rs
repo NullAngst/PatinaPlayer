@@ -9,6 +9,7 @@
 //! made offline still count. Any server that speaks the same API (a
 //! self-hosted ListenBrainz, Maloja, Koito) works by changing the address.
 
+use crate::locks::LockExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -94,10 +95,9 @@ impl Client {
 
     fn check(resp: reqwest::blocking::Response) -> Result<serde_json::Value, LbError> {
         let status = resp.status();
-        let body: serde_json::Value = resp
-            .text()
+        let body: serde_json::Value = crate::net::read_body(resp, crate::net::BODY_JSON)
             .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
+            .and_then(|t| serde_json::from_slice(&t).ok())
             .unwrap_or(serde_json::Value::Null);
         let msg = body
             .get("error")
@@ -142,7 +142,7 @@ impl Client {
                 let mut info = json!({
                     "media_player": "PatinaPlayer",
                     "submission_client": "PatinaPlayer",
-                    "submission_client_version": env!("CARGO_PKG_VERSION"),
+                    "submission_client_version": crate::version::VERSION,
                 });
                 if let Some(d) = p.duration {
                     info["duration_ms"] = json!(d as u64 * 1000);
@@ -320,7 +320,7 @@ impl ListenBrainz {
     }
 
     pub fn status(&self) -> LbStatus {
-        self.status.lock().unwrap().clone()
+        self.status.locked().clone()
     }
 
     /// Whether listens go anywhere: a token that hasn't been refused.
@@ -372,7 +372,7 @@ impl Worker {
 
     fn publish(&self, problem: Option<String>) {
         let waiting = self.lib.listens_waiting().unwrap_or(0);
-        let mut s = self.status.lock().unwrap();
+        let mut s = self.status.locked();
         s.has_token = self.token.is_some();
         s.user = if self.token.is_some() && !self.refused {
             self.user.clone()

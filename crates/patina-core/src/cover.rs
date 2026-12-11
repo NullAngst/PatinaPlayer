@@ -147,9 +147,7 @@ fn save_now(dir: &Path, bytes: &[u8]) -> Result<Saved, String> {
     let dir = crate::library::tags::album_dir(dir);
     if !crate::remote::is_remote(dir) && dir.is_dir() {
         let path = dir.join(format!("{STEM}.{ext}"));
-        let tmp = dir.join(format!(".{STEM}.{ext}.part"));
-        let wrote = std::fs::write(&tmp, &data).and_then(|_| std::fs::rename(&tmp, &path));
-        match wrote {
+        match crate::atomic_write::write(&path, &data) {
             Ok(()) => {
                 clear_others(|e| dir.join(format!("{STEM}.{e}")), ext);
                 // A copy kept from before, when the folder couldn't be
@@ -159,15 +157,14 @@ fn save_now(dir: &Path, bytes: &[u8]) -> Result<Saved, String> {
                 return Ok(Saved::Folder(path));
             }
             Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
                 log::info!("can't write a cover into {}: {e}", dir.display());
             }
         }
     }
     let stem = store_stem(dir);
-    std::fs::create_dir_all(store_dir()).map_err(|e| format!("Couldn't save the cover: {e}"))?;
     let path = with_ext(&stem, ext);
-    std::fs::write(&path, &data).map_err(|e| format!("Couldn't save the cover: {e}"))?;
+    crate::atomic_write::write(&path, &data)
+        .map_err(|e| format!("Couldn't save the cover: {e}"))?;
     clear_others(|e| with_ext(&stem, e), ext);
     Ok(Saved::App(path))
 }
@@ -201,11 +198,7 @@ pub struct Found {
 
 pub(crate) fn http() -> Option<reqwest::blocking::Client> {
     crate::net::client_builder()
-        .user_agent(concat!(
-            "PatinaPlayer/",
-            env!("CARGO_PKG_VERSION"),
-            " ( https://github.com/NullAngst/PatinaPlayer )"
-        ))
+        .user_agent(crate::version::USER_AGENT_CONTACT)
         .timeout(Duration::from_secs(12))
         .build()
         .ok()
@@ -221,7 +214,7 @@ pub(crate) fn get_json(
         log::info!("cover search: {url} answered {}", r.status());
         return None;
     }
-    serde_json::from_slice(&r.bytes().ok()?).ok()
+    serde_json::from_slice(&crate::net::read_body(r, crate::net::BODY_JSON).ok()?).ok()
 }
 
 /// What iTunes' search answered.
@@ -435,11 +428,7 @@ pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if !r.status().is_success() {
         return Err(format!("the server answered {}", r.status()));
     }
-    let b = r.bytes().map_err(|e| e.to_string())?;
-    if b.len() > 40 << 20 {
-        return Err("that picture is too big".into());
-    }
-    Ok(b.to_vec())
+    crate::net::read_body(r, crate::net::BODY_IMAGE).map_err(|_| "that picture is too big".into())
 }
 
 /// A picture as a square thumbnail, for picking from.

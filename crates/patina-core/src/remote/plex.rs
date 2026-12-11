@@ -25,6 +25,7 @@
 //!   just has none of these, and Patina falls back to what it does
 //!   without them.
 
+use crate::locks::{LockExt, RwLockExt};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -439,18 +440,18 @@ impl Plex {
     }
 
     fn base(&self) -> String {
-        self.base.read().unwrap().clone()
+        self.base.read_locked().clone()
     }
 
     fn client_id(&self) -> String {
-        self.login.lock().unwrap().client.clone()
+        self.login.locked().client.clone()
     }
 
     /// The token went bad mid-session (a Plex JWT runs out after 7 days):
     /// refresh it, ask plex.tv for the server's token again, and keep
     /// whichever the server takes.
     fn reauth(&self) -> Result<()> {
-        let mut login = self.login.lock().unwrap().clone();
+        let mut login = self.login.locked().clone();
         if !login.jwt {
             return Err(RemoteError::Auth);
         }
@@ -466,9 +467,9 @@ impl Plex {
         for t in tokens.into_iter().filter(|t| !t.is_empty()) {
             if get_json(&self.http, &base, &login.client, &t, "/", &[], None).is_ok() {
                 login.server_token = t.clone();
-                *self.token.write().unwrap() = t;
-                *self.fresh.lock().unwrap() = Some(login.to_secret());
-                *self.login.lock().unwrap() = login;
+                *self.token.write_locked() = t;
+                *self.fresh.locked() = Some(login.to_secret());
+                *self.login.locked() = login;
                 return Ok(());
             }
         }
@@ -483,7 +484,7 @@ impl Plex {
         page: Option<(usize, usize)>,
     ) -> Result<Value> {
         let once = || {
-            let token = self.token.read().unwrap().clone();
+            let token = self.token.read_locked().clone();
             send(
                 &self.http,
                 method.clone(),
@@ -562,7 +563,7 @@ impl Plex {
             for (k, v) in extra {
                 q.append_pair(k, v);
             }
-            q.append_pair("X-Plex-Token", &self.token.read().unwrap());
+            q.append_pair("X-Plex-Token", &self.token.read_locked());
             q.append_pair("X-Plex-Client-Identifier", &self.client_id());
             q.append_pair("X-Plex-Product", super::CLIENT);
         }
@@ -588,7 +589,7 @@ impl Plex {
             .cloned()
             .unwrap_or_default();
         if let Some(k) = &part.key {
-            self.parts.lock().unwrap().insert(id.clone(), k.clone());
+            self.parts.locked().insert(id.clone(), k.clone());
         }
         let suffix = part
             .file
@@ -607,8 +608,7 @@ impl Plex {
         let album_id = t.parent_rating_key.clone().unwrap_or_default();
         let facts = self
             .albums
-            .lock()
-            .unwrap()
+            .locked()
             .get(&album_id)
             .cloned()
             .unwrap_or_default();
@@ -715,7 +715,7 @@ impl Plex {
         ) {
             Ok(v) => v,
             Err(e) => {
-                return match self.parts.lock().unwrap().get(id) {
+                return match self.parts.locked().get(id) {
                     Some(k) => {
                         log::info!(
                             "Plex didn't say where song {id}'s file is ({e}); using the synced one"
@@ -758,7 +758,7 @@ impl Plex {
         let key = part
             .key
             .ok_or_else(|| RemoteError::Parse(format!("Plex has no file for song {id}")))?;
-        self.parts.lock().unwrap().insert(id.into(), key.clone());
+        self.parts.locked().insert(id.into(), key.clone());
         Ok(key)
     }
 
@@ -784,11 +784,7 @@ impl Plex {
     }
 
     fn artist_key(&self, name: &str) -> Option<(String, Option<String>)> {
-        self.artists
-            .lock()
-            .unwrap()
-            .get(&name.to_lowercase())
-            .cloned()
+        self.artists.locked().get(&name.to_lowercase()).cloned()
     }
 
     /// The universal transcoder's path and arguments for a song. Opus is
@@ -986,15 +982,15 @@ impl Client for Plex {
         // A Plex JWT is refreshed a day before it runs out, while the
         // app's running, so a week-long session never drops.
         let due = {
-            let l = self.login.lock().unwrap();
+            let l = self.login.locked();
             l.due(chrono::Utc::now().timestamp())
         };
         if due {
-            let mut l = self.login.lock().unwrap().clone();
+            let mut l = self.login.locked().clone();
             match plex_tv::refresh(&mut l, false) {
                 Ok(true) => {
-                    *self.fresh.lock().unwrap() = Some(l.to_secret());
-                    *self.login.lock().unwrap() = l;
+                    *self.fresh.locked() = Some(l.to_secret());
+                    *self.login.locked() = l;
                 }
                 Ok(false) => {}
                 Err(e) => log::info!("Plex sign-in refresh waits: {e}"),
@@ -1016,7 +1012,7 @@ impl Client for Plex {
     }
 
     fn fresh_secret(&self) -> Option<String> {
-        self.fresh.lock().unwrap().take()
+        self.fresh.locked().take()
     }
 
     fn albums(&self) -> Result<Vec<RemoteAlbum>> {
@@ -1061,8 +1057,8 @@ impl Client for Plex {
                 });
             }
         }
-        *self.albums.lock().unwrap() = facts;
-        *self.artists.lock().unwrap() = artists;
+        *self.albums.locked() = facts;
+        *self.artists.locked() = artists;
         Ok(out)
     }
 
@@ -1126,7 +1122,7 @@ impl Client for Plex {
             rb = rb.header(k, v);
         }
         let resp = rb
-            .header("X-Plex-Token", self.token.read().unwrap().as_str())
+            .header("X-Plex-Token", self.token.read_locked().as_str())
             .header("X-Plex-Pms-Api-Version", API_VERSION)
             .header("Accept", "image/*")
             .send()
@@ -1284,7 +1280,7 @@ impl Client for Plex {
         continuing: bool,
     ) -> Result<()> {
         let session = {
-            let mut s = self.session.lock().unwrap();
+            let mut s = self.session.locked();
             if s.0 != id {
                 *s = (id.to_string(), session_id());
             }

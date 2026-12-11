@@ -4,6 +4,7 @@
 //! it can and records every sample that came out of the ring, which is
 //! what the gapless tests compare against.
 
+use crate::locks::LockExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -37,9 +38,7 @@ impl NullOutput {
                         Some(cap) => {
                             let n = renderer.last_from_ring() * fmt.channels as usize;
                             if n > 0 {
-                                cap.lock()
-                                    .unwrap()
-                                    .extend_from_slice(&renderer.last_block()[..n]);
+                                cap.locked().extend_from_slice(&renderer.last_block()[..n]);
                             } else {
                                 std::thread::sleep(Duration::from_millis(1));
                             }

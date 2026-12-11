@@ -648,6 +648,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b281d307588d634de920874890732659e2e7672f72b5e10e81badc1a8a83621e"
 dependencies = [
  "aws-lc-sys",
+ "untrusted 0.7.1",
  "zeroize",
 ]
 
@@ -4839,7 +4840,7 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "patina-android"
-version = "0.1.0"
+version = "4.4.0"
 dependencies = [
  "android_logger",
  "jni 0.21.1",
@@ -4851,9 +4852,10 @@ dependencies = [
 
 [[package]]
 name = "patina-core"
-version = "0.1.0"
+version = "4.4.0"
 dependencies = [
  "alsa",
+ "aws-lc-rs",
  "base64 0.22.1",
  "chrono",
  "crossbeam-channel",
@@ -4872,7 +4874,6 @@ dependencies = [
  "pipewire",
  "realfft",
  "reqwest",
- "ring",
  "roxmltree",
  "rss",
  "rtrb",
@@ -4892,7 +4893,7 @@ dependencies = [
 
 [[package]]
 name = "patina-gui"
-version = "0.1.0"
+version = "4.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4909,7 +4910,7 @@ dependencies = [
 
 [[package]]
 name = "patina-tui"
-version = "0.1.0"
+version = "4.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5943,7 +5944,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted",
+ "untrusted 0.9.0",
  "windows-sys 0.52.0",
 ]
 
@@ -6191,7 +6192,7 @@ dependencies = [
  "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted",
+ "untrusted 0.9.0",
 ]
 
 [[package]]
@@ -7516,6 +7517,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "untrusted"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"

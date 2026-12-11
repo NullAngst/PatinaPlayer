@@ -2,6 +2,7 @@
 //! index, set up once by the session. Without one (tests, no library),
 //! every song is unknown and plays at the fallback gain.
 
+use crate::locks::{LockExt, RwLockExt};
 use std::path::Path;
 use std::sync::{Mutex, RwLock};
 
@@ -20,17 +21,17 @@ pub fn install(db: Option<&Path>) {
             None
         }
     });
-    *DB.write().unwrap() = lib;
+    *DB.write_locked() = lib;
 }
 
 /// Everything known about a song's loudness. Never fails: a database
 /// problem means "nothing known".
 pub fn gains(info: &TrackInfo) -> Gains {
-    let guard = DB.read().unwrap();
+    let guard = DB.read_locked();
     let Some(lib) = guard.as_ref() else {
         return Gains::default();
     };
-    let lib = lib.lock().unwrap();
+    let lib = lib.locked();
     lib.gains_for(info).unwrap_or_else(|e| {
         log::warn!("leveling lookup failed: {e}");
         Gains::default()

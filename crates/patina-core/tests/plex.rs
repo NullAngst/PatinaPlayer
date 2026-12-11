@@ -60,7 +60,7 @@ fn verify(seen: &Seen, client: &str, token: &str) -> Value {
         .get(client)
         .cloned()
         .expect("a key came with the PIN");
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+    aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ED25519, key)
         .verify(
             format!("{}.{}", parts[0], parts[1]).as_bytes(),
             &B64.decode(parts[2]).unwrap(),

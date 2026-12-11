@@ -136,10 +136,7 @@ impl Source {
         init_ffmpeg();
         let input = if is_network(loc) {
             let mut d = ffmpeg::Dictionary::new();
-            d.set(
-                "user_agent",
-                concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")),
-            );
+            d.set("user_agent", crate::version::USER_AGENT);
             // Read stall timeout, in microseconds.
             d.set("rw_timeout", "15000000");
             d.set("reconnect", "1");
