@@ -136,10 +136,7 @@ impl Source {
         init_ffmpeg();
         let input = if is_network(loc) {
             let mut d = ffmpeg::Dictionary::new();
-            d.set(
-                "user_agent",
-                concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")),
-            );
+            d.set("user_agent", crate::version::USER_AGENT);
             // Read stall timeout, in microseconds.
             d.set("rw_timeout", "15000000");
             d.set("reconnect", "1");
@@ -891,6 +888,6 @@ mod tests {
     fn network_detection() {
         assert!(is_network("https://x/stream"));
         assert!(is_network("HTTP://x"));
-        assert!(!is_network("/home/zack/Music/a.flac"));
+        assert!(!is_network("/home/user/Music/a.flac"));
     }
 }

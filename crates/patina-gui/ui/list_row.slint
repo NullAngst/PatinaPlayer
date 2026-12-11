@@ -1,0 +1,750 @@
+// A row of the main list.
+
+import { P, Ui, Icon, Icons, LongPress, Peek } from "theme.slint";
+import { Row } from "types.slint";
+import { PeekArea, Tip, Chip, Switch } from "controls.slint";
+import { Cover } from "cover.slint";
+
+export component ListRow inherits Rectangle {
+    // Rows are placed by the list, so they take its width.
+    in property <Row> item;
+    in property <bool> selected;
+    in property <bool> focused;
+    in property <bool> album-tracks;
+    // The list's artist and album columns are left out: every row has the
+    // same in it, or nothing. The title takes their width.
+    in property <bool> drop-sub;
+    in property <bool> drop-meta;
+    // The letter scrubber is down the right edge: room for it.
+    in property <bool> scrub-room;
+    // The open list is Hearted songs: removing a song unhearts it.
+    in property <bool> hearted;
+    // Picking rows: a tap picks instead of opening (on a phone, once
+    // Select has been chosen from a menu).
+    in property <bool> marking;
+    // The open list is a playlist that can be put in a new order.
+    in property <bool> draggable;
+    // On a phone: a row was lifted to move, and a tap drops it here.
+    in property <bool> moving;
+    in property <bool> lifted;
+    // An iPod is plugged in.
+    in property <bool> ipod;
+    callback select;
+    callback activate;
+    callback act(string);
+    // Pick this row (Ctrl-click), or every row from the last pick (Shift).
+    callback mark(bool);
+    // Dragged by this many rows, up (less than 0) or down.
+    callback drag-to(int);
+    // A long press with a finger: the touch menu, which Rust fills.
+    callback sheet;
+    // A modified click picks rows; it doesn't open one too.
+    property <bool> mod-click;
+    // Read by the list, which lifts the dragged row over the others.
+    out property <bool> dragging;
+    property <length> drag-dy;
+    property <length> grip-y;
+    // Held long enough to open the menu; the release then doesn't open
+    // or play the row too.
+    property <bool> long-fired;
+    property <length> press-x;
+    property <length> press-y;
+    // A narrow list drops the third column and tightens the rest.
+    property <bool> slim: self.width < 560px;
+    // The title doesn't fit: its menu opens with the whole of it, and a
+    // row with no menu shows it in a bubble.
+    property <bool> title-cut;
+    property <string> title-full: item.kind == 11 ? "missing: " + item.title : item.title;
+    // Whether the menu below has anything in it. A settings row, a header
+    // or a button in the list has nothing, and a long press or right-click
+    // on one used to open an empty box. Keep in step with the Menu.
+    // Settings rows never count a cut title: a reused row can still hold
+    // one from the song it showed before.
+    property <bool> has-menu: (root.title-cut && item.kind != 12)
+        || item.kind <= 8
+        || (item.kind == 11 && !root.album-tracks)
+        || item.kind == 13
+        || item.kind == 14
+        || item.kind == 16
+        || item.can-mix
+        || item.rating >= 0
+        || item.fav >= 0
+        || item.can-pin
+        || item.kind == 17
+        || item.kind == 18;
+    // Rows that can be picked for a multiple selection.
+    property <bool> markable: item.selectable && (item.kind <= 8 || item.kind == 11 || item.kind == 16 || item.kind == 17);
+    property <bool> has-grip: root.draggable && (item.kind == 0 || item.kind == 11);
+    height: item.kind == 9 ? 34px : (item.kind == 12 ? 54px : (item.kind == 19 ? 50px : 40px));
+    z: root.dragging ? 10 : 0;
+    // The pointer is over the row. Text in a settings row has a touch area
+    // of its own (for its full text when cut short), which takes the hover
+    // from the row's: those count too, or the row lost its highlight
+    // whenever the pointer crossed its label.
+    property <bool> label-hover;
+    property <bool> note-hover;
+    property <bool> value-hover;
+    property <bool> other-hover;
+    // A finger has no hover: a row touched kept it after the finger
+    // lifted, so a fast scroll left several rows lit at once.
+    property <bool> hovered: !Ui.touch && (ta.has-hover || root.label-hover || root.note-hover || root.value-hover || root.other-hover);
+    // Inside an open Settings group the ground is already the idle
+    // selection color, so hover and selection go a step up from it.
+    property <bool> nested: item.nest > 0;
+    property <color> state-bg: root.nested
+        ? (selected || (root.hovered && item.selectable) ? P.raised : transparent)
+        : (root.dragging ? transparent : (item.playing ? P.playing-bg : (item.marked || root.lifted ? P.raised : (selected ? (focused ? P.raised : P.sel-idle) : (root.hovered && item.selectable ? P.hover : transparent)))));
+    background: root.nested ? transparent : root.state-bg;
+    border-radius: 6px * P.round;
+    border-width: item.playing && P.kawaii ? 2px : 0px;
+    border-color: P.verdigris;
+
+    // An open Settings group's rows sit on one panel in the idle selection
+    // color, its bottom corners rounded under the last row. Hover and
+    // selection are drawn on it, inset, since the row's own background is
+    // under the panel.
+    if root.nested: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: P.sel-idle;
+        border-bottom-left-radius: item.nest == 2 ? 6px * P.round : 0px;
+        border-bottom-right-radius: item.nest == 2 ? 6px * P.round : 0px;
+    }
+    if root.nested: Rectangle {
+        x: 4px;
+        y: 2px;
+        width: parent.width - 8px;
+        height: parent.height - 4px;
+        background: root.state-bg;
+        border-radius: 6px * P.round;
+        border-width: selected && focused ? 1px : 0px;
+        border-color: P.border;
+    }
+
+    // Header rows (search groups).
+    if item.kind == 9: Text {
+        x: 12px;
+        y: parent.height - self.height - 4px;
+        text: item.title;
+        color: P.accent-text;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.9px;
+    }
+
+    // A Settings group: its name, how many rows it holds, and a chevron
+    // that turns when it's open. A tap opens or folds it.
+    if item.kind == 19: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text {
+            text: item.title;
+            vertical-alignment: center;
+            font-size: 14.5px;
+            font-weight: 600;
+            color: item.on ? P.accent-text : P.text;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: item.sub;
+            vertical-alignment: center;
+            font-size: 12px;
+            color: P.muted;
+        }
+        Rectangle {
+            width: 18px;
+            Path {
+                width: 14px;
+                height: 14px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: item.on ? "M6 9l6 6 6-6" : "M9 6l6 6-6 6";
+                stroke: item.on ? P.accent-text : P.muted;
+                stroke-width: 2px;
+                fill: transparent;
+            }
+        }
+    }
+
+    // Picked: a bar down the left edge.
+    if item.marked || root.lifted: Rectangle {
+        x: 0px;
+        y: root.dragging ? root.drag-dy + 6px : 6px;
+        width: 3px;
+        height: parent.height - 12px;
+        border-radius: 1.5px;
+        background: root.lifted ? P.copper : P.verdigris;
+    }
+    // A row being dragged floats where the pointer is.
+    if root.dragging: Rectangle {
+        y: root.drag-dy;
+        height: parent.height;
+        border-radius: 6px * P.round;
+        border-width: 1px;
+        border-color: P.verdigris-dim;
+        background: P.raised;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: P.shadow;
+    }
+    if item.kind != 9 && item.kind != 12 && item.kind != 19: HorizontalLayout {
+        y: root.dragging ? root.drag-dy : 0px;
+        height: root.height;
+        padding-left: 8px;
+        padding-right: root.has-grip ? 40px : (root.scrub-room ? 30px : 12px);
+        spacing: 12px;
+        // Number, play marker or kind glyph, with a dot for pinned.
+        glyph := Rectangle {
+            width: 32px;
+            if item.pinned && !item.playing: Text {
+                x: 0px;
+                height: parent.height;
+                text: "↓";
+                vertical-alignment: center;
+                font-size: 12px;
+                font-weight: 700;
+                color: P.verdigris;
+            }
+            // The heart (Hearted songs) and the gear (a smart playlist) are
+            // drawn: neither is in JetBrains Mono, and Android has no
+            // fallback font, so they came out as empty boxes there.
+            property <bool> drawn: !item.marked && !item.playing && (item.kind == 17 || (item.kind == 5 && item.fixed));
+            if glyph.drawn: Icon {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                d: item.kind == 17 ? Icons.settings : Icons.heart;
+                size: 14px;
+                stroke: item.kind == 17 ? (P.kawaii ? P.muted : P.wave) : P.accent-text;
+                fill: item.kind == 17 ? transparent : P.accent-text;
+            }
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: glyph.drawn ? "" : (item.marked ? "✓" : (item.playing ? (P.kawaii ? "♪" : "▶") : (item.kind == 4 && item.on ? "✓" : (item.kind == 16 ? "∞" : item.num))));
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                font-family: P.mono;
+                font-size: 12px;
+                font-weight: P.kawaii ? 700 : 400;
+                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : (P.kawaii ? P.muted : P.wave);
+            }
+        }
+        if item.kind == 1 || item.kind == 3 || item.kind == 2: Rectangle {
+            width: 30px;
+            Cover {
+                y: (parent.height - self.height) / 2;
+                width: 30px;
+                height: 30px;
+                radius: 4px;
+                round: item.kind == 2;
+                empty-icon: item.kind == 2 ? Icons.artists : Icons.disc;
+                art: item.art;
+                has-art: item.has-art;
+                waiting: item.wait;
+            }
+        }
+        Text {
+            // Settings rows give the value most of the room.
+            horizontal-stretch: item.kind == 10 ? 1.2 : 4;
+            preferred-width: 0px;
+            min-width: 60px;
+            text: root.title-full;
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: 13px;
+            init => { root.title-cut = self.preferred-width > self.width + 0.5px; }
+            changed width => { root.title-cut = self.preferred-width > self.width + 0.5px; }
+            changed text => { root.title-cut = self.preferred-width > self.width + 0.5px; }
+            font-weight: item.playing || item.kind == 15 ? (P.kawaii ? 800 : 600) : 400;
+            color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? P.wave : (item.dim ? P.muted : P.text)));
+        }
+        if item.stars != "": Text {
+            text: item.stars;
+            vertical-alignment: center;
+            font-size: 11px;
+            color: P.copper;
+        }
+        if !root.drop-sub && (item.sub != "" || item.kind <= 2): Text {
+            horizontal-stretch: item.kind == 10 ? 5 : 2.5;
+            preferred-width: 0px;
+            min-width: 40px;
+            text: item.sub;
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: 12.5px;
+            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? P.wave : P.muted));
+        }
+        if !root.drop-meta && (item.meta != "" || item.kind <= 2) && (!slim || item.kind == 10): Text {
+            horizontal-stretch: 2.5;
+            preferred-width: 0px;
+            min-width: 60px;
+            text: item.meta;
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: 12.5px;
+            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? P.wave : P.muted));
+        }
+        Text {
+            min-width: root.width < 400px ? 44px : 64px;
+            text: item.right;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-family: P.mono;
+            font-size: 11.5px;
+            color: P.muted;
+        }
+    }
+
+    cm := ContextMenuArea {
+        enabled: item.selectable && root.has-menu;
+        Menu {
+            // The whole title, when the row cuts it short.
+            if root.title-cut && item.kind != 12: MenuItem { title: root.title-full; enabled: false; }
+            if root.title-cut && item.kind != 12: MenuSeparator {}
+            // Picking several: this row in or out of the selection.
+            if root.markable: MenuItem {
+                title: item.marked ? "Unselect" : "Select";
+                activated => { root.act("select"); }
+            }
+            if root.markable: MenuSeparator {}
+            // Things that play.
+            if item.kind <= 8 || item.kind == 13 || item.kind == 16: MenuItem {
+                title: item.kind == 8 ? "Play (resume)" : "Play";
+                activated => { root.act("play"); }
+            }
+            if item.can-mix: MenuItem {
+                title: item.kind == 0 ? "Track mix" : (item.kind == 4 ? "Genre mix" : "Artist mix");
+                activated => { root.act("mix"); }
+            }
+            if item.kind == 4: MenuItem {
+                title: item.on ? "Unmark for a mix" : "Mark for a mix";
+                activated => { root.act("mark"); }
+            }
+            if item.kind <= 8 || item.kind == 13: MenuItem {
+                title: "Play next";
+                activated => { root.act("next"); }
+            }
+            if item.kind <= 8 || item.kind == 13: MenuItem {
+                title: "Add to queue";
+                activated => { root.act("queue"); }
+            }
+            if item.kind <= 5 || item.kind == 17: MenuItem {
+                title: "Add to playlist…";
+                activated => { root.act("playlist"); }
+            }
+            if root.ipod && (item.kind <= 5 || item.kind == 16 || item.kind == 17): MenuItem {
+                title: "Send to iPod";
+                activated => { root.act("ipod"); }
+            }
+            // A song: its album, or its artist.
+            // A song: its album or artist, and its details. Grouped, so the
+            // menu stays short enough to fit a small window.
+            if item.kind <= 3: MenuSeparator {}
+            if item.kind == 0: Menu {
+                title: "Go to";
+                MenuItem { title: "Album"; activated => { root.act("go-album"); } }
+                MenuItem { title: "Artist"; activated => { root.act("go-artist"); } }
+            }
+            if item.kind == 0 || item.kind == 1: MenuItem { title: "View info"; activated => { root.act("info"); } }
+            // Cover art: an album's, a folder's, or a song's album's. An
+            // artist's picture.
+            if item.kind <= 3: Menu {
+                title: item.kind == 2 ? "Artist picture" : "Cover art";
+                MenuItem { title: "Find online…"; activated => { root.act("cover-find"); } }
+                MenuItem { title: "From an image file…"; activated => { root.act("cover-file"); } }
+            }
+            // Ratings and favorites.
+            if item.rating >= 0 || item.fav >= 0: MenuSeparator {}
+            if item.rating >= 0: Menu {
+                title: item.rating > 0 ? "Rated " + item.stars : "Rate";
+                MenuItem { title: "★★★★★"; activated => { root.act("rate-5"); } }
+                MenuItem { title: "★★★★"; activated => { root.act("rate-4"); } }
+                MenuItem { title: "★★★"; activated => { root.act("rate-3"); } }
+                MenuItem { title: "★★"; activated => { root.act("rate-2"); } }
+                MenuItem { title: "★"; activated => { root.act("rate-1"); } }
+                MenuItem { title: "No rating"; activated => { root.act("rate-0"); } }
+            }
+            if item.fav >= 0: MenuItem {
+                title: item.fav == 1 ? "Remove from Favorites" : "Add to Favorites";
+                activated => { root.act("fav"); }
+            }
+
+            // Playlist items.
+            if (item.kind == 0 || item.kind == 11) && root.album-tracks == false: MenuItem {
+                title: root.hearted ? "Unheart" : "Remove from this playlist";
+                enabled: item.dim == false;
+                activated => { root.act("pl-remove"); }
+            }
+            // Stations.
+            if item.kind == 6: MenuSeparator {}
+            if item.kind == 6: MenuItem { title: "Edit…"; activated => { root.act("st-edit"); } }
+            if item.kind == 6: MenuItem { title: "Test"; activated => { root.act("st-test"); } }
+            if item.kind == 6: MenuItem { title: "Move up"; activated => { root.act("st-up"); } }
+            if item.kind == 6: MenuItem { title: "Move down"; activated => { root.act("st-down"); } }
+            if item.kind == 6: MenuItem { title: "Delete…"; activated => { root.act("st-delete"); } }
+            // Podcasts and episodes.
+            if item.kind == 7: MenuSeparator {}
+            if item.kind == 7: MenuItem { title: "Unsubscribe…"; activated => { root.act("unsubscribe"); } }
+            if item.kind == 8: MenuSeparator {}
+            if item.kind == 8: MenuItem {
+                title: item.downloaded ? "Delete download" : "Download";
+                activated => { root.act(item.downloaded ? "dl-delete" : "download"); }
+            }
+            if item.kind == 8: MenuItem {
+                title: item.dim ? "Mark as not played" : "Mark as played";
+                activated => { root.act("played"); }
+            }
+            // Offline.
+            if item.can-pin: MenuSeparator {}
+            if item.can-pin: MenuItem {
+                title: item.pinned ? "Stop keeping offline" : "Keep offline";
+                activated => { root.act("pin"); }
+            }
+            if item.kind == 13: MenuSeparator {}
+            if item.kind == 13: MenuItem { title: "Unpin"; activated => { root.act("unpin"); } }
+            // Saved mixes.
+            if item.kind == 16: MenuSeparator {}
+            if item.kind == 16: MenuItem { title: "Rename…"; activated => { root.act("mix-rename"); } }
+            if item.kind == 16: MenuItem { title: "Delete…"; activated => { root.act("mix-delete"); } }
+            // Downloads.
+            if item.kind == 14: MenuItem {
+                title: item.on ? "Resume" : "Pause";
+                activated => { root.act("job-pause"); }
+            }
+            if item.kind == 14: MenuItem { title: "Cancel"; activated => { root.act("job-cancel"); } }
+            // Playlists.
+            if item.kind == 5 && !item.fixed: MenuSeparator {}
+            if item.kind == 5 && !item.fixed: MenuItem { title: "Rename…"; activated => { root.act("pl-rename"); } }
+            if item.kind == 5 && !item.fixed: MenuItem { title: "Delete…"; activated => { root.act("pl-delete"); } }
+            if item.kind == 5 || item.kind == 16 || item.kind == 17: MenuItem { title: "Export as M3U8…"; activated => { root.act("export"); } }
+            // Smart playlists.
+            if item.kind == 17: MenuSeparator {}
+            if item.kind == 17: MenuItem { title: "Edit…"; activated => { root.act("smart-edit"); } }
+            if item.kind == 17: MenuItem { title: "Export rules…"; activated => { root.act("smart-export"); } }
+            if item.kind == 17: MenuItem { title: "Delete…"; activated => { root.act("smart-delete"); } }
+            // On the iPod.
+            if item.kind == 18: MenuItem { title: "Remove from iPod…"; activated => { root.act("ipod-remove"); } }
+        }
+        // A long press on a touch screen opens the same menu.
+        hold := Timer {
+            interval: LongPress.after;
+            running: false;
+            triggered => {
+                self.running = false;
+                if ta.pressed && item.selectable && root.has-menu {
+                    root.long-fired = true;
+                    if Ui.touch { root.sheet(); } else { cm.show({ x: ta.mouse-x, y: ta.mouse-y }); }
+                } else if ta.pressed && root.title-cut && item.kind != 12 {
+                    root.long-fired = true;
+                    Peek.show(root.title-full, ta.absolute-position.x + ta.mouse-x, ta.absolute-position.y + ta.mouse-y);
+                }
+            }
+        }
+        ta := TouchArea {
+            mouse-cursor: item.selectable ? pointer : default;
+            // The TouchArea sees the press before the menu area does, so
+            // a right press opens the menu from here.
+            pointer-event(e) => {
+                Ui.saw(e);
+                // A row with no menu: its cut title in a bubble instead.
+                if e.kind == PointerEventKind.down && !item.selectable && item.kind != 12 && root.title-cut {
+                    root.long-fired = false;
+                    if e.button == PointerEventButton.right {
+                        Peek.show(root.title-full, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    } else if e.button == PointerEventButton.left {
+                        root.press-x = self.mouse-x;
+                        root.press-y = self.mouse-y;
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.down && item.selectable {
+                    root.long-fired = false;
+                    root.mod-click = false;
+                    if e.button == PointerEventButton.left && root.markable && (e.modifiers.control || e.modifiers.shift) {
+                        root.mod-click = true;
+                        root.mark(e.modifiers.shift);
+                        return;
+                    }
+                    root.select();
+                    if e.button == PointerEventButton.right {
+                        if root.has-menu { cm.show({ x: self.mouse-x, y: self.mouse-y }); }
+                    } else if e.button == PointerEventButton.left && Ui.touch && root.has-menu {
+                        root.press-x = self.mouse-x;
+                        root.press-y = self.mouse-y;
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    hold.running = false;
+                }
+            }
+            moved => {
+                if abs(self.mouse-x - root.press-x) > LongPress.slop || abs(self.mouse-y - root.press-y) > LongPress.slop {
+                    hold.running = false;
+                }
+            }
+            // One click or tap opens a folder, artist or album, or plays a
+            // song or station. Settings rows act through their own controls.
+            // While rows are being picked, a tap picks; while one is lifted
+            // to move, a tap drops it here.
+            clicked => {
+                if root.long-fired || root.mod-click || !item.selectable || item.kind == 12 { return; }
+                if root.moving && root.has-grip {
+                    root.act("drop");
+                } else if root.marking && root.markable {
+                    root.mark(false);
+                } else {
+                    root.activate();
+                }
+            }
+        }
+    }
+
+    // The handle a playlist's song is dragged by. With a mouse it drags;
+    // on a touch screen, where a drag would scroll the list, a tap lifts
+    // the row and a tap on another row drops it there.
+    if root.has-grip: Rectangle {
+        x: parent.width - 36px;
+        width: 32px;
+        height: root.height;
+        // The icon rides with the row; the touch area stays put, so the
+        // pointer is measured from where the drag started.
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (root.dragging ? root.drag-dy : 0px);
+            d: Icons.grip;
+            size: 16px;
+            stroke: root.lifted || root.dragging || gta.has-hover ? P.accent-text : P.wave;
+        }
+        gta := TouchArea {
+            mouse-cursor: Ui.touch ? pointer : grab;
+            pointer-event(e) => {
+                Ui.saw(e);
+                if Ui.touch {
+                    return;
+                }
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.select();
+                    root.grip-y = self.mouse-y;
+                    root.drag-dy = 0px;
+                    root.dragging = true;
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.dragging {
+                    // Where it was let go, not where the last move left it.
+                    if e.kind == PointerEventKind.up {
+                        root.drag-dy = self.mouse-y - root.grip-y;
+                    }
+                    root.dragging = false;
+                    root.drag-to(round(root.drag-dy / 40px));
+                    root.drag-dy = 0px;
+                }
+            }
+            moved => {
+                if root.dragging {
+                    root.drag-dy = self.mouse-y - root.grip-y;
+                }
+            }
+            clicked => {
+                if Ui.touch { root.act(root.lifted ? "lift-cancel" : "lift"); }
+            }
+        }
+        if !Ui.touch: Tooltip { Tip { text: "Drag to move"; } }
+    }
+
+    // A settings row: label and help on the left, its control on the
+    // right. Laid over the row's touch area so the buttons get the clicks.
+    // Greyed out (leveling under bit-perfect) shows faded, its help line
+    // saying why, and a click on its control just says why again.
+    if item.kind == 12: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        opacity: item.off ? 0.45 : 1.0;
+        HorizontalLayout {
+            // Indented under its group's name.
+            padding-left: root.nested ? 34px : 12px;
+            padding-right: 12px;
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: item.title;
+                    font-size: 13px;
+                    color: item.ctl == 5 ? P.text : P.text;
+                    font-family: item.ctl == 5 ? P.mono : P.sans;
+                    overflow: elide;
+                    PeekArea {
+                        full: parent.text;
+                        cut: parent.preferred-width > parent.width + 0.5px;
+                        down => { if item.selectable { root.select(); } }
+                        changed has-hover => { root.label-hover = self.has-hover; }
+                    }
+                }
+                if item.meta != "": Text {
+                    text: item.meta;
+                    font-size: 11.5px;
+                    color: P.muted;
+                    overflow: elide;
+                    PeekArea {
+                        full: parent.text;
+                        cut: parent.preferred-width > parent.width + 0.5px;
+                        down => { if item.selectable { root.select(); } }
+                        changed has-hover => { root.note-hover = self.has-hover; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                horizontal-stretch: 0;
+                alignment: end;
+                spacing: 6px;
+                if item.ctl == 1: Rectangle {
+                    width: 36px;
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: item.on;
+                        toggled => { root.act("toggle"); }
+                    }
+                }
+                if item.ctl == 2: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    max-width: 340px;
+                    text: item.sub;
+                    drop: true;
+                    clicked => { root.act("choose"); }
+                }
+                if item.ctl == 3: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "−";
+                    clicked => { root.act("dec"); }
+                }
+                if item.ctl == 3: Rectangle {
+                    min-width: 72px;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: item.sub;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        font-family: P.mono;
+                        font-size: 12px;
+                        color: P.text;
+                    }
+                    TouchArea {
+                        mouse-cursor: text;
+                        clicked => { root.act("edit"); }
+                    }
+                }
+                if item.ctl == 3: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "+";
+                    clicked => { root.act("inc"); }
+                }
+                if item.ctl == 4: Text {
+                    max-width: 300px;
+                    text: item.sub;
+                    vertical-alignment: center;
+                    font-family: P.mono;
+                    font-size: 12px;
+                    color: item.on ? P.text : P.muted;
+                    overflow: elide;
+                    PeekArea {
+                        full: parent.text;
+                        cut: parent.preferred-width > parent.width + 0.5px;
+                        down => { if item.selectable { root.select(); } }
+                        changed has-hover => { root.value-hover = self.has-hover; }
+                    }
+                }
+                if item.ctl == 4: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Edit";
+                    clicked => { root.act("edit"); }
+                }
+                if item.ctl == 5: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Remove";
+                    danger: true;
+                    clicked => { root.act("remove"); }
+                }
+                if item.ctl == 6: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Browse…";
+                    primary: true;
+                    clicked => { root.act("browse"); }
+                }
+                if item.ctl == 6: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Type a path…";
+                    clicked => { root.act("edit"); }
+                }
+                // A music server: sync it, edit it, remove it.
+                if item.ctl == 8: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Sync now";
+                    clicked => { root.act("sync"); }
+                }
+                if item.ctl == 8: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Edit";
+                    clicked => { root.act("srv-edit"); }
+                }
+                if item.ctl == 8: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Remove";
+                    danger: true;
+                    clicked => { root.act("srv-remove"); }
+                }
+                if item.ctl == 9: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Add server…";
+                    primary: true;
+                    clicked => { root.act("add-server"); }
+                }
+                if item.ctl == 10: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: "Find servers…";
+                    primary: true;
+                    clicked => { root.act("find-dlna"); }
+                }
+                if item.ctl == 11: Chip {
+                    y: (parent.height - self.height) / 2;
+                    h: 28px;
+                    text: item.sub;
+                    clicked => { root.act("measure"); }
+                }
+                if item.ctl == 7: Text {
+                    max-width: 520px;
+                    text: item.sub;
+                    vertical-alignment: center;
+                    font-family: P.mono;
+                    font-size: 11.5px;
+                    color: P.muted;
+                    overflow: elide;
+                    PeekArea {
+                        full: parent.text;
+                        cut: parent.preferred-width > parent.width + 0.5px;
+                        down => { if item.selectable { root.select(); } }
+                        changed has-hover => { root.other-hover = self.has-hover; }
+                    }
+                }
+            }
+        }
+    }
+}

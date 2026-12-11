@@ -18,6 +18,7 @@
 //! Servers say when their content changes with a SystemUpdateID; while it
 //! stays the same, a sync doesn't walk the tree again.
 
+use crate::locks::LockExt;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::net::{SocketAddr, UdpSocket};
@@ -799,7 +800,7 @@ impl Client for Dlna {
     fn albums(&self) -> Result<Vec<RemoteAlbum>> {
         let update = self.update_id().ok().flatten();
         {
-            let c = self.crawl.lock().unwrap();
+            let c = self.crawl.locked();
             if let Some(c) = c.as_ref()
                 && update.is_some()
                 && c.update_id == update
@@ -809,7 +810,7 @@ impl Client for Dlna {
             }
         }
         let (albums, songs) = self.crawl()?;
-        *self.crawl.lock().unwrap() = Some(Crawl {
+        *self.crawl.locked() = Some(Crawl {
             update_id: update,
             at: Instant::now(),
             albums: albums.clone(),
@@ -819,13 +820,12 @@ impl Client for Dlna {
     }
 
     fn album_songs(&self, album_id: &str) -> Result<Vec<RemoteSong>> {
-        if self.crawl.lock().unwrap().is_none() {
+        if self.crawl.locked().is_none() {
             self.albums()?;
         }
         Ok(self
             .crawl
-            .lock()
-            .unwrap()
+            .locked()
             .as_ref()
             .and_then(|c| c.songs.get(album_id).cloned())
             .unwrap_or_default())

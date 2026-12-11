@@ -8,6 +8,7 @@
 //! little later each time; a session Last.fm no longer accepts means link
 //! again, and the queue waits for that.
 
+use crate::locks::LockExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -175,7 +176,7 @@ impl ScrobbleService {
     }
 
     pub fn status(&self) -> ScrobbleStatus {
-        self.status.lock().unwrap().clone()
+        self.status.locked().clone()
     }
 }
 
@@ -239,7 +240,7 @@ impl Worker {
 
     fn publish(&self, problem: Option<String>) {
         let waiting = self.lib.scrobbles_waiting().unwrap_or(0);
-        let mut s = self.status.lock().unwrap();
+        let mut s = self.status.locked();
         s.user = if self.linked {
             self.setup.user.clone()
         } else {

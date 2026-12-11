@@ -1,0 +1,257 @@
+// A line of the queue, and the bar for picked rows.
+
+import { P, Ui, Icon, Icons, LongPress } from "theme.slint";
+import { QueueRow } from "types.slint";
+import { Tip, HScroll, Chip } from "controls.slint";
+import { Cover } from "cover.slint";
+
+// One entry in the Queue view. A click or tap plays it; right-click, or
+// a long press on a touch screen, opens its menu.
+export component QueueLine inherits Rectangle {
+    in property <QueueRow> q;
+    in property <int> n;
+    in property <bool> selected;
+    in property <bool> marking;
+    in property <bool> moving;
+    in property <bool> lifted;
+    callback select;
+    callback activate;
+    callback act(string);
+    callback mark(bool);
+    // A long press with a finger: the touch menu, which Rust fills.
+    callback sheet;
+    callback drag-to(int);
+    property <bool> long-fired;
+    property <bool> mod-click;
+    // Read by the list, which lifts the dragged row over the others.
+    out property <bool> dragging;
+    property <length> drag-dy;
+    property <length> grip-y;
+    property <length> press-x;
+    property <length> press-y;
+    height: 52px;
+    z: root.dragging ? 10 : 0;
+    border-radius: 6px * P.round;
+    border-width: q.playing && P.kawaii ? 2px : 0px;
+    border-color: P.verdigris;
+    background: root.dragging ? transparent : (q.playing ? P.playing-bg : (selected || q.marked || root.lifted ? P.raised : (qta.has-hover && !Ui.touch ? P.hover : transparent)));
+    if q.marked || root.lifted: Rectangle {
+        x: 0px;
+        y: root.dragging ? root.drag-dy + 8px : 8px;
+        width: 3px;
+        height: parent.height - 16px;
+        border-radius: 1.5px;
+        background: root.lifted ? P.copper : P.verdigris;
+    }
+    if root.dragging: Rectangle {
+        y: root.drag-dy;
+        height: parent.height;
+        border-radius: 6px * P.round;
+        border-width: 1px;
+        border-color: P.verdigris-dim;
+        background: P.raised;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: P.shadow;
+    }
+    HorizontalLayout {
+        y: root.dragging ? root.drag-dy : 0px;
+        height: root.height;
+        padding: 6px;
+        padding-right: 44px;
+        spacing: 12px;
+        Text {
+            width: 32px;
+            text: q.marked ? "✓" : (q.playing ? (P.kawaii ? "♪" : "▶") : root.n);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-family: P.mono;
+            font-size: 12px;
+            color: q.playing ? P.accent-text : (P.kawaii ? P.muted : P.wave);
+        }
+        Cover { width: 40px; height: 40px; radius: 4px; art: q.art; has-art: q.has-art; waiting: q.wait; }
+        VerticalLayout {
+            alignment: center;
+            line-title := Text { text: q.title; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.wave : P.text)); }
+            line-sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
+        }
+    }
+    qcm := ContextMenuArea {
+        Menu {
+            // The whole title and artist, when the line cuts them short.
+            if line-title.preferred-width > line-title.width + 0.5px: MenuItem { title: q.title; enabled: false; }
+            if line-sub.preferred-width > line-sub.width + 0.5px: MenuItem { title: q.sub; enabled: false; }
+            if line-title.preferred-width > line-title.width + 0.5px || line-sub.preferred-width > line-sub.width + 0.5px: MenuSeparator {}
+            MenuItem { title: q.marked ? "Unselect" : "Select"; activated => { root.act("select"); } }
+            MenuSeparator {}
+            MenuItem { title: "Play"; activated => { root.act("play"); } }
+            MenuItem { title: "Move up"; activated => { root.act("up"); } }
+            MenuItem { title: "Move down"; activated => { root.act("down"); } }
+            MenuItem { title: "Add to playlist…"; activated => { root.act("playlist"); } }
+            MenuSeparator {}
+            Menu {
+                title: "Go to";
+                MenuItem { title: "Album"; activated => { root.act("go-album"); } }
+                MenuItem { title: "Artist"; activated => { root.act("go-artist"); } }
+            }
+            MenuItem { title: "View info"; activated => { root.act("info"); } }
+            MenuSeparator {}
+            MenuItem { title: "Remove"; activated => { root.act("remove"); } }
+        }
+        hold := Timer {
+            interval: LongPress.after;
+            running: false;
+            triggered => {
+                self.running = false;
+                if qta.pressed {
+                    root.long-fired = true;
+                    if Ui.touch { root.sheet(); } else { qcm.show({ x: qta.mouse-x, y: qta.mouse-y }); }
+                }
+            }
+        }
+        qta := TouchArea {
+            pointer-event(e) => {
+                Ui.saw(e);
+                if e.kind == PointerEventKind.down {
+                    root.long-fired = false;
+                    root.mod-click = false;
+                    if e.button == PointerEventButton.left && (e.modifiers.control || e.modifiers.shift) {
+                        root.mod-click = true;
+                        root.mark(e.modifiers.shift);
+                        return;
+                    }
+                    root.select();
+                    if e.button == PointerEventButton.right {
+                        qcm.show({ x: self.mouse-x, y: self.mouse-y });
+                    } else if e.button == PointerEventButton.left && Ui.touch {
+                        root.press-x = self.mouse-x;
+                        root.press-y = self.mouse-y;
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    hold.running = false;
+                }
+            }
+            moved => {
+                if abs(self.mouse-x - root.press-x) > LongPress.slop || abs(self.mouse-y - root.press-y) > LongPress.slop {
+                    hold.running = false;
+                }
+            }
+            clicked => {
+                if root.long-fired || root.mod-click { return; }
+                if root.moving {
+                    root.act("drop");
+                } else if root.marking {
+                    root.mark(false);
+                } else {
+                    root.activate();
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: parent.width - 38px;
+        width: 32px;
+        height: root.height;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (root.dragging ? root.drag-dy : 0px);
+            d: Icons.grip;
+            size: 16px;
+            stroke: root.lifted || root.dragging || qgta.has-hover ? P.accent-text : P.wave;
+        }
+        qgta := TouchArea {
+            mouse-cursor: Ui.touch ? pointer : grab;
+            pointer-event(e) => {
+                Ui.saw(e);
+                if Ui.touch {
+                    return;
+                }
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.select();
+                    root.grip-y = self.mouse-y;
+                    root.drag-dy = 0px;
+                    root.dragging = true;
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.dragging {
+                    // Where it was let go, not where the last move left it.
+                    if e.kind == PointerEventKind.up {
+                        root.drag-dy = self.mouse-y - root.grip-y;
+                    }
+                    root.dragging = false;
+                    root.drag-to(round(root.drag-dy / 52px));
+                    root.drag-dy = 0px;
+                }
+            }
+            moved => {
+                if root.dragging {
+                    root.drag-dy = self.mouse-y - root.grip-y;
+                }
+            }
+            clicked => {
+                if Ui.touch { root.act(root.lifted ? "lift-cancel" : "lift"); }
+            }
+        }
+        if !Ui.touch: Tooltip { Tip { text: "Drag to move"; } }
+    }
+}
+
+// The bar over a list while rows are picked: how many, and what to do
+// with them all at once.
+export component SelBar inherits Rectangle {
+    in property <int> count;
+    in property <bool> ipod;
+    // In a playlist: the picked songs can come out of it.
+    in property <bool> in-playlist;
+    // The queue's bar: remove and add to a playlist.
+    in property <bool> queue;
+    callback act(string);
+    // A phone, or a narrow window: the buttons that have an icon show just
+    // the icon (with the label as its tooltip), so they fit without
+    // scrolling sideways.
+    property <bool> narrow: root.width < 600px;
+    height: 56px;
+    // Takes every press on the bar that isn't on a button, so a tap or a
+    // long press on its text, its gaps or its edge doesn't reach the row
+    // underneath. Declared first, so the buttons sit above it. The scroll
+    // wheel still goes through to the list.
+    TouchArea {}
+    Rectangle {
+        y: 4px;
+        height: 44px;
+        border-radius: 8px * P.round;
+        border-width: 1px;
+        border-color: P.verdigris-dim;
+        background: P.raised;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: P.shadow;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 8px;
+            spacing: 8px;
+            Text {
+                text: root.count == 0 ? "Tap rows to pick them" : (root.count == 1 ? "1 picked" : root.count + " picked");
+                vertical-alignment: center;
+                font-weight: 600;
+                color: P.accent-text;
+            }
+            HScroll {
+                horizontal-stretch: 1;
+                y: (parent.height - self.height) / 2;
+                align: end;
+                spacing: 6px;
+                if !root.queue && root.count > 0: Chip { h: 30px; text: "Play"; icon: Icons.play; icon-only: root.narrow; primary: true; clicked => { root.act("play"); } }
+                if !root.queue && root.count > 0: Chip { h: 30px; text: root.narrow ? "Next" : "Play next"; peek: "Play next"; clicked => { root.act("next"); } }
+                if !root.queue && root.count > 0: Chip { h: 30px; text: "Add to queue"; icon: Icons.plus; icon-only: root.narrow; clicked => { root.act("queue"); } }
+                if root.count > 0: Chip { h: 30px; text: "Add to playlist"; icon: Icons.playlists; icon-only: root.narrow; clicked => { root.act("playlist"); } }
+                if root.ipod && !root.queue && root.count > 0: Chip { h: 30px; text: "Send to iPod"; icon: Icons.ipod; icon-only: root.narrow; clicked => { root.act("ipod"); } }
+                if (root.in-playlist || root.queue) && root.count > 0: Chip { h: 30px; text: "Remove"; danger: true; clicked => { root.act("remove"); } }
+                Chip { h: 30px; text: "Pick all"; icon: root.narrow ? Icons.check : ""; icon-only: root.narrow; clicked => { root.act("all"); } }
+                if root.count > 0: Chip { h: 30px; text: "Pick none"; peek: "Let go of every pick, still picking"; clicked => { root.act("none"); } }
+                Chip { h: 30px; text: "Invert"; peek: "Pick the rows that aren't, and let go of the ones that are"; clicked => { root.act("invert"); } }
+                Chip { h: 30px; text: "Done"; icon: Icons.close; icon-only: root.narrow; clicked => { root.act("clear"); } }
+            }
+        }
+    }
+}

@@ -411,7 +411,7 @@ fn cfg(name: &str, url: &str, kind: ServerKind) -> ServerConfig {
     ServerConfig {
         name: name.into(),
         url: url.into(),
-        user: "zack".into(),
+        user: "user".into(),
         kind,
         stream: StreamFormat::Raw,
         bitrate: 192,
@@ -435,7 +435,7 @@ fn sync_lib(lib: &mut Library, name: &str, kind: ServerKind, c: &dyn remote::Cli
 
 #[test]
 fn ratings_and_stars_sync_both_ways_with_subsonic() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     {
         let mut s = srv.state.lock().unwrap();
         s.ratings.insert("11".into(), 4); // Blew
@@ -515,7 +515,7 @@ fn ratings_and_stars_sync_both_ways_with_subsonic() {
 
 #[test]
 fn the_server_has_lyrics() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     srv.state.lock().unwrap().lyrics.insert(
         "12".into(),
         vec![(0, "Floyd".into()), (1500, "the barber".into())],
@@ -577,7 +577,7 @@ fn lrclib_is_asked_only_when_allowed() {
 
 #[test]
 fn ampache_hears_ratings_and_stars() {
-    let srv = Ampache::start("zack", "pw");
+    let srv = Ampache::start("user", "pw");
     let c = remote::connect(&cfg("Amp", &srv.url, ServerKind::Ampache), "pw").unwrap();
     c.set_rating(Rated::Album, "7", 4).unwrap();
     c.star_album("7", true).unwrap();

@@ -10,13 +10,79 @@
 //! by itself. On Android it's Mbed TLS, which has no store of its own, and
 //! FFmpeg verifies certificates by default, so every HTTPS stream failed
 //! with an I/O error. [`ffmpeg_ca_file`] gives it the same CAs as a file.
+//!
+//! Both also trust the extra CAs from [`crate::extra_certs`], when there
+//! are any.
 
-/// A blocking client builder with the app's TLS trust set up.
+/// A blocking client builder with the app's TLS trust and User-Agent set
+/// up. Every HTTP client in the app starts here.
 pub fn client_builder() -> reqwest::blocking::ClientBuilder {
-    let b = reqwest::blocking::Client::builder();
+    let b = reqwest::blocking::Client::builder().user_agent(crate::version::USER_AGENT);
+    let extra = crate::extra_certs::certificates();
     #[cfg(target_os = "android")]
-    let b = b.tls_certs_only(android_roots().iter().cloned());
+    let b = b.tls_certs_only(android_roots().iter().cloned().chain(extra));
+    #[cfg(not(target_os = "android"))]
+    let b = if extra.is_empty() {
+        b
+    } else {
+        b.tls_certs_merge(extra)
+    };
     b
+}
+
+/// A failed request, said without its URL (some carry a login or a
+/// Last.fm session key) and with its causes, since reqwest's own message
+/// alone is only "error sending request".
+pub fn error_text(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let mut msg = e.to_string();
+    let mut src = std::error::Error::source(&e);
+    while let Some(s) = src {
+        msg = format!("{msg}: {s}");
+        src = s.source();
+    }
+    msg
+}
+
+/// The most a response may hold, by what it is. For anything from the
+/// open internet (a feed, a cover, a lyrics service), so a broken host or
+/// a captive portal can't fill memory. Your own servers' API answers
+/// aren't capped: an 85,000 song library is a big answer.
+pub const BODY_JSON: usize = 8 << 20;
+pub const BODY_IMAGE: usize = 40 << 20;
+pub const BODY_FEED: usize = 64 << 20;
+
+/// A response's body, or an error if it's bigger than `max` bytes.
+pub fn read_body(resp: reqwest::blocking::Response, max: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Err(too_big(max));
+    }
+    let mut out = Vec::new();
+    resp.take(max as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(without_url)?;
+    if out.len() > max {
+        return Err(too_big(max));
+    }
+    Ok(out)
+}
+
+/// A read error with reqwest's URL taken out: some carry a login or a
+/// Last.fm session key in the query.
+fn without_url(e: std::io::Error) -> std::io::Error {
+    let kind = e.kind();
+    match e.into_inner() {
+        Some(inner) => match inner.downcast::<reqwest::Error>() {
+            Ok(re) => std::io::Error::new(kind, re.without_url()),
+            Err(other) => std::io::Error::new(kind, other),
+        },
+        None => kind.into(),
+    }
+}
+
+fn too_big(max: usize) -> std::io::Error {
+    std::io::Error::other(format!("the answer is over {} MB", max >> 20))
 }
 
 /// Where Android keeps its CA certificates: the updatable module first
@@ -59,91 +125,126 @@ fn load_roots(dir: &std::path::Path) -> Vec<reqwest::Certificate> {
         .collect()
 }
 
-/// A PEM file of trusted CAs for FFmpeg's `ca_file` option, or None where
-/// FFmpeg's TLS finds the system's store itself (everywhere but Android).
+/// A PEM file of trusted CAs for FFmpeg's `ca_file` option, or None to
+/// leave FFmpeg with the system's store. On Android that's always a file
+/// (Mbed TLS has no store of its own). Elsewhere only with extra CAs: a
+/// `ca_file` replaces GnuTLS's system trust rather than adding to it, so
+/// the file holds the system's bundle and the extras together.
 /// Built once per run, so CA updates from the system land on next start.
 pub fn ffmpeg_ca_file() -> Option<&'static str> {
-    #[cfg(target_os = "android")]
-    {
-        static FILE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-        FILE.get_or_init(|| {
-            let out = crate::config::cache_dir().join("ca-bundle.pem");
-            for dir in ANDROID_CA_DIRS {
-                match write_bundle(std::path::Path::new(dir), &out, mbed::parses) {
-                    Ok((0, _)) => continue,
-                    Ok((n, skipped)) => {
-                        if skipped > 0 {
-                            log::info!(
-                                "CA bundle: {n} from {dir}, {skipped} Mbed TLS can't read left out"
-                            );
-                        }
-                        return Some(out.to_string_lossy().into_owned());
-                    }
-                    Err(e) => {
-                        log::warn!("can't write the CA bundle to {}: {e}", out.display());
-                        return None;
-                    }
+    static FILE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    FILE.get_or_init(build_ffmpeg_ca_file).as_deref()
+}
+
+#[cfg(target_os = "android")]
+fn build_ffmpeg_ca_file() -> Option<String> {
+    let out = crate::config::cache_dir().join("ca-bundle.pem");
+    let extra = crate::extra_certs::blocks();
+    for dir in ANDROID_CA_DIRS {
+        match write_bundle(std::path::Path::new(dir), &extra, &out, mbed::parses) {
+            Ok((0, _)) => continue,
+            Ok((n, skipped)) => {
+                if skipped > 0 {
+                    log::info!("CA bundle: {n} from {dir}, {skipped} Mbed TLS can't read left out");
                 }
+                return Some(out.to_string_lossy().into_owned());
             }
-            log::warn!("no CA certificates found; HTTPS streams won't play");
-            None
-        })
-        .as_deref()
+            Err(e) => {
+                log::warn!("can't write the CA bundle to {}: {e}", out.display());
+                return None;
+            }
+        }
     }
-    #[cfg(not(target_os = "android"))]
+    log::warn!("no CA certificates found; HTTPS streams won't play");
     None
 }
 
-/// Every PEM certificate block in `dir`, written to `out` as one file.
-/// `accept` gets each block (NUL-terminated, as Mbed TLS wants it) and
-/// says whether it goes in. Mbed TLS refuses the whole file if one block
-/// in it won't parse, so anything it can't read has to stay out.
-/// Returns how many went in and how many were left out.
+/// The system's CA bundle file, by distribution.
+#[cfg(not(target_os = "android"))]
+const SYSTEM_BUNDLES: [&str; 6] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+    "/usr/local/share/certs/ca-root-nss.crt",
+];
+
+#[cfg(not(target_os = "android"))]
+fn build_ffmpeg_ca_file() -> Option<String> {
+    let extra = crate::extra_certs::blocks();
+    if extra.is_empty() {
+        return None;
+    }
+    let Some(system) = SYSTEM_BUNDLES
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+    else {
+        log::warn!("no system CA bundle found; streams played by FFmpeg won't trust the extra CA");
+        return None;
+    };
+    let out = crate::config::cache_dir().join("ca-bundle.pem");
+    let mut text = system;
+    for b in &extra {
+        text.push('\n');
+        text.push_str(b);
+    }
+    text.push('\n');
+    match crate::atomic_write::write(&out, text) {
+        Ok(()) => Some(out.to_string_lossy().into_owned()),
+        Err(e) => {
+            log::warn!("can't write the CA bundle to {}: {e}", out.display());
+            None
+        }
+    }
+}
+
+/// Every PEM certificate block in `dir`, then the `extra` blocks, written
+/// to `out` as one file. `accept` gets each block (NUL-terminated, as Mbed
+/// TLS wants it) and says whether it goes in. Mbed TLS refuses the whole
+/// file if one block in it won't parse, so anything it can't read has to
+/// stay out. Returns how many went in and how many were left out; (0, _)
+/// writes nothing.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn write_bundle(
     dir: &std::path::Path,
+    extra: &[String],
     out: &std::path::Path,
     accept: impl Fn(&[u8]) -> bool,
 ) -> std::io::Result<(usize, usize)> {
-    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
-    const END: &str = "-----END CERTIFICATE-----";
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Ok((0, 0));
     };
     let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     files.sort();
+    let mut blocks: Vec<String> = files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .flat_map(|t| crate::extra_certs::pem_blocks(&t))
+        .collect();
+    let from_dir = blocks.len();
+    blocks.extend(extra.iter().cloned());
     let (mut bundle, mut n, mut skipped) = (String::new(), 0, 0);
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(&f) else {
-            continue;
-        };
-        let mut rest = text.as_str();
-        while let Some(b) = rest.find(BEGIN) {
-            let Some(e) = rest[b..].find(END) else { break };
-            let block = &rest[b..b + e + END.len()];
-            rest = &rest[b + e + END.len()..];
-            let mut z = Vec::with_capacity(block.len() + 2);
-            z.extend_from_slice(block.as_bytes());
-            z.extend_from_slice(b"\n\0");
-            if accept(&z) {
-                bundle.push_str(block);
-                bundle.push('\n');
+    for (i, block) in blocks.iter().enumerate() {
+        let mut z = Vec::with_capacity(block.len() + 2);
+        z.extend_from_slice(block.as_bytes());
+        z.extend_from_slice(b"\n\0");
+        if accept(&z) {
+            bundle.push_str(block);
+            bundle.push('\n');
+            // The folder's own count: extras alone don't make a store.
+            if i < from_dir {
                 n += 1;
-            } else {
-                skipped += 1;
             }
+        } else {
+            skipped += 1;
         }
     }
     if n == 0 {
         return Ok((0, skipped));
     }
-    if let Some(d) = out.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    // Written beside and renamed over, so FFmpeg never reads half a file.
-    let tmp = out.with_extension("pem.tmp");
-    std::fs::write(&tmp, bundle)?;
-    std::fs::rename(&tmp, out)?;
+    // Replaced whole, so FFmpeg never reads half a file.
+    crate::atomic_write::write(out, bundle)?;
     Ok((n, skipped))
 }
 
@@ -235,7 +336,7 @@ mod tests {
         let out = d.path().join("cache/ca-bundle.pem");
 
         // Everything that parses goes in, NUL-terminated for the check.
-        let (n, skipped) = write_bundle(&src, &out, |pem| {
+        let (n, skipped) = write_bundle(&src, &[], &out, |pem| {
             assert_eq!(pem.last(), Some(&0));
             !pem.windows(8).any(|w| w == b"BBBBBBBB")
         })
@@ -246,12 +347,22 @@ mod tests {
         assert!(!text.contains("BBBBBBBB") && !text.contains("Certificate:"));
         assert!(!text.contains('\0'));
 
+        // Extra CAs go after the folder's, through the same check.
+        let with = d.path().join("with-extra.pem");
+        let extra = vec![block('E')];
+        assert_eq!(write_bundle(&src, &extra, &with, |_| true).unwrap(), (3, 0));
+        assert!(
+            std::fs::read_to_string(&with)
+                .unwrap()
+                .ends_with(&format!("{}\n", block('E')))
+        );
+
         // Nothing usable: no file, and the caller tries the next folder.
         let empty = d.path().join("none.pem");
-        assert_eq!(write_bundle(&src, &empty, |_| false).unwrap(), (0, 3));
+        assert_eq!(write_bundle(&src, &[], &empty, |_| false).unwrap(), (0, 3));
         assert!(!empty.exists());
         assert_eq!(
-            write_bundle(&d.path().join("missing"), &empty, |_| true).unwrap(),
+            write_bundle(&d.path().join("missing"), &[], &empty, |_| true).unwrap(),
             (0, 0)
         );
     }

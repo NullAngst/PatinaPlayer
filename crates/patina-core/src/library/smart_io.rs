@@ -62,19 +62,13 @@ pub fn is_smart_file(p: &Path) -> bool {
 
 /// Write smart playlists to `path`, replacing what's there.
 pub fn write(path: &Path, entries: &[SmartEntry]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let file = SmartFile {
         smart: entries.to_vec(),
     };
     let body = toml::to_string(&file).map_err(std::io::Error::other)?;
     let text =
         format!("# PatinaPlayer smart playlists. Import this file in Playlists, Import.\n\n{body}");
-    // Next to it first, then over it, so a failed write leaves nothing half done.
-    let tmp = path.with_extension("toml.part");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    crate::atomic_write::write(path, text)
 }
 
 /// Read the smart playlists in a file. An error says what's wrong with it.

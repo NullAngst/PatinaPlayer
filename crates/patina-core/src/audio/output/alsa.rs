@@ -6,6 +6,7 @@
 //! device takes: float, then 32, 24 and 16-bit. Integer formats below 32
 //! bits get TPDF dither unless you turned it off.
 
+use crate::locks::LockExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -135,7 +136,7 @@ impl AlsaOutput {
                     if let Err(e) = res {
                         // Underruns land here as EPIPE; recover and carry on.
                         if let Err(e2) = pcm.try_recover(e, true) {
-                            *error2.lock().unwrap() = Some(e2.to_string());
+                            *error2.locked() = Some(e2.to_string());
                             log::error!("ALSA write failed: {e2}");
                             break;
                         }
@@ -168,7 +169,7 @@ impl Output for AlsaOutput {
         })
     }
     fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
 }
 

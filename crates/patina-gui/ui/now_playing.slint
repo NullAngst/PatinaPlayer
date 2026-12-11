@@ -1,0 +1,780 @@
+// Now Playing: the info under the cover, the desktop page, and the
+// phone's full screen.
+
+import { P, Tint, Icon, FilledIcon, Icons } from "theme.slint";
+import { ChainRow } from "types.slint";
+import { PeekArea, IconButton, Badge, SleepButton } from "controls.slint";
+import { Cover, Wash, Visualizer, CoverMenu } from "cover.slint";
+import { SpeedMenu, Bar } from "fields.slint";
+
+export component NpInfo inherits VerticalLayout {
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> format;
+    in property <string> path;
+    in property <string> output;
+    in property <[ChainRow]> chain;
+    in property <int> rating;
+    in property <int> love-state;
+    callback rate(int);
+    callback love;
+    spacing: 8px;
+    alignment: start;
+    min-width: 0px;
+    Text {
+        text: root.has-track ? root.title : "Nothing playing";
+        font-family: P.serif;
+        font-weight: P.kawaii ? 900 : 700;
+        font-size: 30px;
+        wrap: word-wrap;
+        color: root.has-track ? P.text : P.muted;
+    }
+    if root.artist != "": Text { text: root.artist; font-size: 17px; color: P.text; wrap: word-wrap; }
+    if root.album != "": Text { text: root.album; font-size: 14px; color: P.muted; wrap: word-wrap; }
+    if root.has-track: HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        if root.rating >= 0: HorizontalLayout {
+            spacing: 0px;
+            for n in [1, 2, 3, 4, 5]: Text {
+                width: 22px;
+                text: n <= root.rating ? "★" : "☆";
+                font-size: 18px;
+                color: n <= root.rating ? P.copper : (rsa.has-hover ? P.copper-dim : P.wave);
+                rsa := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.rate(n == root.rating ? 0 : n); }
+                }
+            }
+        }
+        if root.love-state > 0: IconButton {
+            icon: Icons.heart;
+            tip: root.love-state == 2 ? "Hearted" : "Heart";
+            filled: root.love-state == 2;
+            active: root.love-state == 2;
+            clicked => { root.love(); }
+        }
+    }
+    Rectangle { height: 6px; }
+    if root.format != "": HorizontalLayout {
+        alignment: start;
+        Badge { text: root.format; fg: P.accent-text; }
+    }
+    if root.path != "": Text { text: root.path; font-size: 12.5px; color: P.muted; wrap: word-wrap; }
+    if root.output != "": Text { text: "Output: " + root.output; font-size: 12.5px; color: P.muted; wrap: word-wrap; }
+    if root.chain.length > 0: Rectangle { height: 8px; }
+    if root.chain.length > 0: Text {
+        text: "SOUND CHAIN";
+        font-size: 11px;
+        letter-spacing: 1.1px;
+        color: P.muted;
+    }
+    for c in root.chain: HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: c.on ? P.verdigris : P.border;
+            }
+        }
+        Text { width: 110px; text: c.name; font-size: 13px; color: P.text; vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: c.state; font-size: 13px; color: c.on ? P.accent-text : P.muted; overflow: elide; vertical-alignment: center; }
+    }
+}
+
+// The Now Playing page: the cover large, what's playing, how it's
+// reaching the speakers, and the sound chain it goes through.
+export component NowPlayingPage inherits Rectangle {
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> format;
+    in property <string> path;
+    in property <string> output;
+    in property <[ChainRow]> chain;
+    in property <image> art;
+    in property <bool> has-art;
+    in property <int> rating: -1;
+    in property <int> love-state;
+    in property <bool> lyrics-open;
+    in property <bool> info-open;
+    in property <bool> tight;
+    in property <bool> sleep-on;
+    in property <string> sleep-label;
+    in property <bool> live;
+    // The blurred cover behind it, and how strong.
+    in property <image> blur;
+    in property <bool> show-wash;
+    in property <float> wash;
+    // The visualizer over the cover (0 none), its numbers, and a click on
+    // the cover stepping to the next style.
+    in property <int> vis-style;
+    in property <[float]> vis-bars;
+    in property <string> vis-wave;
+    in property <string> vis-ring;
+    callback vis-next;
+    callback close;
+    callback rate(int);
+    callback love;
+    callback lyrics;
+    callback info;
+    callback queue;
+    callback sleep(string);
+    // The cover's menu: "cover-find", "cover-file".
+    callback act(string);
+    property <bool> wide: self.width >= 760px;
+    property <length> pad: tight ? 16px : 32px;
+    background: P.bg;
+    TouchArea {}
+    if root.show-wash: Wash {
+        width: parent.width;
+        height: parent.height;
+        art: root.blur;
+        strength: root.wash;
+    }
+    fl := Flickable {
+        content-height: max(self.height, body.preferred-height);
+        body := VerticalLayout {
+            width: fl.width;
+            padding: root.pad;
+            spacing: 18px;
+            HorizontalLayout {
+                Text {
+                    text: P.kawaii ? "NOW PLAYING · いま きいてる" : "NOW PLAYING";
+                    font-size: 11px;
+                    letter-spacing: 1.2px;
+                    color: P.muted;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.sleep-on: Badge { y: (parent.height - self.height) / 2; text: root.sleep-label; fg: P.verdigris; }
+                SleepButton { active: root.sleep-on; label: root.sleep-label; live: root.live; act(a) => { root.sleep(a); } }
+                IconButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.lyrics-open; clicked => { root.lyrics(); } }
+                if !root.live: IconButton { icon: Icons.info; tip: "Info"; active: root.info-open; clicked => { root.info(); } }
+                IconButton { icon: Icons.queue-panel; tip: "Queue"; clicked => { root.queue(); } }
+                IconButton { icon: Icons.close; tip: "Close"; clicked => { root.close(); } }
+            }
+            lay := HorizontalLayout {
+                spacing: 36px;
+                alignment: root.wide ? start : center;
+                // Big on a wide window; on a narrow one the details go
+                // under it, so it takes the width.
+                Cover {
+                    property <length> side: root.wide
+                        ? min(fl.height - 2 * root.pad - 80px, fl.width * 0.42, 560px)
+                        : min(fl.width - 2 * root.pad, 420px);
+                    width: max(self.side, 120px);
+                    height: max(self.side, 120px);
+                    art: root.art;
+                    has-art: root.has-art;
+                    radius: 10px;
+                    if root.has-track && root.vis-style > 0: Visualizer {
+                        width: parent.width;
+                        height: parent.height;
+                        radius: 10px;
+                        style: root.vis-style;
+                        bars: root.vis-bars;
+                        wave: root.vis-wave;
+                        ring: root.vis-ring;
+                    }
+                    if root.has-track: CoverMenu {
+                        width: parent.width;
+                        height: parent.height;
+                        act(a) => { root.act(a); }
+                        clicked => { root.vis-next(); }
+                    }
+                }
+                if root.wide: NpInfo {
+                    horizontal-stretch: 1;
+                    has-track: root.has-track;
+                    title: root.title;
+                    artist: root.artist;
+                    album: root.album;
+                    format: root.format;
+                    path: root.path;
+                    output: root.output;
+                    chain: root.chain;
+                    rating: root.rating;
+                    love-state: root.love-state;
+                    rate(n) => { root.rate(n); }
+                    love => { root.love(); }
+                }
+            }
+            if !root.wide: NpInfo {
+                has-track: root.has-track;
+                title: root.title;
+                artist: root.artist;
+                album: root.album;
+                format: root.format;
+                path: root.path;
+                output: root.output;
+                chain: root.chain;
+                rating: root.rating;
+                love-state: root.love-state;
+                rate(n) => { root.rate(n); }
+                love => { root.love(); }
+            }
+        }
+    }
+}
+
+// Now Playing on a phone: the whole screen, simple. The cover big, what's
+// playing under it, the seek bar with the format between the times, the
+// transport, volume, and lyrics and the queue at the foot. Everything
+// else (rating, going to the album or artist, the cover, the sound chain)
+// is in the menu at the top.
+// ----- Driving -----
+
+export component NowPlayingPhone inherits Rectangle {
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> format;
+    in property <image> art;
+    in property <bool> has-art;
+    in property <image> blur;
+    in property <bool> show-wash;
+    in property <float> wash;
+    in property <int> rating: -1;
+    in property <int> love-state;
+    in property <bool> playing;
+    in property <bool> live;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <string> remaining;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <float> volume;
+    in property <bool> volume-locked;
+    in property <bool> muted;
+    in property <bool> sleep-on;
+    in property <string> sleep-label;
+    in property <bool> lyrics-open;
+    in property <bool> info-open;
+    in property <bool> queue-open;
+    // Minimal UX: no sound chain in the menu.
+    in property <bool> minimal;
+    // The visualizer over the cover (0 none), its numbers, and a click on
+    // the cover stepping to the next style.
+    in property <int> vis-style;
+    in property <[float]> vis-bars;
+    in property <string> vis-wave;
+    in property <string> vis-ring;
+    callback vis-next;
+
+    // Steering another player: no sleep timer, menu, lyrics or casting
+    // here, and the heading names it.
+    in property <bool> remote;
+    in property <string> heading: P.kawaii ? "いま きいてる" : "Now Playing";
+    // Playing on another device: the cast button lights up.
+    in property <bool> casting;
+    callback cast;
+    // A podcast's speed ("1.5x trim"); empty for music.
+    in property <string> speed-label;
+    in property <float> speed-tempo: 1;
+    in property <bool> speed-trim;
+    callback close;
+    callback act(string);
+    callback speed-set(float);
+    callback trim-toggle;
+    callback play-pause;
+    callback prev;
+    callback next;
+    callback toggle-shuffle;
+    callback cycle-repeat;
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-mute;
+    callback lyrics;
+    callback info;
+    callback queue;
+    callback love;
+    callback rate(int);
+    callback sleep(string);
+    // The room everything but the cover takes, so the cover gets the rest.
+    property <length> rest: 438px;
+    property <length> side: max(120px, min(self.width - 48px, self.height - self.rest, 560px));
+    // How far a swipe down has the page moved.
+    property <length> drag: down.swiping ? max(0px, down.current-position.y - down.pressed-position.y) : 0px;
+    // How far a swipe across has the cover moved.
+    property <length> slide: across.swiping ? across.current-position.x - across.pressed-position.x : 0px;
+    background: P.bg;
+    // Nothing under it takes a tap.
+    TouchArea {}
+    if root.show-wash: Wash {
+        width: parent.width;
+        height: parent.height;
+        art: root.blur;
+        strength: root.wash;
+    }
+    // Swipe down anywhere to close: the page follows the finger, and
+    // closes past a third of the way or so.
+    down := SwipeGestureHandler {
+        width: parent.width;
+        height: parent.height;
+        handle-swipe-down: true;
+        swiped => {
+            if self.current-position.y - self.pressed-position.y > min(140px, root.height / 4) {
+                root.close();
+            }
+        }
+        VerticalLayout {
+            y: root.drag;
+            width: parent.width;
+            height: parent.height;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 6px;
+            padding-bottom: 14px;
+            spacing: 0px;
+            // Top: close, the name, the sleep timer and the menu.
+            HorizontalLayout {
+                height: 52px;
+                IconButton {
+                    tint: Tint.accent;
+                    y: (parent.height - self.height) / 2;
+                    width: 44px;
+                    height: 44px;
+                    icon: Icons.chevron-down;
+                    icon-size: 24px;
+                    tip: "Close";
+                    clicked => { root.close(); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.heading;
+                    overflow: elide;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: P.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if root.remote: Rectangle { width: 44px; }
+                if !root.remote: SleepButton {
+                    y: (parent.height - self.height) / 2;
+                    active: root.sleep-on;
+                    label: root.sleep-label;
+                    live: root.live;
+                    act(a) => { root.sleep(a); }
+                }
+                if !root.remote: Rectangle {
+                    width: 44px;
+                    more := ContextMenuArea {
+                        Menu {
+                            if root.has-track && root.rating >= 0: Menu {
+                                title: root.rating > 0 ? "Rated " + root.rating + " of 5" : "Rate";
+                                MenuItem { title: "★★★★★"; activated => { root.rate(5); } }
+                                MenuItem { title: "★★★★"; activated => { root.rate(4); } }
+                                MenuItem { title: "★★★"; activated => { root.rate(3); } }
+                                MenuItem { title: "★★"; activated => { root.rate(2); } }
+                                MenuItem { title: "★"; activated => { root.rate(1); } }
+                                MenuItem { title: "No rating"; activated => { root.rate(0); } }
+                            }
+                            if root.has-track && !root.live: MenuItem { title: "Go to album"; activated => { root.act("go-album"); } }
+                            if root.has-track && !root.live: MenuItem { title: "Go to artist"; activated => { root.act("go-artist"); } }
+                            if root.has-track && !root.live: MenuItem { title: "Info"; activated => { root.info(); } }
+                            if root.has-track && !root.live: MenuSeparator {}
+                            if root.has-track && !root.live: MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
+                            if root.has-track && !root.live: MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
+                            if root.has-track && !root.minimal: MenuSeparator {}
+                            if root.has-track && !root.minimal: MenuItem { title: "Sound chain…"; activated => { root.act("chain"); } }
+                        }
+                        IconButton {
+                            tint: Tint.accent;
+                            y: (parent.height - self.height) / 2;
+                            width: 44px;
+                            height: 44px;
+                            icon: Icons.more;
+                            filled: true;
+                            icon-size: 20px;
+                            tip: "More";
+                            clicked => { more.show({ x: 0px, y: 0px }); }
+                        }
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; min-height: 6px; }
+            // The cover.
+            HorizontalLayout {
+                alignment: center;
+                across := SwipeGestureHandler {
+                    width: root.side;
+                    height: root.side;
+                    // Swipe the cover left for the next song, right for
+                    // the one before.
+                    handle-swipe-left: root.has-track;
+                    handle-swipe-right: root.has-track;
+                    swiped => {
+                        if self.current-position.x - self.pressed-position.x < -60px {
+                            root.next();
+                        } else if self.current-position.x - self.pressed-position.x > 60px {
+                            root.prev();
+                        }
+                    }
+                    Cover {
+                        x: root.slide;
+                        opacity: 1 - min(0.6, abs(root.slide) / root.side);
+                        width: root.side;
+                        height: root.side;
+                        art: root.art;
+                        has-art: root.has-art;
+                        radius: 14px;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-offset-y: 6px;
+                        drop-shadow-color: P.shadow;
+                        if !root.remote && root.has-track && root.vis-style > 0: Visualizer {
+                            width: parent.width;
+                            height: parent.height;
+                            radius: 14px;
+                            style: root.vis-style;
+                            bars: root.vis-bars;
+                            wave: root.vis-wave;
+                            ring: root.vis-ring;
+                        }
+                        if !root.remote: CoverMenu {
+                            width: parent.width;
+                            height: parent.height;
+                            act(a) => { root.act(a); }
+                            clicked => { root.vis-next(); }
+                        }
+                    }
+                }
+            }
+            Rectangle { vertical-stretch: 1; min-height: 14px; }
+            // Title and artist, with the heart.
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { width: 40px; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    Text {
+                        text: root.has-track ? root.title : "Nothing playing";
+                        font-family: P.serif;
+                        font-weight: P.kawaii ? 900 : 700;
+                        font-size: 22px;
+                        color: root.has-track ? P.text : P.muted;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+                    }
+                    Text {
+                        text: root.artist;
+                        font-size: 15px;
+                        color: P.muted;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+                    }
+                }
+                Rectangle {
+                    width: 40px;
+                    if root.love-state > 0: IconButton {
+                        tint: Tint.accent;
+                        y: (parent.height - self.height) / 2;
+                        width: 40px;
+                        height: 40px;
+                        icon: Icons.heart;
+                        icon-size: 22px;
+                        tip: root.love-state == 2 ? "Hearted" : "Heart";
+                        filled: root.love-state == 2;
+                        active: root.love-state == 2;
+                        clicked => { root.love(); }
+                    }
+                }
+            }
+            // Stars, small, for a song that's been rated.
+            HorizontalLayout {
+                height: 22px;
+                alignment: center;
+                if root.has-track && root.rating > 0: HorizontalLayout {
+                    for n in [1, 2, 3, 4, 5]: Text {
+                        width: 18px;
+                        text: n <= root.rating ? "★" : "☆";
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: n <= root.rating ? P.copper : P.wave;
+                        TouchArea { clicked => { root.rate(n == root.rating ? 0 : n); } }
+                    }
+                }
+            }
+            // Seek, with the times at its ends and the format between them.
+            VerticalLayout {
+                spacing: 2px;
+                if !root.live: Bar {
+                    height: 28px;
+                    label: "Seek";
+                    fill: Tint.accent;
+                    value: root.position;
+                    enabled: root.has-track;
+                    show-knob: true;
+                    knob: 16px;
+                    changed(v) => { root.seek(v); }
+                }
+                if root.live: Text {
+                    height: 28px;
+                    text: "live";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: 13px;
+                    color: P.verdigris;
+                }
+                HorizontalLayout {
+                    height: 26px;
+                    Text { width: 60px; text: root.elapsed; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.format != "": Rectangle {
+                        width: fmt.preferred-width + 20px;
+                        height: 24px;
+                        y: 1px;
+                        border-radius: 12px;
+                        background: P.raised;
+                        fmt := Text {
+                            text: root.format;
+                            font-family: P.mono;
+                            font-size: 11px;
+                            color: P.accent-text;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.format != "" && root.speed-label != "": Rectangle { width: 8px; }
+                    // A podcast: tap for speed and silence skipping.
+                    if root.speed-label != "": Rectangle {
+                        width: spd.preferred-width + 20px;
+                        height: 24px;
+                        y: 1px;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: root.speed-label == "1.0x" ? P.border : P.copper-dim;
+                        background: P.raised;
+                        spd := Text {
+                            text: root.speed-label;
+                            font-family: P.mono;
+                            font-size: 11px;
+                            color: root.speed-label == "1.0x" ? P.muted : P.copper;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        SpeedMenu {
+                            width: parent.width;
+                            height: parent.height;
+                            tap-opens: true;
+                            tempo: root.speed-tempo;
+                            trim: root.speed-trim;
+                            set-speed(v) => { root.speed-set(v); }
+                            toggle-trim => { root.trim-toggle(); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { width: 60px; text: root.remaining; font-family: P.mono; font-size: 12px; color: P.muted; horizontal-alignment: right; vertical-alignment: center; }
+                }
+            }
+            Rectangle { height: 10px; }
+            // Transport.
+            HorizontalLayout {
+                height: 64px;
+                alignment: space-between;
+                Rectangle {
+                    width: 44px;
+                    IconButton {
+                        tint: Tint.accent;
+                        y: (parent.height - self.height) / 2;
+                        width: 44px;
+                        height: 44px;
+                        icon: Icons.shuffle;
+                        icon-size: 22px;
+                        tip: "Shuffle";
+                        active: root.shuffle;
+                        clicked => { root.toggle-shuffle(); }
+                    }
+                }
+                Rectangle {
+                    width: 64px;
+                    height: 52px;
+                    y: 6px;
+                    border-radius: 16px * P.round;
+                    background: pv.pressed ? P.chip-hover : P.raised;
+                    FilledIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        d: Icons.prev;
+                        size: 22px;
+                        fill: P.text;
+                    }
+                    pv := TouchArea { clicked => { root.prev(); } }
+                    accessible-role: button;
+                    accessible-label: "Back";
+                }
+                Rectangle {
+                    width: 96px;
+                    height: 64px;
+                    border-radius: 32px;
+                    background: pp.pressed ? Tint.hover : Tint.accent;
+                    drop-shadow-offset-y: P.kawaii ? 3px : 0px;
+                    drop-shadow-color: P.kawaii ? P.accent-edge : transparent;
+                    accessible-role: button;
+                    accessible-label: root.playing ? "Pause" : "Play";
+                    if root.playing: Rectangle {
+                        x: parent.width / 2 - 10px;
+                        y: (parent.height - 22px) / 2;
+                        width: 7px;
+                        height: 22px;
+                        border-radius: 1.5px;
+                        background: Tint.on-accent;
+                    }
+                    if root.playing: Rectangle {
+                        x: parent.width / 2 + 3px;
+                        y: (parent.height - 22px) / 2;
+                        width: 7px;
+                        height: 22px;
+                        border-radius: 1.5px;
+                        background: Tint.on-accent;
+                    }
+                    if !root.playing: FilledIcon {
+                        x: (parent.width - self.width) / 2 + 2px;
+                        y: (parent.height - self.height) / 2;
+                        d: Icons.play;
+                        size: 24px;
+                        fill: Tint.on-accent;
+                    }
+                    pp := TouchArea { clicked => { root.play-pause(); } }
+                }
+                Rectangle {
+                    width: 64px;
+                    height: 52px;
+                    y: 6px;
+                    border-radius: 16px * P.round;
+                    background: nx.pressed ? P.chip-hover : P.raised;
+                    FilledIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        d: Icons.next;
+                        size: 22px;
+                        fill: P.text;
+                    }
+                    nx := TouchArea { clicked => { root.next(); } }
+                    accessible-role: button;
+                    accessible-label: "Next";
+                }
+                Rectangle {
+                    width: 44px;
+                    IconButton {
+                        tint: Tint.accent;
+                        y: (parent.height - self.height) / 2;
+                        width: 44px;
+                        height: 44px;
+                        icon: Icons.repeat;
+                        icon-size: 22px;
+                        tip: root.repeat == 0 ? "Repeat off" : (root.repeat == 1 ? "Repeat all" : "Repeat one");
+                        active: root.repeat != 0;
+                        clicked => { root.cycle-repeat(); }
+                    }
+                    if root.repeat == 2: Text {
+                        x: 29px;
+                        y: 12px;
+                        text: "1";
+                        font-size: 10px;
+                        font-weight: 700;
+                        color: Tint.accent;
+                    }
+                }
+            }
+            Rectangle { height: 10px; }
+            // Volume.
+            HorizontalLayout {
+                height: 40px;
+                spacing: 10px;
+                IconButton {
+                    tint: Tint.accent;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.muted ? Icons.muted : Icons.volume-low;
+                    tip: root.muted ? "Unmute" : "Mute";
+                    active: root.muted;
+                    enabled: !root.volume-locked;
+                    clicked => { root.toggle-mute(); }
+                }
+                Bar {
+                    horizontal-stretch: 1;
+                    label: root.volume-locked ? "Volume, fixed at 100% for bit-perfect" : "Volume";
+                    value: root.volume-locked ? 1.0 : root.volume;
+                    enabled: !root.volume-locked;
+                    fill: root.muted ? P.wave : (Tint.on ? Tint.accent : (P.kawaii ? P.mint : P.verdigris));
+                    show-knob: true;
+                    knob: 14px;
+                    live: true;
+                    changed(v) => { root.set-volume(v); }
+                }
+                Rectangle {
+                    width: 36px;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        d: Icons.volume;
+                        size: 18px;
+                    }
+                }
+            }
+            Rectangle { height: 6px; }
+            // Lyrics, playing on another device, and the queue.
+            HorizontalLayout {
+                height: 44px;
+                if !root.remote: IconButton {
+                    tint: Tint.accent;
+                    width: 44px;
+                    height: 44px;
+                    icon: Icons.lyrics;
+                    icon-size: 20px;
+                    tip: "Lyrics";
+                    active: root.lyrics-open;
+                    clicked => { root.lyrics(); }
+                }
+                if !root.remote && !root.live: Rectangle { horizontal-stretch: 1; }
+                if !root.remote && !root.live: IconButton {
+                    tint: Tint.accent;
+                    width: 44px;
+                    height: 44px;
+                    icon: Icons.info;
+                    icon-size: 20px;
+                    tip: "Info";
+                    active: root.info-open;
+                    clicked => { root.info(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.remote: IconButton {
+                    tint: Tint.accent;
+                    width: 44px;
+                    height: 44px;
+                    icon: Icons.cast;
+                    icon-size: 20px;
+                    tip: root.casting ? "Playing on another device" : "Play on another device";
+                    active: root.casting;
+                    clicked => { root.cast(); }
+                }
+                if !root.remote: Rectangle { horizontal-stretch: 1; }
+                IconButton {
+                    tint: Tint.accent;
+                    width: 44px;
+                    height: 44px;
+                    icon: Icons.queue-panel;
+                    icon-size: 20px;
+                    tip: "Queue";
+                    active: root.queue-open;
+                    clicked => { root.queue(); }
+                }
+            }
+        }
+    }
+}
+
+// ----- Main window -----

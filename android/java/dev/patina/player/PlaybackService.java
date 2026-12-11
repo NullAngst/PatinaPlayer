@@ -19,14 +19,19 @@ import android.media.MediaDescription;
 import android.media.MediaMetadata;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
+import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.os.SystemClock;
 import android.service.media.MediaBrowserService;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Keeps the music going with the screen off or the app in the background:
@@ -55,6 +60,29 @@ public class PlaybackService extends MediaBrowserService {
     private static final int NOTE_ID = 1;
     private static final String ACTION = "dev.patina.player.ACTION";
     private static final String ROOT = "root";
+    /** The root other apps get: nothing under it. */
+    private static final String EMPTY_ROOT = "empty";
+
+    /**
+     * Apps that may browse the library, besides this one and the system:
+     * Android Auto, the Assistant and the system's media controls. Any
+     * other app gets an empty root. It still sees what's playing through
+     * the media session, as Android lets any app, but not the library.
+     * MediaBrowserService has already checked that the package name
+     * belongs to the caller's uid.
+     */
+    private static final Set<String> BROWSERS = new HashSet<>(Arrays.asList(
+        "com.google.android.projection.gearhead",
+        "com.google.android.carassistant",
+        "com.google.android.googlequicksearchbox",
+        "com.google.android.apps.automotive.templates.host",
+        "com.google.android.autosimulator",
+        "com.android.systemui"
+    ));
+
+    private static boolean mayBrowse(String pkg, int uid) {
+        return uid == Process.myUid() || uid == Process.SYSTEM_UID || BROWSERS.contains(pkg);
+    }
     // Ask Android Auto to keep the next and previous slots for those two
     // buttons, never giving them to anything else. Strings from
     // androidx.media's MediaConstants, which this app doesn't link.
@@ -437,6 +465,9 @@ public class PlaybackService extends MediaBrowserService {
 
     @Override
     public BrowserRoot onGetRoot(String clientPackage, int clientUid, Bundle hints) {
+        if (!mayBrowse(clientPackage, clientUid)) {
+            return new BrowserRoot(EMPTY_ROOT, null);
+        }
         Bundle extras = new Bundle();
         extras.putBoolean(STYLE_SUPPORTED, true);
         extras.putInt(STYLE_BROWSABLE, STYLE_LIST);
@@ -450,6 +481,14 @@ public class PlaybackService extends MediaBrowserService {
 
     @Override
     public void onLoadChildren(String parentId, Result<List<MediaBrowser.MediaItem>> result) {
+        // A client can ask for any id once it's connected, not only the
+        // root it was given, so who's asking is checked here too.
+        MediaSessionManager.RemoteUserInfo who = getCurrentBrowserInfo();
+        if (EMPTY_ROOT.equals(parentId)
+                || (who != null && !mayBrowse(who.getPackageName(), who.getUid()))) {
+            result.sendResult(new ArrayList<>());
+            return;
+        }
         if (!Native.ready()) {
             // The player couldn't be started without the window (see
             // onCreate): there's nothing to browse.

@@ -374,15 +374,10 @@ fn read_file(path: &Path) -> Result<SecretsFile> {
 }
 
 fn write_file(path: &Path, f: &SecretsFile) -> Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let err = |e: std::io::Error| SecretError::File {
         path: path.to_path_buf(),
         msg: e.to_string(),
     };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(err)?;
-    }
     let body = toml::to_string(f).map_err(|e| SecretError::File {
         path: path.to_path_buf(),
         msg: e.to_string(),
@@ -392,22 +387,9 @@ fn write_file(path: &Path, f: &SecretsFile) -> Result<()> {
          # keyring was running. Only you can read this file. Delete an entry\n\
          # and the app asks for that password again.\n\n{body}"
     );
-    // Written next to it and renamed over, created 0600 from the start so
-    // there's never a moment it's readable by anyone else.
-    let tmp = path.with_extension("toml.tmp");
-    let mut out = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)
-        .map_err(err)?;
-    out.write_all(text.as_bytes()).map_err(err)?;
-    out.sync_all().map_err(err)?;
-    drop(out);
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).map_err(err)?;
-    std::fs::rename(&tmp, path).map_err(err)?;
-    Ok(())
+    // 0600 from the moment it exists, so it's never readable by anyone
+    // else, and replaced whole.
+    crate::atomic_write::write_private(path, text).map_err(err)
 }
 
 fn remove_from_file(path: &Path, server: &str, user: &str) -> Result<()> {

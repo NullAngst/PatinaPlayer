@@ -24,14 +24,14 @@ API="${ANDROID_API:-28}"
 NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}}"
 
 if [ -z "$NDK" ] || [ ! -d "$NDK/toolchains/llvm/prebuilt" ]; then
-    echo "error: no NDK found. Set ANDROID_NDK_ROOT to the NDK's folder." >&2
+    printf '%s\n' "error: no NDK found. Set ANDROID_NDK_ROOT to the NDK's folder." >&2
     exit 1
 fi
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 CC="$TC/bin/aarch64-linux-android$API-clang"
 CXX="$TC/bin/aarch64-linux-android$API-clang++"
 if [ ! -x "$CC" ]; then
-    echo "error: $CC is missing. Is ANDROID_API ($API) supported by this NDK?" >&2
+    printf '%s\n' "error: $CC is missing. Is ANDROID_API ($API) supported by this NDK?" >&2
     exit 1
 fi
 
@@ -43,7 +43,7 @@ mkdir -p "$WORK" "$PREFIX"
 # The newest 3.x release. 4.x dropped the API FFmpeg uses.
 tag="$(git ls-remote --tags --refs https://github.com/Mbed-TLS/mbedtls 'mbedtls-3.*' |
     sed 's#.*refs/tags/##' | grep -E '^mbedtls-3\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)"
-echo "Mbed TLS: $tag -> $PREFIX"
+printf '%s\n' "Mbed TLS: $tag -> $PREFIX"
 # The release tarball has the generated files a plain clone lacks.
 curl -fsSL "https://github.com/Mbed-TLS/mbedtls/releases/download/$tag/$tag.tar.bz2" |
     tar xj -C "$WORK"
@@ -73,7 +73,7 @@ if [ -n "$want" ] && grep -qx "$want" <<<"$branches"; then
 else
     branch="$(tail -n1 <<<"$branches")"
 fi
-echo "FFmpeg: release/$branch -> $PREFIX"
+printf '%s\n' "FFmpeg: release/$branch -> $PREFIX"
 
 git clone --quiet --depth 1 -b "release/$branch" https://github.com/FFmpeg/FFmpeg "$WORK/ffmpeg"
 cd "$WORK/ffmpeg"
@@ -82,10 +82,10 @@ decoders="$(awk '/\/\* audio codecs \*\//{a=1} /\/\* subtitles \*\//{a=0} a' lib
     sed -nE 's/.*ff_([a-z0-9_]+)_decoder;.*/\1/p' | sort -u | paste -sd, -)"
 count="$(tr ',' '\n' <<<"$decoders" | wc -l)"
 if [ "$count" -lt 100 ]; then
-    echo "warning: found only $count audio decoders, enabling all decoders" >&2
+    printf '%s\n' "warning: found only $count audio decoders, enabling all decoders" >&2
     decoder_args=(--enable-decoders)
 else
-    echo "Audio decoders: $count"
+    printf '%s\n' "Audio decoders: $count"
     decoder_args=(--enable-decoder="$decoders")
 fi
 
@@ -114,4 +114,4 @@ PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" PKG_CONFIG_PATH="" \
 
 make -j"$JOBS"
 make install
-echo "Static FFmpeg for Android installed in $PREFIX"
+printf '%s\n' "Static FFmpeg for Android installed in $PREFIX"

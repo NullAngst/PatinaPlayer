@@ -6,7 +6,8 @@
 //! transfer, so the body is plain bytes until the connection closes, and
 //! DLNA ones want their own headers saying it's a stream.
 
-use std::io::{BufRead, BufReader, Write};
+use crate::locks::LockExt;
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,10 +16,14 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 
 use super::RATE;
+use crate::http_server;
 
 /// Blocks a listener can fall behind by before it misses some: two
 /// seconds of 20 ms blocks.
 const BACKLOG: usize = 100;
+/// Renderers on the stream at once: every room of a house, with room
+/// to spare for one reconnecting before its old connection drops.
+const MAX_LISTENERS: usize = 16;
 
 /// A block of the stream, shared by every listener.
 type Block = Arc<[u8]>;
@@ -38,28 +43,17 @@ impl Broadcast {
         listener.set_nonblocking(true)?;
         let clients: Listeners = Arc::default();
         let (c2, s2) = (clients.clone(), stop.clone());
-        std::thread::Builder::new()
-            .name("patina-cast-http".into())
-            .spawn(move || {
-                while !s2.load(Ordering::Relaxed) {
-                    match listener.accept() {
-                        Ok((sock, peer)) => {
-                            log::info!("cast: {peer} connected for the stream");
-                            let (c3, s3) = (c2.clone(), s2.clone());
-                            let _ = std::thread::Builder::new()
-                                .name("patina-cast-client".into())
-                                .spawn(move || serve(sock, &c3, &s3));
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(50));
-                        }
-                        Err(e) => {
-                            log::warn!("cast: accept failed: {e}");
-                            std::thread::sleep(Duration::from_millis(200));
-                        }
-                    }
-                }
-            })?;
+        // The accept loop ends with `stop`; nothing waits for it.
+        http_server::serve(
+            listener,
+            stop.clone(),
+            MAX_LISTENERS,
+            "patina-cast-http",
+            move |sock, ip| {
+                log::info!("cast: {ip} connected for the stream");
+                serve(sock, &c2, &s2);
+            },
+        )?;
         Ok((Broadcast { clients, stop }, port))
     }
 
@@ -67,7 +61,7 @@ impl Broadcast {
     /// misses it rather than holding the others up.
     pub(super) fn send(&self, pcm: &[u8]) {
         let block: Block = Arc::from(pcm);
-        self.clients.lock().unwrap().retain(|c| {
+        self.clients.locked().retain(|c| {
             !matches!(
                 c.try_send(block.clone()),
                 Err(TrySendError::Disconnected(_))
@@ -78,7 +72,7 @@ impl Broadcast {
     pub(super) fn close(&self) {
         self.stop.store(true, Ordering::Relaxed);
         // Dropping the senders ends each client's loop.
-        self.clients.lock().unwrap().clear();
+        self.clients.locked().clear();
     }
 }
 
@@ -105,30 +99,12 @@ pub(super) fn wav_header() -> [u8; 44] {
     h
 }
 
-/// The request line and headers, up to the blank line.
-fn read_request(sock: &TcpStream) -> Option<(String, String)> {
-    let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut r = BufReader::new(sock);
-    let mut first = String::new();
-    r.read_line(&mut first).ok()?;
-    let mut parts = first.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.to_string();
-    // The rest of the headers: nothing in them changes the answer.
-    for _ in 0..100 {
-        let mut line = String::new();
-        if r.read_line(&mut line).ok()? == 0 || line.trim().is_empty() {
-            break;
-        }
-    }
-    Some((method, path))
-}
-
 fn serve(mut sock: TcpStream, clients: &Mutex<Vec<Sender<Block>>>, stop: &AtomicBool) {
-    let Some((method, path)) = read_request(&sock) else {
+    let Some(req) = http_server::read_request(&sock, 0) else {
         return;
     };
-    if !path.starts_with("/stream.wav") || !(method == "GET" || method == "HEAD") {
+    let method = req.method.as_str();
+    if !req.path.starts_with("/stream.wav") || !(method == "GET" || method == "HEAD") {
         let _ = sock
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
@@ -150,7 +126,7 @@ fn serve(mut sock: TcpStream, clients: &Mutex<Vec<Sender<Block>>>, stop: &Atomic
         return;
     }
     let (tx, rx): (Sender<Block>, Receiver<Block>) = bounded(BACKLOG);
-    clients.lock().unwrap().push(tx);
+    clients.locked().push(tx);
     while !stop.load(Ordering::Relaxed) {
         match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(b) => {

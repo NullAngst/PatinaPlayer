@@ -8,6 +8,7 @@
 //! that pile up past a limit are dropped, oldest first, and asked for
 //! again if their rows come back on screen.
 
+use patina_core::locks::LockExt;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -101,7 +102,7 @@ impl ArtCache {
                 .spawn(move || {
                     loop {
                         let key = {
-                            let mut q = waiting.keys.lock().unwrap();
+                            let mut q = waiting.keys.locked();
                             loop {
                                 if let Some(k) = q.pop_back() {
                                     break k;
@@ -146,7 +147,7 @@ impl ArtCache {
             return img.clone();
         }
         if self.pending.insert(key.clone()) {
-            let mut q = self.waiting.keys.lock().unwrap();
+            let mut q = self.waiting.keys.locked();
             q.push_back(key);
             while q.len() > WAITING {
                 if let Some(old) = q.pop_front() {

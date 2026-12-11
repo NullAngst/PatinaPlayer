@@ -12,6 +12,7 @@
 //! over (see [`take`]) and this thread ends, so there's only ever one
 //! player.
 
+use patina_core::locks::LockExt;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,7 +38,7 @@ pub fn start(base: &Path) {
     if WINDOW.load(Ordering::Acquire) {
         return;
     }
-    let mut host = HOST.lock().unwrap();
+    let mut host = HOST.locked();
     if host.is_some() {
         return;
     }
@@ -66,7 +67,7 @@ pub fn window_closed() {
 /// The session the car's player is running, for the window to carry on
 /// with. None if none is running.
 pub fn take() -> Option<Session> {
-    let host = HOST.lock().unwrap().take()?;
+    let host = HOST.locked().take()?;
     let (tx, rx) = mpsc::channel();
     host.send(tx).ok()?;
     rx.recv_timeout(Duration::from_secs(10)).ok()
@@ -77,7 +78,7 @@ fn run(handover: mpsc::Receiver<HandOver>) {
         Ok(s) => s,
         Err(e) => {
             log::error!("can't start the player for the car: {e}");
-            HOST.lock().unwrap().take();
+            HOST.locked().take();
             return;
         }
     };

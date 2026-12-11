@@ -154,7 +154,6 @@ impl LastFm {
             secret: String::new(),
             session: String::new(),
             http: crate::net::client_builder()
-                .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
                 .timeout(Duration::from_secs(15))
                 .build()
                 .ok()?,
@@ -228,7 +227,8 @@ impl LastFm {
             .get(&self.base)
             .query(&q)
             .send()
-            .and_then(|r| r.bytes())
+            .map_err(|e| LastFmError::Http(crate::net::error_text(e)))?;
+        let body = crate::net::read_body(body, crate::net::BODY_JSON)
             .map_err(|e| LastFmError::Http(e.to_string()))?;
         Self::parse(&body)
     }
@@ -264,9 +264,10 @@ impl LastFm {
         } else {
             self.http.get(&self.base).query(&p)
         };
-        let body = req
+        let resp = req
             .send()
-            .and_then(|r| r.bytes())
+            .map_err(|e| LastFmError::Http(crate::net::error_text(e)))?;
+        let body = crate::net::read_body(resp, crate::net::BODY_JSON)
             .map_err(|e| LastFmError::Http(e.to_string()))?;
         Self::parse(&body)
     }

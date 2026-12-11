@@ -3,6 +3,7 @@
 //! big library on every launch would be slow and pointless, so startup
 //! only reads tags for files whose size or modification time changed.
 
+use crate::locks::LockExt;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -90,7 +91,7 @@ impl LibraryService {
     }
 
     pub fn status(&self) -> ServiceStatus {
-        self.status.lock().unwrap().clone()
+        self.status.locked().clone()
     }
 
     pub fn db_path(&self) -> &Path {
@@ -181,12 +182,12 @@ impl Worker {
 
     fn error(&self, msg: String) {
         log::warn!("library: {msg}");
-        self.status.lock().unwrap().last_error = Some(msg.clone());
+        self.status.locked().last_error = Some(msg.clone());
         let _ = self.events.send(LibEvent::Error(msg));
     }
 
     fn changed(&self, stats: ScanStats) {
-        self.status.lock().unwrap().version += 1;
+        self.status.locked().version += 1;
         let _ = self.events.send(LibEvent::Changed(stats));
     }
 
@@ -207,7 +208,7 @@ impl Worker {
         // Watch before scanning, so nothing that changes during a long
         // first scan is missed.
         self.watcher = None;
-        self.status.lock().unwrap().watching = false;
+        self.status.locked().watching = false;
         if watch && !roots.is_empty() {
             let tx = self.fs_tx.clone();
             match notify::recommended_watcher(move |ev| {
@@ -228,7 +229,7 @@ impl Worker {
                             ));
                         }
                     }
-                    self.status.lock().unwrap().watching = ok;
+                    self.status.locked().watching = ok;
                     self.watcher = Some(w);
                 }
                 Err(e) => self.error(format!("can't start the folder watcher: {e}")),
@@ -266,7 +267,7 @@ impl Worker {
             }
         }
         {
-            let mut st = self.status.lock().unwrap();
+            let mut st = self.status.locked();
             st.scanning = None;
             st.ready = true;
         }
@@ -286,7 +287,7 @@ impl Worker {
                 done,
                 total,
             };
-            let mut st = status.lock().unwrap();
+            let mut st = status.locked();
             if st.scanning.as_ref() != Some(&s) {
                 st.scanning = Some(s.clone());
                 drop(st);
@@ -372,7 +373,7 @@ impl Worker {
                 Err(e) => self.error(e.to_string()),
             }
         }
-        self.status.lock().unwrap().scanning = None;
+        self.status.locked().scanning = None;
         if total.changed() {
             self.changed(total);
         }

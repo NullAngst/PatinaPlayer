@@ -42,40 +42,40 @@ fn sync_all(lib: &mut Library, name: &str, kind: ServerKind, c: &dyn Client) -> 
 
 #[test]
 fn wrong_passwords_are_told_apart_from_dead_servers() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
-    let bad = remote::connect(&cfg("A", &srv.url, "zack", ServerKind::Subsonic), "nope");
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let bad = remote::connect(&cfg("A", &srv.url, "user", ServerKind::Subsonic), "nope");
     assert_eq!(bad.err(), Some(RemoteError::Auth));
     let dead = remote::connect(
-        &cfg("B", "http://127.0.0.1:9", "zack", ServerKind::Subsonic),
+        &cfg("B", "http://127.0.0.1:9", "user", ServerKind::Subsonic),
         "pw",
     );
     assert!(matches!(dead.err(), Some(RemoteError::Http(_))));
-    let amp = Ampache::start("zack", "pw");
-    let bad = remote::connect(&cfg("C", &amp.url, "zack", ServerKind::Ampache), "nope");
+    let amp = Ampache::start("user", "pw");
+    let bad = remote::connect(&cfg("C", &amp.url, "user", ServerKind::Ampache), "nope");
     assert_eq!(bad.err(), Some(RemoteError::Auth));
 }
 
 #[test]
 fn the_kind_of_server_is_found_by_logging_in() {
-    let nd = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
-    let (kind, info) = remote::detect(&nd.url, "zack", "pw").unwrap();
+    let nd = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let (kind, info) = remote::detect(&nd.url, "user", "pw").unwrap();
     assert_eq!(kind, ServerKind::Subsonic);
     assert_eq!(info.product, "Navidrome 0.58.0");
     assert!(info.open_subsonic);
-    let amp = Ampache::start("zack", "pw");
-    let (kind, info) = remote::detect(&format!("{}/", amp.url), "zack", "pw").unwrap();
+    let amp = Ampache::start("user", "pw");
+    let (kind, info) = remote::detect(&format!("{}/", amp.url), "user", "pw").unwrap();
     assert_eq!(kind, ServerKind::Ampache);
     assert_eq!(info.product, "Ampache 6.6.0");
     // Ampache that says no is a wrong password, not "maybe Subsonic".
     assert_eq!(
-        remote::detect(&amp.url, "zack", "nope").err(),
+        remote::detect(&amp.url, "user", "nope").err(),
         Some(RemoteError::Auth)
     );
 }
 
 #[test]
 fn api_keys_work_where_the_server_offers_them() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", Some("KEY123"));
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", Some("KEY123"));
     let c = remote::connect(&cfg("K", &srv.url, "", ServerKind::Subsonic), "KEY123").unwrap();
     assert_eq!(c.albums().unwrap().len(), 2);
     let calls = srv.state.lock().unwrap().calls.clone();
@@ -84,8 +84,8 @@ fn api_keys_work_where_the_server_offers_them() {
 
 #[test]
 fn navidrome_syncs_whole_then_only_what_changed() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
-    let c = remote::connect(&cfg("Home", &srv.url, "zack", ServerKind::Subsonic), "pw").unwrap();
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = remote::connect(&cfg("Home", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
 
@@ -148,8 +148,8 @@ fn navidrome_syncs_whole_then_only_what_changed() {
 
 #[test]
 fn gonic_quirks_sync_the_same() {
-    let srv = Subsonic::start(Flavor::Gonic, "zack", "pw", None);
-    let c = remote::connect(&cfg("G", &srv.url, "zack", ServerKind::Subsonic), "pw").unwrap();
+    let srv = Subsonic::start(Flavor::Gonic, "user", "pw", None);
+    let c = remote::connect(&cfg("G", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
     assert_eq!(c.info().product, "gonic 0.16.4");
     let dir = tempfile::tempdir().unwrap();
     let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
@@ -175,8 +175,8 @@ fn gonic_quirks_sync_the_same() {
 #[test]
 fn playlists_round_trip_through_the_server() {
     for flavor in [Flavor::Navidrome, Flavor::Gonic] {
-        let srv = Subsonic::start(flavor, "zack", "pw", None);
-        let c = remote::connect(&cfg("P", &srv.url, "zack", ServerKind::Subsonic), "pw").unwrap();
+        let srv = Subsonic::start(flavor, "user", "pw", None);
+        let c = remote::connect(&cfg("P", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
         let ids: Vec<String> = srv.state.lock().unwrap().albums[0]
             .songs
             .iter()
@@ -210,8 +210,8 @@ fn playlists_round_trip_through_the_server() {
 
 #[test]
 fn radio_podcasts_queue_and_bookmarks() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
-    let c = remote::connect(&cfg("Q", &srv.url, "zack", ServerKind::Subsonic), "pw").unwrap();
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = remote::connect(&cfg("Q", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
     let r = c.radio().unwrap();
     assert_eq!(
         (r[0].name.as_str(), r[0].url.as_str()),
@@ -251,8 +251,8 @@ fn radio_podcasts_queue_and_bookmarks() {
 
 #[test]
 fn ampache_syncs_and_logs_in_again_when_its_session_ends() {
-    let srv = Ampache::start("zack", "pw");
-    let c = remote::connect(&cfg("Amp", &srv.url, "zack", ServerKind::Ampache), "pw").unwrap();
+    let srv = Ampache::start("user", "pw");
+    let c = remote::connect(&cfg("Amp", &srv.url, "user", ServerKind::Ampache), "pw").unwrap();
     assert!(!c.info().play_queue);
     // The session dies every few calls; the client keeps up.
     srv.state.lock().unwrap().session_life = 3;
@@ -292,9 +292,9 @@ fn ampache_syncs_and_logs_in_again_when_its_session_ends() {
 
 #[test]
 fn stream_urls_carry_a_token_not_the_password() {
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "s3cret-pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "s3cret-pw", None);
     let c = remote::connect(
-        &cfg("T", &srv.url, "zack", ServerKind::Subsonic),
+        &cfg("T", &srv.url, "user", ServerKind::Subsonic),
         "s3cret-pw",
     )
     .unwrap();
@@ -307,9 +307,9 @@ fn stream_urls_carry_a_token_not_the_password() {
 #[test]
 fn server_songs_play_and_show_their_covers() {
     use patina_core::{Backend, Command, Event, OutputConfig, Player, PlayerConfig};
-    let srv = Subsonic::start(Flavor::Navidrome, "zack", "pw", None);
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
     let name = "PlayMe";
-    let c = remote::connect(&cfg(name, &srv.url, "zack", ServerKind::Subsonic), "pw").unwrap();
+    let c = remote::connect(&cfg(name, &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("lib.db");
     let mut lib = Library::open(&db).unwrap();

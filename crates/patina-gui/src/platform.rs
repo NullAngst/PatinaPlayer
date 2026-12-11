@@ -7,6 +7,7 @@
 //! dialogs, since Slint's text field on Android loses track of the
 //! keyboard (repeated text, no scrolling, covered by the keyboard).
 
+use patina_core::locks::LockExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -195,11 +196,11 @@ static MEDIA: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Play something by its car browse id; see `patina_core::browse::auto`.
 /// Safe from any thread: the window's loop picks it up on its next tick.
 pub fn play_media_id(id: String) {
-    MEDIA.lock().unwrap().push(id);
+    MEDIA.locked().push(id);
 }
 
 pub(crate) fn take_media_ids() -> Vec<String> {
-    std::mem::take(&mut *MEDIA.lock().unwrap())
+    std::mem::take(&mut *MEDIA.locked())
 }
 
 /// Buttons pressed outside the window (a car's heart button), waiting for
@@ -212,7 +213,7 @@ static LOVED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// Ask for something the window (or the player running without it)
 /// does: "love" hearts the song playing, or takes the heart off.
 pub fn outside_action(a: &str) {
-    ACTIONS.lock().unwrap().push(a.to_string());
+    ACTIONS.locked().push(a.to_string());
 }
 
 /// The system bars' sizes in pixels (left, top, right, bottom), from
@@ -220,15 +221,15 @@ pub fn outside_action(a: &str) {
 static INSETS: Mutex<[i32; 4]> = Mutex::new([0; 4]);
 
 pub fn set_insets(px: [i32; 4]) {
-    *INSETS.lock().unwrap() = px.map(|v| v.max(0));
+    *INSETS.locked() = px.map(|v| v.max(0));
 }
 
 pub fn insets() -> [i32; 4] {
-    *INSETS.lock().unwrap()
+    *INSETS.locked()
 }
 
 pub fn take_outside_actions() -> Vec<String> {
-    std::mem::take(&mut *ACTIONS.lock().unwrap())
+    std::mem::take(&mut *ACTIONS.locked())
 }
 
 /// The song playing's heart, as [`Browser::loved_now`] has it.

@@ -6,6 +6,7 @@
 //! gone logs in again and tries once more. The password is kept in memory
 //! for that; it's never written anywhere by this module.
 
+use crate::locks::LockExt;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -271,7 +272,7 @@ impl Ampache {
     }
 
     fn token(&self) -> Result<String> {
-        let mut s = self.session.lock().unwrap();
+        let mut s = self.session.locked();
         if Instant::now() >= s.renew_at {
             let (token, renew_at, _) = handshake(&self.http, &self.base, &self.user, &self.secret)?;
             s.token = token;
@@ -282,7 +283,7 @@ impl Ampache {
 
     fn relogin(&self) -> Result<()> {
         let (token, renew_at, _) = handshake(&self.http, &self.base, &self.user, &self.secret)?;
-        let mut s = self.session.lock().unwrap();
+        let mut s = self.session.locked();
         s.token = token;
         s.renew_at = renew_at;
         Ok(())
@@ -369,7 +370,7 @@ impl Ampache {
     /// every song synced afterwards to a tag path, and the folder you're in
     /// would empty out under you.
     fn catalog_dirs(&self) -> Result<Vec<(String, String)>> {
-        let mut c = self.catalogs.lock().unwrap();
+        let mut c = self.catalogs.locked();
         if c.is_none() {
             let list: Vec<Catalog> = match self
                 .get("catalogs", &[])

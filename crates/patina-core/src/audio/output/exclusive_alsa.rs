@@ -2,6 +2,7 @@
 //! exclusively. No plug layer, so no hidden resampling or conversion. See
 //! `exclusive` for what bit-perfect promises.
 
+use crate::locks::LockExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -39,8 +40,10 @@ pub fn list_devices() -> Vec<HwDevice> {
             continue;
         };
         let (id, card_name) = (id.to_string(), card_name.to_string());
-        for dev in alsa::ctl::DeviceIter::new(&ctl) {
-            let Ok(pi) = ctl.pcm_info(dev as u32, 0, Direction::Playback) else {
+        // An error partway through the list ends it for this card: what
+        // came before it is still listed.
+        for dev in alsa::ctl::PcmDeviceIter::new(&ctl).map_while(Result::ok) {
+            let Ok(pi) = ctl.pcm_info(dev, 0, Direction::Playback) else {
                 continue;
             };
             let pcm_name = pi.get_name().unwrap_or("").to_string();
@@ -306,7 +309,7 @@ impl ExclusiveOutput {
                     if let Err(e) = res
                         && let Err(e2) = pcm.try_recover(e, true)
                     {
-                        *error2.lock().unwrap() = Some(e2.to_string());
+                        *error2.locked() = Some(e2.to_string());
                         log::error!("bit-perfect write failed: {e2}");
                         break;
                     }
@@ -344,7 +347,7 @@ impl Output for ExclusiveOutput {
         format!("{} {}", self.info.device, self.info.format)
     }
     fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
     fn exclusive(&self) -> Option<ExclusiveInfo> {
         Some(self.info.clone())
@@ -352,7 +355,7 @@ impl Output for ExclusiveOutput {
     fn set_hw_volume(&self, slider: f64) -> bool {
         match &self.volume {
             Some(v) => {
-                v.lock().unwrap().set(slider);
+                v.locked().set(slider);
                 true
             }
             None => false,

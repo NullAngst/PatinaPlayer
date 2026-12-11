@@ -13,7 +13,7 @@ use patina_gui::{AppWindow, bridge};
 use slint::ComponentHandle;
 
 #[derive(Parser, Debug)]
-#[command(name = "patinaplayer", version, about = "PatinaPlayer, desktop app")]
+#[command(name = "patinaplayer", version = patina_core::VERSION, about = "PatinaPlayer, desktop app")]
 struct Args {
     /// Files or folders to play right now, without adding them to the
     /// library.
@@ -59,7 +59,8 @@ struct Args {
     #[arg(long)]
     shuffle: bool,
 
-    /// Write a log here as well as to stderr.
+    /// Write the log to this file instead of stderr, with more in it
+    /// (info level, rather than warnings only).
     #[arg(long, value_name = "FILE")]
     log: Option<PathBuf>,
 }
@@ -87,6 +88,7 @@ fn force_x11_if_asked(config: Option<&std::path::Path>) {
 }
 
 fn main() -> Result<()> {
+    patina_core::crash::install();
     let args = Args::parse();
     force_x11_if_asked(args.config.as_deref());
 

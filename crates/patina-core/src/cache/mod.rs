@@ -25,6 +25,7 @@ pub mod reader;
 mod service;
 pub mod store;
 
+use crate::locks::RwLockExt;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -213,7 +214,7 @@ pub fn open_for(
     abort: Option<Arc<AtomicBool>>,
 ) -> Option<Result<Opening, String>> {
     let key = SongKey::of(r)?;
-    let shared = HANDLE.read().unwrap().as_ref()?.shared.clone();
+    let shared = HANDLE.read_locked().as_ref()?.shared.clone();
     service::open(&shared, key, duration, abort)
 }
 
@@ -221,14 +222,12 @@ pub fn open_for(
 /// unreachable.
 pub fn stored_keys() -> HashMap<SongKey, Tier> {
     HANDLE
-        .read()
-        .unwrap()
+        .read_locked()
         .as_ref()
         .map(|h| {
             h.shared
                 .index
-                .read()
-                .unwrap()
+                .read_locked()
                 .iter()
                 .map(|(k, s)| (k.clone(), s.tier))
                 .collect()
@@ -238,22 +237,20 @@ pub fn stored_keys() -> HashMap<SongKey, Tier> {
 
 /// Where a kept song's file is, if it's on disk.
 pub fn stored_file(key: &SongKey) -> Option<PathBuf> {
-    let h = HANDLE.read().unwrap();
-    let idx = h.as_ref()?.shared.index.read().unwrap();
+    let h = HANDLE.read_locked();
+    let idx = h.as_ref()?.shared.index.read_locked();
     idx.get(key).map(|s| s.file.clone()).filter(|f| f.is_file())
 }
 
 /// Every kept song and its file, for measuring what lands in the cache.
 pub fn stored_files() -> Vec<(SongKey, PathBuf)> {
     HANDLE
-        .read()
-        .unwrap()
+        .read_locked()
         .as_ref()
         .map(|h| {
             h.shared
                 .index
-                .read()
-                .unwrap()
+                .read_locked()
                 .iter()
                 .map(|(k, s)| (k.clone(), s.file.clone()))
                 .collect()
@@ -262,7 +259,7 @@ pub fn stored_files() -> Vec<(SongKey, PathBuf)> {
 }
 
 fn set_handle(shared: Option<Arc<service::Shared>>) {
-    *HANDLE.write().unwrap() = shared.map(|shared| Handle { shared });
+    *HANDLE.write_locked() = shared.map(|shared| Handle { shared });
 }
 
 #[cfg(test)]

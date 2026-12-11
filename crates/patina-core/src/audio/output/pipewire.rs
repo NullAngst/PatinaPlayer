@@ -1,10 +1,14 @@
 //! Native PipeWire output. The stream runs in RT_PROCESS mode, so the
-//! process callback (and so the renderer) runs on PipeWire's data thread.
+//! process callback (and so the renderer) runs on PipeWire's data thread,
+//! not the thread that set the stream up. The renderer sits in an
+//! `Arc<Mutex>` for that: the callback only ever `try_lock`s it, and the
+//! setup thread only touches it when startup failed, to hand it back.
 //!
 //! This path gets as close as PipeWire allows (f32 at the source rate, no
 //! software volume on the node), but it is never called bit-perfect. Only
 //! the ALSA hw path earns that badge.
 
+use crate::locks::LockExt;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -17,6 +21,7 @@ use pw::spa::pod::Pod;
 use pw::spa::sys as spa_sys;
 
 use super::{Output, OutputConfig, OutputError, to_f32};
+use crate::audio::StreamFormat;
 use crate::audio::render::{MAX_BLOCK_FRAMES, Renderer};
 
 pub struct PwOutput {
@@ -36,7 +41,10 @@ struct Sinks {
     names: HashMap<String, String>,
 }
 
-type StartResult = Result<(), (String, Option<Renderer>)>;
+/// Startup's answer: ready, or why not.
+type StartResult = Result<(), String>;
+/// The renderer, shared with the process callback.
+type Slot = Arc<Mutex<Option<Renderer>>>;
 
 impl PwOutput {
     pub fn start(cfg: &OutputConfig, renderer: Renderer) -> Result<Self, OutputError> {
@@ -57,12 +65,25 @@ impl PwOutput {
         let sinks = Arc::new(Mutex::new(Sinks::default()));
         let sinks2 = sinks.clone();
         let cfg2 = cfg.clone();
-        // The renderer goes to the PipeWire thread and comes back through
-        // the ready channel if startup fails.
-        let thread = std::thread::Builder::new()
+        let fmt = renderer.format();
+        // Kept here too, so a failed start (or a PipeWire thread that
+        // died) can hand the renderer back for the ALSA fallback.
+        let slot: Slot = Arc::new(Mutex::new(Some(renderer)));
+        let slot2 = slot.clone();
+        let give_back = |msg: String| {
+            let r = slot
+                .locked()
+                .take()
+                .expect("nothing but a failed start takes the renderer");
+            Err((OutputError::PipeWire(msg), r))
+        };
+        let thread = match std::thread::Builder::new()
             .name("patina-pw-main".into())
-            .spawn(move || run(cfg2, renderer, ready_tx, quit_rx, error2, sinks2))
-            .expect("spawn PipeWire thread");
+            .spawn(move || run(cfg2, fmt, slot2, ready_tx, quit_rx, error2, sinks2))
+        {
+            Ok(t) => t,
+            Err(e) => return give_back(format!("can't start its thread: {e}")),
+        };
 
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
@@ -72,45 +93,43 @@ impl PwOutput {
                 target: cfg.device.clone(),
                 sinks,
             }),
-            Ok(Err((msg, renderer))) => {
+            Ok(Err(msg)) => {
                 let _ = thread.join();
-                match renderer {
-                    Some(r) => Err((OutputError::PipeWire(msg), r)),
-                    None => panic!("PipeWire startup failed after taking the renderer: {msg}"),
-                }
+                give_back(msg)
             }
-            Err(_) => panic!("PipeWire thread died during startup"),
+            Err(_) => {
+                let _ = thread.join();
+                give_back("its thread died during startup".into())
+            }
         }
     }
 }
 
 fn run(
     cfg: OutputConfig,
-    renderer: Renderer,
+    fmt: StreamFormat,
+    slot: Slot,
     ready: mpsc::Sender<StartResult>,
     quit: pw::channel::Receiver<()>,
     error: Arc<Mutex<Option<String>>>,
     sinks: Arc<Mutex<Sinks>>,
 ) {
     pw::init();
-    let fmt = renderer.format();
-    let slot = Rc::new(RefCell::new(Some(renderer)));
-    let fail = |msg: String, slot: &Rc<RefCell<Option<Renderer>>>| {
-        let r = slot.borrow_mut().take();
-        let _ = ready.send(Err((msg, r)));
+    let fail = |msg: String| {
+        let _ = ready.send(Err(msg));
     };
 
     let mainloop = match pw::main_loop::MainLoopRc::new(None) {
         Ok(m) => m,
-        Err(e) => return fail(format!("main loop: {e}"), &slot),
+        Err(e) => return fail(format!("main loop: {e}")),
     };
     let context = match pw::context::ContextRc::new(&mainloop, None) {
         Ok(c) => c,
-        Err(e) => return fail(format!("context: {e}"), &slot),
+        Err(e) => return fail(format!("context: {e}")),
     };
     let core = match context.connect_rc(None) {
         Ok(c) => c,
-        Err(e) => return fail(format!("can't reach the PipeWire daemon ({e})"), &slot),
+        Err(e) => return fail(format!("can't reach the PipeWire daemon ({e})")),
     };
 
     // Follow the default sink and the sinks' names, for per-device EQ.
@@ -136,8 +155,7 @@ fn run(
                                 .or_else(|| p.get("node.nick"))
                                 .unwrap_or(name);
                             sinks_g
-                                .lock()
-                                .unwrap()
+                                .locked()
                                 .names
                                 .insert(name.to_string(), desc.to_string());
                         }
@@ -154,7 +172,7 @@ fn run(
                             .add_listener_local()
                             .property(move |_subject, key, _type, value| {
                                 if key == Some("default.audio.sink") {
-                                    sinks_m.lock().unwrap().default = value.and_then(sink_name);
+                                    sinks_m.locked().default = value.and_then(sink_name);
                                 }
                                 0
                             })
@@ -192,7 +210,7 @@ fn run(
 
     let stream = match pw::stream::StreamBox::new(&core, "PatinaPlayer", props) {
         Ok(s) => s,
-        Err(e) => return fail(format!("stream: {e}"), &slot),
+        Err(e) => return fail(format!("stream: {e}")),
     };
 
     let ch = fmt.channels as usize;
@@ -204,7 +222,7 @@ fn run(
         .state_changed(move |_, _, _old, new| {
             if let pw::stream::StreamState::Error(msg) = new {
                 log::error!("PipeWire stream error: {msg}");
-                *error_cb.lock().unwrap() = Some(msg);
+                *error_cb.locked() = Some(msg);
             }
         })
         .process(move |stream, _| {
@@ -221,8 +239,10 @@ fn run(
                 // If the graph quantum is smaller, the stream queues the
                 // rest, which costs latency, not samples.
                 let want = cap.min(latency_frames as usize);
-                let mut guard = slot_rt.borrow_mut();
-                if let Some(r) = guard.as_mut() {
+                // Never waits: only a failed start takes the lock, and by
+                // then nothing calls this.
+                let mut guard = slot_rt.try_locked();
+                if let Some(r) = guard.as_mut().and_then(|g| g.as_mut()) {
                     while written < want {
                         let n = (want - written).min(MAX_BLOCK_FRAMES);
                         let block = r.render(n);
@@ -243,7 +263,7 @@ fn run(
         .register();
     let _listener = match listener {
         Ok(l) => l,
-        Err(e) => return fail(format!("listener: {e}"), &slot),
+        Err(e) => return fail(format!("listener: {e}")),
     };
 
     let mut info = spa::param::audio::AudioInfoRaw::new();
@@ -260,10 +280,10 @@ fn run(
         }),
     ) {
         Ok(v) => v.0.into_inner(),
-        Err(e) => return fail(format!("format pod: {e:?}"), &slot),
+        Err(e) => return fail(format!("format pod: {e:?}")),
     };
     let Some(pod) = Pod::from_bytes(&pod_bytes) else {
-        return fail("format pod".into(), &slot);
+        return fail("format pod".into());
     };
     let mut params = [pod];
 
@@ -275,7 +295,7 @@ fn run(
             | pw::stream::StreamFlags::RT_PROCESS,
         &mut params,
     ) {
-        return fail(format!("connect: {e}"), &slot);
+        return fail(format!("connect: {e}"));
     }
 
     let ml = mainloop.clone();
@@ -343,17 +363,17 @@ impl Output for PwOutput {
         // The sink's own description once the graph has said it.
         match &self.target {
             Some(t) => {
-                let s = self.sinks.lock().unwrap();
+                let s = self.sinks.locked();
                 format!("PipeWire {}", s.names.get(t).unwrap_or(t))
             }
             None => "PipeWire".into(),
         }
     }
     fn error(&self) -> Option<String> {
-        self.error.lock().unwrap().clone()
+        self.error.locked().clone()
     }
     fn device(&self) -> Option<crate::eq::OutputDevice> {
-        let s = self.sinks.lock().unwrap();
+        let s = self.sinks.locked();
         let key = self.target.clone().or_else(|| s.default.clone())?;
         let name = s.names.get(&key).cloned().unwrap_or_else(|| key.clone());
         Some(crate::eq::OutputDevice { key, name })

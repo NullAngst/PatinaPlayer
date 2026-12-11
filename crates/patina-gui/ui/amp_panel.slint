@@ -1,0 +1,327 @@
+// The amp stack panel and its knobs.
+
+import { P, Ui } from "theme.slint";
+import { AmpKnob, AmpUnit } from "types.slint";
+import { PeekArea, Chip, Switch } from "controls.slint";
+import { Bar } from "fields.slint";
+
+// A dial for the rack. Drag up or down to turn it; a choice steps on a
+// click instead.
+export component Knob inherits Rectangle {
+    in property <AmpKnob> k;
+    in property <bool> lit;
+    callback turned(float);
+    callback stepped();
+    width: 58px;
+    height: 76px;
+    property <float> grab-pos;
+    property <length> grab-y;
+    VerticalLayout {
+        spacing: 2px;
+        alignment: start;
+        Rectangle {
+            height: 42px;
+            if !root.k.choice: Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: P.raised;
+                border-width: 1px;
+                border-color: ta.has-hover || ta.pressed ? P.copper : P.border;
+                // The track, then the lit part over it.
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: "M 23.1 76.9 A 38 38 0 1 1 76.9 76.9";
+                    stroke: P.wave;
+                    stroke-width: 3px;
+                }
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: root.k.arc;
+                    stroke: root.lit ? P.copper : P.muted;
+                    stroke-width: 3px;
+                }
+            }
+            if root.k.choice: Rectangle {
+                y: 9px;
+                height: 24px;
+                width: 54px;
+                border-radius: 5px * P.round;
+                border-width: 1px;
+                border-color: ta.has-hover ? P.copper : P.border;
+                background: P.raised;
+                Text {
+                    text: root.k.text;
+                    font-size: 10.5px;
+                    color: root.lit ? P.copper : P.muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            ta := TouchArea {
+                mouse-cursor: root.k.choice ? pointer : ns-resize;
+                pointer-event(e) => {
+                    Ui.saw(e);
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        root.grab-pos = root.k.pos;
+                        root.grab-y = self.mouse-y;
+                    }
+                }
+                moved => {
+                    if self.pressed && !root.k.choice {
+                        root.turned(max(0, min(1, root.grab-pos + (root.grab-y - self.mouse-y) / 140px)));
+                    }
+                }
+                clicked => {
+                    if root.k.choice { root.stepped(); }
+                }
+            }
+        }
+        Text {
+            text: root.k.label;
+            font-size: 10.5px;
+            color: P.text;
+            horizontal-alignment: center;
+            overflow: elide;
+            PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+        }
+        if !root.k.choice: Text {
+            text: root.k.text;
+            font-family: P.mono;
+            font-size: 9.5px;
+            color: P.muted;
+            horizontal-alignment: center;
+            overflow: elide;
+            PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+        }
+    }
+}
+
+// One control of a rack unit as a row: its name, a slider that drags
+// sideways, and its value. A choice is a button that steps. This is the
+// rack on a touch screen or a narrow window, where a dial dragged up and
+// down fights the page's own scrolling and is too small for a finger.
+export component AmpRow inherits Rectangle {
+    in property <AmpKnob> k;
+    in property <bool> lit;
+    callback turned(float);
+    callback stepped();
+    height: 44px;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            width: 96px;
+            text: root.k.label;
+            vertical-alignment: center;
+            font-size: 12.5px;
+            color: P.text;
+            overflow: elide;
+            PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+        }
+        if !root.k.choice: Bar {
+            horizontal-stretch: 1;
+            height: 44px;
+            label: root.k.label;
+            value: root.k.pos;
+            live: true;
+            wheel: false;
+            show-knob: true;
+            knob: 20px;
+            fill: root.lit ? P.copper : P.muted;
+            changed(v) => { root.turned(v); }
+        }
+        if !root.k.choice: Text {
+            width: 70px;
+            text: root.k.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-family: P.mono;
+            font-size: 11.5px;
+            color: P.muted;
+            overflow: elide;
+            PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+        }
+        if root.k.choice: Rectangle {
+            horizontal-stretch: 1;
+            Chip {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                h: 36px;
+                text: root.k.text + "   ›";
+                peek: root.k.text;
+                active: root.lit;
+                clicked => { root.stepped(); }
+            }
+        }
+    }
+}
+
+// The amp stack as a rack: one unit per device, in signal order, each
+// with its on light and dials. The rows under it hold everything else.
+export component AmpPanel inherits Rectangle {
+    in property <[AmpUnit]> units;
+    in property <bool> on;
+    in property <string> info;
+    // Units stacked as cards of sliders instead of a row of dials.
+    in property <bool> compact;
+    callback knob(int, int, float);
+    callback step(int, int);
+    callback unit-toggle(int);
+    callback act(string);
+    border-radius: 8px * P.round;
+    background: P.panel;
+    border-width: 1px;
+    border-color: P.border;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.info;
+                font-size: 12.5px;
+                color: P.muted;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+            }
+            Chip { h: 28px; text: root.on ? "On" : "Bypassed"; active: root.on; clicked => { root.act("amp-toggle"); } }
+            Chip { h: 28px; text: "Save as…"; clicked => { root.act("amp-save"); } }
+        }
+        if !root.compact: Flickable {
+            height: 132px;
+            content-width: max(self.width, rack.preferred-width);
+            rack := HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if root.units.length == 0: Text {
+                    text: "The rack is empty. Pick a preset or add a device below.";
+                    color: P.muted;
+                    vertical-alignment: center;
+                }
+                for u[i] in root.units: Rectangle {
+                    width: max(140px, u.knobs.length * 60px + 16px);
+                    border-radius: 6px * P.round;
+                    border-width: 1px;
+                    border-color: u.on && root.on ? P.copper-dim : P.border;
+                    background: P.raised.darker(0.15);
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            // The on light.
+                            Rectangle {
+                                width: 10px;
+                                height: 10px;
+                                y: 3px;
+                                border-radius: 5px;
+                                background: u.on && root.on ? P.copper : P.wave;
+                                drop-shadow-blur: u.on && root.on ? 6px : 0px;
+                                drop-shadow-color: P.copper;
+                                TouchArea { mouse-cursor: pointer; clicked => { root.unit-toggle(i); } }
+                            }
+                            Text {
+                                text: u.name;
+                                font-family: P.serif;
+                                font-weight: 700;
+                                font-size: 12.5px;
+                                color: u.on && root.on ? P.text : P.muted;
+                                overflow: elide;
+                                PeekArea {
+                                    mouse-cursor: pointer;
+                                    full: parent.text;
+                                    cut: parent.preferred-width > parent.width + 0.5px;
+                                    tapped => { root.unit-toggle(i); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 2px;
+                            for k[j] in u.knobs: Knob {
+                                k: k;
+                                lit: u.on && root.on;
+                                turned(p) => { root.knob(i, j, p); }
+                                stepped => { root.step(i, j); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.compact && root.units.length == 0: Text {
+            text: "The rack is empty. Pick a preset or add a device below.";
+            color: P.muted;
+            wrap: word-wrap;
+        }
+        if root.compact: VerticalLayout {
+            spacing: 10px;
+            for u[i] in root.units: Rectangle {
+                border-radius: 6px * P.round;
+                border-width: 1px;
+                border-color: u.on && root.on ? P.copper-dim : P.border;
+                background: P.raised.darker(0.15);
+                VerticalLayout {
+                    padding: 10px;
+                    padding-top: 4px;
+                    spacing: 0px;
+                    // The unit's name and its switch; the whole line toggles it.
+                    Rectangle {
+                        height: 44px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                width: 12px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 12px;
+                                    height: 12px;
+                                    border-radius: 6px;
+                                    background: u.on && root.on ? P.copper : P.wave;
+                                    drop-shadow-blur: u.on && root.on ? 6px : 0px;
+                                    drop-shadow-color: P.copper;
+                                }
+                            }
+                            unit-name := Text {
+                                horizontal-stretch: 1;
+                                text: u.name;
+                                vertical-alignment: center;
+                                font-family: P.serif;
+                                font-weight: 700;
+                                font-size: 14px;
+                                color: u.on && root.on ? P.text : P.muted;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                width: 36px;
+                                Switch {
+                                    y: (parent.height - self.height) / 2;
+                                    on: u.on;
+                                    toggled => { root.unit-toggle(i); }
+                                }
+                            }
+                        }
+                        PeekArea {
+                            full: u.name;
+                            cut: unit-name.preferred-width > unit-name.width + 0.5px;
+                            tapped => { root.unit-toggle(i); }
+                        }
+                    }
+                    for k[j] in u.knobs: AmpRow {
+                        k: k;
+                        lit: u.on && root.on;
+                        turned(p) => { root.knob(i, j, p); }
+                        stepped => { root.step(i, j); }
+                    }
+                }
+            }
+        }
+    }
+}

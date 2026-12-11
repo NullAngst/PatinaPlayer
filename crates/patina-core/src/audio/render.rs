@@ -10,6 +10,7 @@
 //! The limiter looks ahead by peeking further into the ring than the block
 //! it takes, so it adds no delay and the stream's timing is untouched.
 
+use crate::locks::LockExt;
 use std::sync::atomic::Ordering;
 
 use rtrb::Consumer;
@@ -59,15 +60,15 @@ impl Renderer {
             (MAX_BLOCK_FRAMES + MAX_LOOKAHEAD + 2 * TAPS_HALF) * ch,
         );
         let eq_gen = shared.eq_gen.load(Ordering::Acquire);
-        eq.set(&shared.eq.lock().unwrap());
+        eq.set(&shared.eq.locked());
         eq.reset();
         let mut amp = AmpRt::new(ch, format.rate);
         let amp_gen = shared.amp_gen.load(Ordering::Acquire);
-        amp.set(&shared.amp.lock().unwrap());
+        amp.set(&shared.amp.locked());
         amp.reset();
         let mut channel = ChannelRt::new(ch, format.rate);
         let channel_gen = shared.channel_gen.load(Ordering::Acquire);
-        channel.set(&shared.channel.lock().unwrap());
+        channel.set(&shared.channel.locked());
         channel.reset();
         Self {
             ring,
@@ -141,7 +142,7 @@ impl Renderer {
         if !exact {
             let g = shared.eq_gen.load(Ordering::Acquire);
             if g != self.eq_gen
-                && let Ok(p) = shared.eq.try_lock()
+                && let Some(p) = shared.eq.try_locked()
             {
                 // try_lock: if the core is writing right now, the next
                 // block picks it up. Never wait on the output thread.
@@ -150,14 +151,14 @@ impl Renderer {
             }
             let g = shared.amp_gen.load(Ordering::Acquire);
             if g != self.amp_gen
-                && let Ok(p) = shared.amp.try_lock()
+                && let Some(p) = shared.amp.try_locked()
             {
                 self.amp.set(&p);
                 self.amp_gen = g;
             }
             let g = shared.channel_gen.load(Ordering::Acquire);
             if g != self.channel_gen
-                && let Ok(p) = shared.channel.try_lock()
+                && let Some(p) = shared.channel.try_locked()
             {
                 self.channel.set(&p);
                 self.channel_gen = g;

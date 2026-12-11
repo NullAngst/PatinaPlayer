@@ -1,0 +1,520 @@
+// The bar along the bottom: the cover and the song, the transport, the
+// seek bar, volume, and the badges for the sound chain (limiter, EQ,
+// amp, gain, format), the output device, casting and the sleep timer.
+
+import { Badge, Chip, IconButton, PeekArea, SleepButton, Tip } from "controls.slint";
+import { Cover } from "cover.slint";
+import { Bar, SpeedMenu } from "fields.slint";
+import { FilledIcon, Icons, P, Tint, Ui } from "theme.slint";
+
+export component BottomBar inherits Rectangle {
+    callback amp-chip();
+    in property <bool> amp-lit;
+    in property <string> badge;
+    in property <string> bp-badge;
+    callback bp-clicked();
+    in property <int> bp-tone;
+    callback cast-clicked();
+    in property <string> cast-name;
+    in property <bool> casting;
+    in property <bool> compact;
+    callback cycle-repeat();
+    in property <string> elapsed;
+    callback eq-chip();
+    in property <bool> eq-lit;
+    in property <bool> has-track;
+    callback level-clicked();
+    in property <string> level-label;
+    in property <string> limit-label;
+    in property <bool> live;
+    callback love-clicked();
+    in property <int> love-state;
+    callback lyrics-button();
+    in property <bool> lyrics-open;
+    in property <bool> minimal;
+    in property <bool> muted;
+    callback next();
+    in property <image> np-art;
+    in property <bool> np-has-art;
+    in-out property <bool> np-open;
+    callback np-rate(int);
+    in property <int> np-rating;
+    in property <string> np-sub;
+    in property <string> np-title;
+    callback output-clicked();
+    in property <string> output-label;
+    callback play-pause();
+    in property <bool> playing;
+    in property <float> position;
+    callback prev();
+    callback queue-button();
+    in property <bool> queue-panel;
+    in property <string> remaining;
+    in property <int> repeat;
+    in property <string> resample-label;
+    callback seek(float);
+    callback set-volume(float);
+    in property <bool> shuffle;
+    callback sleep-act(string);
+    in property <string> sleep-label;
+    callback speed-clicked();
+    in property <string> speed-label;
+    callback speed-set(float);
+    in property <float> speed-tempo;
+    in property <bool> speed-trim;
+    in property <string> status-line;
+    in property <bool> status-warn;
+    in property <bool> tight;
+    in property <bool> tiny;
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback trim-toggle();
+    in property <float> volume;
+    in property <bool> volume-locked;
+    in-out property <bool> volume-open;
+    in property <string> volume-pct;
+    // Give the keyboard back to the window.
+    callback refocus();
+
+    // Over the cover backdrop, it lets a little of it through.
+    property <length> bp: root.tight ? 12px : 20px;
+    property <length> gap: root.tight ? 10px : 20px;
+    // The least the now-playing side and the transport get.
+    // The transport's five buttons are 212px.
+    property <length> np-min: 160px;
+    property <length> t-min: 220px;
+    // The controls that always stay: lyrics, queue, mute and
+    // the volume slider.
+    property <length> keep-w: Ui.touch ? 3 * 36px + 40px + 3 * 8px : 3 * 36px + 96px + 40px + 4 * 8px;
+    // One row, short of room for the badges: leave out the ones
+    // that are only status, or open what the sidebar opens too.
+    // Measured on the badges as they'd be (the probe below),
+    // since what's on screen is what this decides.
+    out property <bool> lean: !root.tight && self.width < 2 * bp + np-min + 2 * gap + t-min + keep-w + probe.preferred-width + 8px;
+    // Two rows on a tight window, or when one row still won't
+    // fit what's left.
+    out property <bool> two-row: root.tight || self.width < 2 * bp + np-min + 2 * gap + t-min + rgt.preferred-width;
+    // Controls on the right: as wide as they need, within reason.
+    property <length> rw: min(rgt.preferred-width, self.width * 0.6);
+    // One row: the transport sits in the middle where it fits,
+    // and moves right of center when the now-playing side needs room.
+    // two-row makes sure np-min and t-min always fit.
+    property <length> tw: max(t-min, min(clamp(self.width * 0.42, 300px, 560px), self.width - 2 * bp - 2 * gap - rw - np-min));
+    property <length> tx: max(bp + np-min + gap, min((self.width - tw) / 2, self.width - bp - rw - gap - tw));
+    property <length> row-h: two-row ? 66px : self.height;
+    Rectangle { height: 1px; y: 0; background: P.border; }
+
+    // Never shown: the badges a lean bar leaves out, laid out
+    // as they would be, for their width.
+    probe := HorizontalLayout {
+        visible: false;
+        spacing: 8px;
+        if root.speed-label != "": Badge { text: root.speed-label; }
+        if root.bp-badge != "" && !root.minimal: Badge { text: root.bp-badge; }
+        if !root.minimal: Badge { text: "LIM -00.0 dB"; }
+        if !root.minimal: Badge { text: "EQ"; }
+        if !root.minimal: Badge { text: "AMP"; }
+        if root.level-label != "" && !root.minimal: Badge { text: root.level-label; }
+    }
+
+        // Now playing.
+        // On a phone, swiping up on what's playing opens Now
+        // Playing, as a tap on the cover does.
+        SwipeGestureHandler {
+            x: root.bp;
+            y: 0;
+            width: root.two-row ? root.width - 2 * root.bp - root.gap - root.rw : root.tx - root.gap - root.bp;
+            height: root.row-h;
+            enabled: root.tiny && root.has-track;
+            handle-swipe-up: true;
+            swiped => {
+                if self.pressed-position.y - self.current-position.y > 24px {
+                    root.np-open = true;
+                    root.refocus();
+                }
+            }
+            np := HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                spacing: root.two-row ? 10px : 12px;
+                Cover {
+                    width: root.two-row ? 44px : 56px;
+                    height: root.two-row ? 44px : 56px;
+                    y: (parent.height - self.height) / 2;
+                    art: root.np-art;
+                    has-art: root.np-has-art;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.np-open = !root.np-open; root.refocus(); }
+                    }
+                    if !Ui.touch: Tooltip { Tip { text: root.np-open ? "Close Now Playing" : "Now Playing"; } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.has-track ? root.np-title : "Nothing playing";
+                        overflow: elide;
+                        font-weight: 600;
+                        color: root.has-track ? P.text : P.muted;
+                        PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+                    }
+                    Text { text: root.np-sub; overflow: elide; font-size: 12px; color: P.muted; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
+                    if root.status-line != "": Text {
+                        text: root.status-line;
+                        overflow: elide;
+                        font-size: 11.5px;
+                        color: root.status-warn ? P.copper : P.verdigris;
+                        PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+                    }
+                }
+                if root.love-state > 0: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.heart;
+                    tip: root.love-state == 2 ? "Hearted (l)" : "Heart (l)";
+                    // Filled in when the song playing is hearted.
+                    filled: root.love-state == 2;
+                    active: root.love-state == 2;
+                    clicked => { root.love-clicked(); root.refocus(); }
+                }
+                // Stars for the song playing; click one to rate,
+                // the same one again to clear.
+                // Only where the title still has room beside them.
+                if root.np-rating >= 0 && !root.compact && np.width >= 400px: HorizontalLayout {
+                    spacing: 0px;
+                    for n in [1, 2, 3, 4, 5]: Text {
+                        width: 15px;
+                        text: n <= root.np-rating ? "★" : "☆";
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        color: n <= root.np-rating ? P.copper : (nsa.has-hover ? P.copper-dim : P.wave);
+                        nsa := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.np-rate(n == root.np-rating ? 0 : n); root.refocus(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Transport and seek.
+        VerticalLayout {
+            x: root.two-row ? root.bp : root.tx;
+            y: root.two-row ? root.row-h - 6px : 0px;
+            width: root.two-row ? root.width - 2 * root.bp : root.tw;
+            height: root.two-row ? root.height - root.row-h + 6px : root.height;
+            alignment: center;
+            spacing: 2px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                IconButton { icon: Icons.shuffle; tint: Tint.accent; tip: "Shuffle"; active: root.shuffle; clicked => { root.toggle-shuffle(); root.refocus(); } }
+                IconButton { icon: Icons.prev; filled: true; icon-size: 20px; tip: "Back"; clicked => { root.prev(); root.refocus(); } }
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: pp.has-hover ? Tint.hover : Tint.accent;
+                    drop-shadow-offset-y: P.kawaii ? 3px : 0px;
+                    drop-shadow-color: P.kawaii ? P.accent-edge : transparent;
+                    accessible-role: button;
+                    accessible-label: root.playing ? "Pause" : "Play";
+                    // Two bars as rectangles: a two-shape path draws its
+                    // gap filled in.
+                    if root.playing: Rectangle {
+                        x: 15px;
+                        y: 14px;
+                        width: 5px;
+                        height: 16px;
+                        border-radius: 1px;
+                        background: Tint.on-accent;
+                    }
+                    if root.playing: Rectangle {
+                        x: 24px;
+                        y: 14px;
+                        width: 5px;
+                        height: 16px;
+                        border-radius: 1px;
+                        background: Tint.on-accent;
+                    }
+                    if !root.playing: FilledIcon {
+                        x: (parent.width - self.width) / 2 + 1px;
+                        y: (parent.height - self.height) / 2;
+                        d: Icons.play;
+                        size: 18px;
+                        fill: Tint.on-accent;
+                    }
+                    pp := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.play-pause(); root.refocus(); }
+                    }
+                }
+                IconButton { icon: Icons.next; filled: true; icon-size: 20px; tip: "Next"; clicked => { root.next(); root.refocus(); } }
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    IconButton {
+                        icon: Icons.repeat;
+                        tint: Tint.accent;
+                        tip: root.repeat == 0 ? "Repeat off" : (root.repeat == 1 ? "Repeat all" : "Repeat one");
+                        active: root.repeat != 0;
+                        clicked => { root.cycle-repeat(); root.refocus(); }
+                    }
+                    if root.repeat == 2: Text {
+                        x: 24px;
+                        y: 4px;
+                        text: "1";
+                        font-size: 9px;
+                        font-weight: 700;
+                        color: Tint.accent;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    width: 52px;
+                    text: root.elapsed;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-family: P.mono;
+                    font-size: 11.5px;
+                    color: P.muted;
+                }
+                if !root.live: Bar {
+                    horizontal-stretch: 1;
+                    label: "Seek";
+                    fill: Tint.accent;
+                    value: root.position;
+                    enabled: root.has-track;
+                    changed(v) => { root.seek(v); root.refocus(); }
+                }
+                if root.live: Text {
+                    horizontal-stretch: 1;
+                    text: "live";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: 12px;
+                    color: P.verdigris;
+                }
+                Text {
+                    width: 52px;
+                    text: root.remaining;
+                    vertical-alignment: center;
+                    font-family: P.mono;
+                    font-size: 11.5px;
+                    color: P.muted;
+                }
+            }
+        }
+
+        // Badges, output, queue toggle, volume.
+        rgt := HorizontalLayout {
+            x: root.width - root.bp - root.rw;
+            y: 0;
+            width: root.rw;
+            height: root.row-h;
+            alignment: end;
+            spacing: root.tiny ? 4px : 8px;
+            if root.speed-label != "" && !root.tight: Rectangle {
+                width: sp.preferred-width + 16px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 11px;
+                border-width: 1px;
+                border-color: root.speed-label == "1.0x" ? P.border : P.copper-dim;
+                sp := Text {
+                    text: root.speed-label;
+                    font-family: P.mono;
+                    font-size: 11px;
+                    color: root.speed-label == "1.0x" ? P.muted : P.copper;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                SpeedMenu {
+                    width: parent.width;
+                    height: parent.height;
+                    tempo: root.speed-tempo;
+                    trim: root.speed-trim;
+                    clicked => { root.speed-clicked(); }
+                    set-speed(v) => { root.speed-set(v); }
+                    toggle-trim => { root.trim-toggle(); }
+                }
+            }
+            // Click it to hear why (or what device, and how).
+            if root.bp-badge != "" && !root.tiny && !root.lean && !root.minimal: Rectangle {
+                width: bpb.width;
+                bpb := Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: root.bp-badge;
+                    fg: root.bp-tone == 0 ? (P.kawaii ? P.mint : P.verdigris) : (root.bp-tone == 2 ? P.copper : P.muted);
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.bp-clicked(); }
+                }
+            }
+            // The limiter: always here, at the width of its
+            // longest reading, so nothing beside it moves when
+            // it starts or stops. Lit copper, with how much it's
+            // taking off, while it works.
+            if !root.tiny && !root.tight && !root.lean && !root.minimal: Rectangle {
+                width: limw.preferred-width + 16px;
+                limw := Text {
+                    visible: false;
+                    text: "LIM -00.0 dB";
+                    font-family: P.mono;
+                    font-size: 11px;
+                }
+                Badge {
+                    width: parent.width;
+                    y: (parent.height - self.height) / 2;
+                    text: root.limit-label != "" ? root.limit-label : "LIM";
+                    fg: root.limit-label != "" ? P.copper : P.wave;
+                }
+            }
+            // The EQ: lit when it's on and shaping the sound.
+            // Click it for the EQ view.
+            if !root.tiny && !root.lean && !root.minimal: Rectangle {
+                width: eqb.width;
+                eqb := Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: "EQ";
+                    fg: root.eq-lit ? (P.kawaii ? P.mint : P.verdigris) : P.wave;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.eq-chip(); }
+                }
+            }
+            // The amp stack: lit copper when it's working.
+            if !root.tiny && !root.lean && !root.minimal: Rectangle {
+                width: ampb.width;
+                ampb := Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: "AMP";
+                    fg: root.amp-lit ? P.copper : P.wave;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.amp-chip(); }
+                }
+            }
+            // Click it for where the gain came from.
+            if root.level-label != "" && !root.tight && !root.lean && !root.minimal: Rectangle {
+                width: lvb.width;
+                lvb := Badge {
+                    y: (parent.height - self.height) / 2;
+                    text: root.level-label;
+                    fg: P.muted;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.level-clicked(); }
+                }
+            }
+            if root.badge != "" && !root.compact && !root.minimal: Badge {
+                y: (parent.height - self.height) / 2;
+                text: root.badge;
+            }
+            if root.resample-label != "" && !root.compact && !root.minimal: Badge {
+                y: (parent.height - self.height) / 2;
+                text: root.resample-label;
+                fg: P.copper;
+            }
+            if root.output-label != "" && !root.compact && !root.minimal: Chip {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.output;
+                text: root.output-label;
+                clicked => { root.output-clicked(); }
+            }
+            // Minimal UX: the output device as a button of its
+            // own, its name in the tooltip.
+            if root.minimal && !root.tiny: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.output;
+                tip: root.output-label != "" ? "Output: " + root.output-label : "Output device";
+                clicked => { root.output-clicked(); root.refocus(); }
+            }
+            if !root.tiny: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.cast;
+                active: root.casting;
+                tip: root.casting ? "Playing on " + root.cast-name : "Play on another device";
+                clicked => { root.cast-clicked(); root.refocus(); }
+            }
+            // Lit while a timer runs; the time left is in its
+            // tooltip, at the top of its menu, and on Now
+            // Playing. A badge here would squeeze the output
+            // chip. A phone leaves it, and the volume, to Now
+            // Playing, so the song's title has room; its volume
+            // buttons set the volume anyway.
+            if !root.tiny: SleepButton {
+                y: (parent.height - self.height) / 2;
+                active: root.sleep-label != "";
+                label: root.sleep-label;
+                live: root.live;
+                act(a) => { root.sleep-act(a); root.refocus(); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.lyrics;
+                tip: "Lyrics (Ctrl+L)";
+                active: root.lyrics-open;
+                clicked => { root.lyrics-button(); root.refocus(); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.queue-panel;
+                tip: "Queue panel";
+                active: root.queue-panel;
+                clicked => { root.queue-button(); root.refocus(); }
+            }
+            // Desktop: the button mutes and the slider sits beside
+            // it. Touch: the button opens a tall slider, since a
+            // short sideways one is too fiddly for a finger.
+            if !root.tiny: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: root.muted ? Icons.muted : Icons.volume;
+                tip: Ui.touch ? "Volume" : (root.muted ? "Unmute" : "Mute");
+                active: Ui.touch ? root.volume-open : root.muted;
+                clicked => {
+                    if Ui.touch {
+                        root.volume-open = !root.volume-open;
+                    } else {
+                        root.toggle-mute();
+                    }
+                    root.refocus();
+                }
+            }
+            if !Ui.touch && !root.tiny: Bar {
+                width: root.tight ? 80px : 96px;
+                y: (parent.height - self.height) / 2;
+                label: root.volume-locked ? "Volume, fixed at 100% for bit-perfect" : "Volume";
+                value: root.volume-locked ? 1.0 : root.volume;
+                enabled: !root.volume-locked;
+                fill: root.muted ? P.wave : (P.kawaii ? P.mint : P.verdigris);
+                knob: 12px;
+                live: true;
+                changed(v) => { root.set-volume(v); }
+            }
+            if !root.tiny: Rectangle {
+                width: 40px;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.volume-pct;
+                    horizontal-alignment: Ui.touch ? left : right;
+                    vertical-alignment: center;
+                    font-family: P.mono;
+                    font-size: 11.5px;
+                    color: root.muted ? P.wave : P.muted;
+                }
+                if Ui.touch: TouchArea {
+                    clicked => { root.volume-open = !root.volume-open; root.refocus(); }
+                }
+            }
+        }
+}

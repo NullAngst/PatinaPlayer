@@ -37,28 +37,49 @@ OUT="$ROOT/target/apk"
 WORK="$ROOT/target/apk-build"
 FFMPEG="$ROOT/target/ffmpeg-android"
 
-die() { echo "error: $*" >&2; exit 1; }
+die() { printf '%s\n' "error: $*" >&2; exit 1; }
 
 # ----- Find the SDK and NDK -----
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-[ -n "$SDK" ] && [ -d "$SDK" ] || die "no Android SDK. Set ANDROID_HOME to the SDK's folder."
+if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+    die "no Android SDK. Set ANDROID_HOME to the SDK's folder."
+fi
+
+# The newest folder of the ones matching a glob, by version number.
+# sort -V isn't POSIX, but GNU, BSD and BusyBox sort all have it.
+newest() {
+    local d
+    for d in "$@"; do
+        if [ -d "$d" ]; then
+            printf '%s\n' "${d%/}"
+        fi
+    done | sort -V | tail -n1
+}
 NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}}"
 if [ -z "$NDK" ] && [ -d "$SDK/ndk" ]; then
-    NDK="$(ls -d "$SDK"/ndk/*/ 2>/dev/null | sort -V | tail -n1)"
+    NDK="$(newest "$SDK"/ndk/*/)"
 fi
-[ -n "$NDK" ] && [ -d "$NDK/toolchains/llvm/prebuilt" ] ||
+if [ -z "$NDK" ] || [ ! -d "$NDK/toolchains/llvm/prebuilt" ]; then
     die "no NDK. Set ANDROID_NDK_ROOT, or install one with sdkmanager \"ndk;<version>\"."
+fi
 NDK="${NDK%/}"
 export ANDROID_NDK_ROOT="$NDK"
 
 # The newest build-tools and platform installed: no versions to bump.
-BT="$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -n1)"
-BT="${BT%/}"
+BT="$(newest "$SDK"/build-tools/*/)"
 [ -x "$BT/aapt2" ] || die "no build-tools in $SDK/build-tools. Install them with sdkmanager."
-PLATFORM="$(ls -d "$SDK"/platforms/android-*/ 2>/dev/null |
-    grep -E '/android-[0-9]+/$' | sort -V | tail -n1)"
-PLATFORM="${PLATFORM%/}"
+# Numbered platforms only: android-35, not android-35-ext14.
+platforms=()
+for d in "$SDK"/platforms/android-*/; do
+    n="${d%/}"
+    n="${n##*android-}"
+    case "$n" in
+        '' | *[!0-9]*) ;;
+        *) platforms+=("$d") ;;
+    esac
+done
+PLATFORM="$(newest "${platforms[@]}")"
 [ -f "$PLATFORM/android.jar" ] || die "no platform in $SDK/platforms. Install one with sdkmanager."
 ANDROID_JAR="$PLATFORM/android.jar"
 TARGET_SDK="${PLATFORM##*android-}"
@@ -68,22 +89,26 @@ TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 CLANG="$TC/bin/$TARGET$API-clang"
 [ -x "$CLANG" ] || die "$CLANG is missing. Is ANDROID_API ($API) supported by this NDK?"
 
-echo "SDK:         $SDK"
-echo "NDK:         $NDK"
-echo "Build tools: ${BT##*/}"
-echo "Platform:    android-$TARGET_SDK (minimum android-$API)"
+printf '%s\n' "SDK:         $SDK"
+printf '%s\n' "NDK:         $NDK"
+printf '%s\n' "Build tools: ${BT##*/}"
+printf '%s\n' "Platform:    android-$TARGET_SDK (minimum android-$API)"
 
 # ----- Version -----
 
 VERSION="${VERSION:-$(awk -F'"' '/^\[workspace.package\]/{w=1} w && /^version/{print $2; exit}' "$ROOT/Cargo.toml")}"
-VERSION="${VERSION#v}"
+# Tags are V4.4.0 or v4.4.0; the version itself has no letter.
+VERSION="${VERSION#[vV]}"
+# What the app itself reports (--version, User-Agent): see
+# crates/patina-core/build.rs.
+export PATINA_VERSION="$VERSION"
 # Version code: 1.2.3 -> 1002003. Android only installs a higher one over
 # a lower one, and this keeps them in step with the tags.
 IFS=. read -r vmaj vmin vpat _ <<<"${VERSION%%-*}.0.0.0"
 vmaj="${vmaj//[^0-9]/}"; vmin="${vmin//[^0-9]/}"; vpat="${vpat//[^0-9]/}"
 VERSION_CODE=$(( ${vmaj:-0} * 1000000 + ${vmin:-0} * 1000 + ${vpat:-0} ))
 [ "$VERSION_CODE" -gt 0 ] || VERSION_CODE=1
-echo "Version:     $VERSION (code $VERSION_CODE)"
+printf '%s\n' "Version:     $VERSION (code $VERSION_CODE)"
 
 # ----- FFmpeg -----
 
@@ -137,7 +162,7 @@ mkdir -p "$WORK/lib/arm64-v8a" "$WORK/gen" "$WORK/classes" "$WORK/dex" "$OUT"
 NDK_LIBS="$TC/sysroot/usr/lib/$TARGET"
 for lib in $("$TC/bin/llvm-readelf" -d "$SO" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
     if [ -f "$NDK_LIBS/$lib" ]; then
-        echo "Bundling $lib"
+        printf '%s\n' "Bundling $lib"
         cp "$NDK_LIBS/$lib" "$WORK/lib/arm64-v8a/"
     fi
 done
@@ -160,8 +185,11 @@ javac --release 11 -nowarn -encoding UTF-8 \
     -cp "$ANDROID_JAR" -d "$WORK/classes" @"$WORK/sources.txt"
 D8="$BT/d8"
 [ -x "$D8" ] || die "no d8 in $BT"
-"$D8" --release --min-api "$API" --lib "$ANDROID_JAR" --output "$WORK/dex" \
-    $(find "$WORK/classes" -name '*.class')
+classes=()
+while IFS= read -r -d '' c; do
+    classes+=("$c")
+done < <(find "$WORK/classes" -name '*.class' -print0)
+"$D8" --release --min-api "$API" --lib "$ANDROID_JAR" --output "$WORK/dex" "${classes[@]}"
 
 # Put it together.
 cp "$WORK/base.apk" "$WORK/unaligned.apk"
@@ -181,10 +209,11 @@ APK="$OUT/PatinaPlayer-$VERSION-arm64.apk"
 rm -f "$APK"
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
     [ -f "$ANDROID_KEYSTORE" ] || die "ANDROID_KEYSTORE points at $ANDROID_KEYSTORE, which isn't there"
-    [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] ||
+    if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
         die "ANDROID_KEYSTORE is set but ANDROID_KEYSTORE_PASSWORD or ANDROID_KEY_ALIAS isn't"
+    fi
     export ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-    echo "Signing with the release key ($ANDROID_KEY_ALIAS)"
+    printf '%s\n' "Signing with the release key ($ANDROID_KEY_ALIAS)"
     "$BT/apksigner" sign \
         --ks "$ANDROID_KEYSTORE" \
         --ks-key-alias "$ANDROID_KEY_ALIAS" \
@@ -200,7 +229,7 @@ else
             -alias debug -keyalg RSA -keysize 4096 -validity 10000 \
             -dname "CN=PatinaPlayer debug" >/dev/null 2>&1
     fi
-    echo "warning: no release key set, signing with the debug key in $DEBUG_KS" >&2
+    printf '%s\n' "warning: no release key set, signing with the debug key in $DEBUG_KS" >&2
     "$BT/apksigner" sign \
         --ks "$DEBUG_KS" --ks-key-alias debug \
         --ks-pass pass:android --key-pass pass:android \
@@ -211,5 +240,5 @@ rm -f "$APK.idsig"
 "$BT/apksigner" verify --print-certs "$APK" > "$WORK/certs.txt" || die "the signed APK doesn't verify"
 grep -iE "certificate DN|SHA-256" "$WORK/certs.txt" || true
 
-echo
-echo "Built $APK ($(du -h "$APK" | cut -f1))"
+printf '\n'
+printf '%s\n' "Built $APK ($(du -h "$APK" | cut -f1))"

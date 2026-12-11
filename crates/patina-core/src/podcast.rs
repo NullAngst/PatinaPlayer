@@ -2,6 +2,7 @@
 //! never holds up the UI or playback. Episode downloads go through the
 //! cache's download queue, with the songs.
 
+use crate::locks::LockExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,9 +25,7 @@ pub enum PodcastError {
 }
 
 fn client(timeout: Option<Duration>) -> Result<reqwest::blocking::Client, PodcastError> {
-    let mut b = crate::net::client_builder()
-        .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(10));
+    let mut b = crate::net::client_builder().connect_timeout(Duration::from_secs(10));
     b = match timeout {
         Some(t) => b.timeout(t),
         None => b.timeout(None),
@@ -39,12 +38,11 @@ pub fn fetch_feed(url: &str) -> Result<FeedData, PodcastError> {
     let resp = client(Some(Duration::from_secs(30)))?
         .get(url)
         .send()
-        .map_err(|e| PodcastError::Http(e.to_string()))?;
+        .map_err(|e| PodcastError::Http(crate::net::error_text(e)))?;
     if !resp.status().is_success() {
         return Err(PodcastError::Http(format!("HTTP {}", resp.status())));
     }
-    let bytes = resp
-        .bytes()
+    let bytes = crate::net::read_body(resp, crate::net::BODY_FEED)
         .map_err(|e| PodcastError::Http(e.to_string()))?;
     parse_feed(&bytes)
 }
@@ -296,7 +294,7 @@ impl PodcastService {
     }
 
     pub fn status(&self) -> PodStatus {
-        self.status.lock().unwrap().clone()
+        self.status.locked().clone()
     }
 
     pub fn set_feeds(&self, feeds: Vec<String>) {
@@ -339,7 +337,7 @@ impl Worker {
     }
 
     fn refresh(&mut self) {
-        self.status.lock().unwrap().refreshing = true;
+        self.status.locked().refreshing = true;
         for url in self.feeds.clone() {
             match fetch_feed(&url) {
                 Ok(data) => {
@@ -355,7 +353,7 @@ impl Worker {
             }
             let _ = self.events.send(PodEvent::Updated);
         }
-        self.status.lock().unwrap().refreshing = false;
+        self.status.locked().refreshing = false;
         let _ = self.events.send(PodEvent::Updated);
     }
 }
@@ -381,7 +379,7 @@ mod tests {
   <title>Rust Decay</title>
   <link>https://example.com</link>
   <description>&lt;p&gt;About &amp;amp; things&lt;/p&gt;</description>
-  <itunes:author>Zack</itunes:author>
+  <itunes:author>Someone</itunes:author>
   <item>
     <title>Episode 2</title>
     <guid>ep-2</guid>
@@ -403,7 +401,7 @@ mod tests {
     fn parses_feed() {
         let f = parse_feed(FEED.as_bytes()).unwrap();
         assert_eq!(f.title.as_deref(), Some("Rust Decay"));
-        assert_eq!(f.author.as_deref(), Some("Zack"));
+        assert_eq!(f.author.as_deref(), Some("Someone"));
         assert_eq!(f.episodes.len(), 2, "the item without audio is skipped");
         let e2 = &f.episodes[0];
         assert_eq!(e2.guid, "ep-2");

@@ -1,0 +1,268 @@
+// The palette, the six themes, the window-wide state the Rust side
+// sets (Ui, Tint), and the icons.
+
+// ----- Palette -----
+//
+// Six themes, picked in Settings: 0 Runout (dark verdigris and copper),
+// 1 Kawaii Light (Sakura Milk: cream and strawberry pink), 2 Kawaii Dark
+// (the same pink and butter on cocoa plum), 3 Light and 4 Dark (plain
+// greys and one blue), 5 OLED (true black). The names are Runout's;
+// `verdigris` is the main accent and `copper` the warm one in every theme.
+export struct Palette {
+    bg: color,
+    surface: color,
+    raised: color,
+    border: color,
+    text: color,
+    muted: color,
+    verdigris: color,
+    verdigris-dim: color,
+    copper: color,
+    copper-dim: color,
+    wave: color,
+    on-accent: color,
+    playing-bg: color,
+    accent-text: color,
+    hover: color,
+    sel-idle: color,
+    accent-hover: color,
+    chip-hover: color,
+    accent-edge: color,
+    scrim: color,
+    shadow: color,
+    mint: color,
+    butter: color,
+    dots: color,
+}
+
+export global P {
+    in-out property <int> theme: 0;
+    out property <bool> kawaii: theme == 1 || theme == 2;
+    // A light palette: dark text on a pale ground.
+    out property <bool> light: theme == 1 || theme == 3 || (theme == 6 && system-light);
+    // Theme 6, System: the palette Rust builds from the system's colors
+    // (Material You on Android), and whether it's a light one.
+    in property <Palette> system;
+    in property <bool> system-light;
+    property <[Palette]> all: [
+        // Runout
+        { bg: #0e1917, surface: #132220, raised: #172a27, border: #2a3d39, text: #e6ece9, muted: #8fa39d, verdigris: #5fb8a5, verdigris-dim: #2f5f55, copper: #d4884a, copper-dim: #5a3a22, wave: #4a5f5a, on-accent: #0b1513, playing-bg: #5fb8a51f, accent-text: #5fb8a5, hover: #15262399, sel-idle: #15262380, accent-hover: #6fc8b5, chip-hover: #1d332f, accent-edge: transparent, scrim: #050b0acc, shadow: #00000090, mint: #8ed8c3, butter: #ffd27a, dots: #34252f },
+        // Kawaii Light
+        { bg: #fff8f5, surface: #fff0f2, raised: #ffe6ec, border: #f6cfd9, text: #5a3e47, muted: #a8818d, verdigris: #ff7fa8, verdigris-dim: #ffc2d5, copper: #e0864a, copper-dim: #f6d2b6, wave: #ecc9d3, on-accent: #ffffff, playing-bg: #ffe3ec, accent-text: #e0558a, hover: #ffeef3, sel-idle: #ffeaf0, accent-hover: #ff95b8, chip-hover: #ffeef3, accent-edge: #e4648d, scrim: #5a3e4766, shadow: #b06a8040, mint: #5cc4a8, butter: #ffc95e, dots: #f8d9e2 },
+        // Kawaii Dark
+        { bg: #241a22, surface: #2d2029, raised: #3b2a36, border: #553d4c, text: #fbe9ef, muted: #c49aab, verdigris: #ff8fb3, verdigris-dim: #7a3f5c, copper: #ffd27a, copper-dim: #6a5530, wave: #6e5262, on-accent: #3a1626, playing-bg: #ff8fb326, accent-text: #ff8fb3, hover: #3b2a3699, sel-idle: #3b2a3680, accent-hover: #ffa6c3, chip-hover: #4a3542, accent-edge: #c25a82, scrim: #120c11cc, shadow: #00000090, mint: #8ed8c3, butter: #ffd27a, dots: #34252f },
+        // Light
+        { bg: #ffffff, surface: #f5f6f8, raised: #eaedf1, border: #dcdfe5, text: #1d1f23, muted: #686d76, verdigris: #2f6fde, verdigris-dim: #c6d8f7, copper: #b85a17, copper-dim: #f1d6c2, wave: #c3c8d0, on-accent: #ffffff, playing-bg: #2f6fde14, accent-text: #2a62c9, hover: #eff1f4, sel-idle: #f2f4f7, accent-hover: #4580e6, chip-hover: #e8ebef, accent-edge: transparent, scrim: #1d1f2366, shadow: #0000002e, mint: #2f9e7c, butter: #c99a1e, dots: #e6e9ee },
+        // Dark
+        { bg: #1c1d21, surface: #24262b, raised: #2d3036, border: #3a3d44, text: #e8e9ec, muted: #9a9ea7, verdigris: #5b9cf5, verdigris-dim: #2b4670, copper: #e09a5b, copper-dim: #5a3e26, wave: #4a4e57, on-accent: #0e1420, playing-bg: #5b9cf51f, accent-text: #6aa6f7, hover: #2a2c3199, sel-idle: #2a2c3180, accent-hover: #74adf7, chip-hover: #33363c, accent-edge: transparent, scrim: #000000b3, shadow: #00000090, mint: #5cc4a8, butter: #e5c15a, dots: #2a2c31 },
+        // OLED
+        { bg: #000000, surface: #000000, raised: #121212, border: #1f1f1f, text: #f2f2f2, muted: #8a8a8a, verdigris: #6aa8ff, verdigris-dim: #1d3354, copper: #f0a868, copper-dim: #3d2a18, wave: #333333, on-accent: #000000, playing-bg: #6aa8ff1a, accent-text: #7ab2ff, hover: #0d0d0d, sel-idle: #0a0a0a, accent-hover: #85b8ff, chip-hover: #1a1a1a, accent-edge: transparent, scrim: #000000d9, shadow: #00000000, mint: #5cc4a8, butter: #e5c15a, dots: #0d0d0d },
+    ];
+    property <Palette> c: theme == 6 ? system : all[theme];
+
+    out property <color> bg: c.bg;
+    out property <color> surface: c.surface;
+    out property <color> raised: c.raised;
+    out property <color> border: c.border;
+    out property <color> text: c.text;
+    out property <color> muted: c.muted;
+    out property <color> verdigris: c.verdigris;
+    out property <color> verdigris-dim: c.verdigris-dim;
+    out property <color> copper: c.copper;
+    out property <color> copper-dim: c.copper-dim;
+    out property <color> wave: c.wave;
+    out property <color> on-accent: c.on-accent;
+    out property <color> playing-bg: c.playing-bg;
+    // Text in the accent colour, deeper where the accent is too faint to
+    // read on a light ground.
+    out property <color> accent-text: c.accent-text;
+    // Hover, and a selection while the list doesn't have focus.
+    out property <color> hover: c.hover;
+    out property <color> sel-idle: c.sel-idle;
+    out property <color> accent-hover: c.accent-hover;
+    out property <color> chip-hover: c.chip-hover;
+    // The pressed-in edge under kawaii buttons.
+    out property <color> accent-edge: c.accent-edge;
+    out property <color> scrim: c.scrim;
+    out property <color> shadow: c.shadow;
+    // Kawaii extras: mint and butter, and the dot pattern behind the views.
+    out property <color> mint: c.mint;
+    out property <color> butter: c.butter;
+    out property <color> dots: c.dots;
+    // The cover backdrop shows behind every view (set from Rust): the
+    // panels that sit on the window's ground let some of it through, as
+    // the bottom bar and sidebar do, so none of them stands out in the
+    // theme's flat color. Floating things (menus, tooltips, dialogs)
+    // stay solid.
+    in property <bool> wash;
+    // How much of the ground lies over the blurred cover at the least, so
+    // the text on it stays readable whatever the cover (set from Rust).
+    in property <float> wash-veil;
+    // Light enough that the backdrop reads through the whole frame, not
+    // just the middle; the veil under it already keeps text readable.
+    out property <color> panel: wash ? c.surface.with-alpha(0.45) : c.surface;
+    out property <color> ground: wash ? c.bg.with-alpha(0.4) : c.bg;
+
+    out property <string> sans: kawaii ? "Rounded Mplus 1c" : "Inter";
+    // Runout's headings are serif; the plain themes keep to Inter.
+    out property <string> serif: kawaii ? "Zen Maru Gothic" : theme == 0 ? "Noto Serif" : "Inter";
+    out property <string> mono: kawaii ? "Rounded Mplus 1c" : "JetBrains Mono";
+    // Corners: kawaii rounds everything off.
+    out property <float> round: kawaii ? 2.3 : 1;
+}
+
+// How the app is being used. Set from Rust at start.
+export global Ui {
+    // A touch screen (Android): long press stands in for right-click, and
+    // controls that drag up and down give way to ones that drag sideways,
+    // which don't fight the view's scrolling. Set from Rust at start, then
+    // it follows what's used: each press says whether it's a finger or a
+    // mouse, so a mouse on a phone gets right-click menus, hover and
+    // dragging, and a touch screen on a laptop gets long presses.
+    in-out property <bool> touch: false;
+    public function saw(e: PointerEvent) {
+        if e.kind == PointerEventKind.down {
+            self.touch = e.touch-finger-id > 0;
+        }
+    }
+    // The window's height, and what the system bars cover of it, for
+    // popups that have to fit inside it.
+    in-out property <length> win-h: 860px;
+    in-out property <length> inset-top: 0px;
+    in-out property <length> inset-bottom: 0px;
+}
+
+// How long a press is held before it counts as a long press.
+export global LongPress {
+    out property <duration> after: 450ms;
+    // How far a finger may drift and still be pressing, not scrolling.
+    out property <length> slop: 12px;
+}
+
+// The whole of a text that's cut short with "…". Right-click it, or hold
+// it down (finger or mouse), and it shows in a bubble by the pointer. A
+// click anywhere, or Escape, closes it. Drawn by the window, over
+// everything else.
+export global Peek {
+    in-out property <bool> open;
+    in-out property <string> text;
+    // Where the press was, in window coordinates.
+    in-out property <length> at-x;
+    in-out property <length> at-y;
+    public function show(t: string, x: length, y: length) {
+        self.text = t;
+        self.at-x = x;
+        self.at-y = y;
+        self.open = true;
+    }
+}
+
+// Stroke icon from SVG path data on a 24-unit grid.
+export component Icon inherits Path {
+    in property <string> d;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: d;
+    stroke: P.muted;
+    stroke-width: 1.8px;
+    fill: transparent;
+}
+
+export component FilledIcon inherits Path {
+    in property <string> d;
+    in property <length> size: 16px;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: d;
+    fill: P.muted;
+    stroke-width: 0px;
+}
+
+export global Icons {
+    out property <string> folders: "M3 6h7l2 2h9v11H3z";
+    out property <string> artists: "M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M4 21c1-4 4-6 8-6s7 2 8 6";
+    out property <string> albums: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0";
+    out property <string> songs: "M9 18V5l11-2v13M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M14 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
+    out property <string> genres: "M3 12l9-9 9 9-9 9z";
+    out property <string> playlists: "M4 7h11M4 12h11M4 17h7M18 14v6M15 17h6";
+    out property <string> radio: "M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14";
+    out property <string> podcasts: "M12 3a3 3 0 0 0 -3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0 -3 -3M5 11a7 7 0 0 0 14 0M12 18v3";
+    out property <string> queue: "M3 7h18M3 12h18M3 17h12";
+    out property <string> downloads: "M12 3v12M7 10l5 5 5-5M4 20h16";
+    out property <string> eq: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6";
+    // A valve: the glass envelope, the pins, and the glow inside.
+    out property <string> amp: "M8 20V8a4 4 0 0 1 8 0v12zM6 20h12M9 23v-3M12 23v-3M15 23v-3M10 15l2-4 2 4";
+    out property <string> settings: "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1";
+    out property <string> back: "M15 6l-6 6 6 6";
+    out property <string> forward: "M9 6l6 6-6 6";
+    out property <string> search: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M20 20l-4-4";
+    out property <string> shuffle: "M3 7h3l9 10h6M3 17h3l3-3.3M15 7h6M18 4l3 3-3 3M18 14l3 3-3 3";
+    out property <string> repeat: "M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3";
+    out property <string> prev: "M6 5h2v14H6zM20 5v14L9 12z";
+    out property <string> next: "M16 5h2v14h-2zM4 5v14l11-7z";
+    out property <string> play: "M7 4l13 8-13 8z";
+    out property <string> sleep: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
+    out property <string> now-playing: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M10 8.5v7l5.5-3.5z";
+    out property <string> pause: "M5.5 4h5v16h-5zM13.5 4h5v16h-5z";
+    out property <string> volume: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11";
+    out property <string> muted: "M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6";
+    out property <string> queue-panel: "M3 6h13M3 11h13M3 16h8M18 14v6l4-3z";
+    // A speech bubble with lines: lyrics.
+    out property <string> lyrics: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5";
+    // An i in a circle: a song's or an album's details.
+    out property <string> info: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7.5v.5";
+    out property <string> star: "M12 3l2.7 5.6 6.1 .9 -4.4 4.3 1 6.1 -5.4 -2.9 -5.4 2.9 1 -6.1 -4.4 -4.3 6.1 -.9z";
+    out property <string> plus: "M12 5v14M5 12h14";
+    out property <string> close: "M6 6l12 12M18 6L6 18";
+    out property <string> disc: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0";
+    out property <string> most-listened: "M5 20V11M12 20V4M19 20v-6";
+    out property <string> top-albums: "M8 4h8v5a4 4 0 0 1 -8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1 -3 4M12 13v4M8 20h8M10 17h4";
+    out property <string> top-artists: "M12 3l2.7 5.6 6.1 .9 -4.4 4.3 1 6.1 -5.4 -2.9 -5.4 2.9 1 -6.1 -4.4 -4.3 6.1 -.9z";
+    out property <string> output: "M6 3h12v18H6zM9 14a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 7h0";
+    // A screen with waves from its corner: playing on another device.
+    out property <string> cast: "M3 8V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6M3 19h.01M3 15a4 4 0 0 1 4 4M3 11a8 8 0 0 1 8 8";
+    out property <string> heart: "M12 21C10 19 3 14 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.5C21 14 14 19 12 21z";
+    // A four-point sparkle.
+    out property <string> sparkle: "M12 2C12.8 8 16 11.2 22 12C16 12.8 12.8 16 12 22C11.2 16 8 12.8 2 12C8 11.2 11.2 8 12 2z";
+    out property <string> menu: "M4 6h16M4 12h16M4 18h16";
+    // A clock: Recently played.
+    out property <string> history: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 7v5l3 2";
+    // A classic iPod: the body, the screen and the wheel.
+    out property <string> ipod: "M6 2h12v20H6zM8 4h8v6H8zM9.5 15.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0";
+    // Six dots: drag to move.
+    out property <string> grip: "M7 8h10M7 12h10M7 16h10";
+    out property <string> check: "M5 12l5 5 9-10";
+    out property <string> chevron-down: "M6 9l6 6 6-6";
+    // Three dots, filled: more.
+    out property <string> more: "M10.4 5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0M10.4 12a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0M10.4 19a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0";
+    out property <string> volume-low: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6";
+    // The Sources pages. Plain shapes, no one's logo.
+    // A media server: a box with a play mark.
+    out property <string> plex: "M4 4h16v16H4zM10 8.5v7l5.5-3.5z";
+    // Two stacked server units.
+    out property <string> servers: "M4 4h16v6H4zM4 14h16v6H4zM7.5 7h.01M7.5 17h.01";
+    // Three linked boxes: a home network.
+    out property <string> dlna: "M10 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4zM12 7v5M5 17v-5h14v5";
+    // A mast sending out waves.
+    out property <string> icecast: "M12 11v10M9 21h6M8.5 7.5a5 5 0 0 0 0 7M15.5 7.5a5 5 0 0 1 0 7M5.5 4.5a9 9 0 0 0 0 13M18.5 4.5a9 9 0 0 1 0 13M11 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0";
+    // Two speakers: rooms.
+    out property <string> snapcast: "M3 4h8v16H3zM13 4h8v16h-8zM5 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M15 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M7 8h.01M17 8h.01";
+}
+
+// The cover's own color for the transport and Now Playing, when Settings
+// turns that on; the theme's accent otherwise. Rust picks it from the
+// cover playing.
+export global Tint {
+    in property <bool> on;
+    in property <color> c;
+    // What reads on top of it: dark or light.
+    in property <color> on-c;
+    out property <color> accent: root.on ? root.c : P.verdigris;
+    out property <color> on-accent: root.on ? root.on-c : P.on-accent;
+    out property <color> hover: root.on ? root.c.brighter(0.12) : P.accent-hover;
+}

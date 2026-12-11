@@ -1,0 +1,123 @@
+// The EQ panel.
+
+import { P, Ui } from "theme.slint";
+import { EqBand } from "types.slint";
+import { PeekArea, HScroll, Chip } from "controls.slint";
+
+// The EQ's response curve, with a handle per band. Graphic bands drag up
+// and down; parametric ones drag anywhere (frequency and gain).
+export component EqPanel inherits Rectangle {
+    in property <string> curve;
+    in property <[EqBand]> bands;
+    in property <float> range: 12;
+    in property <bool> on;
+    in property <bool> graphic;
+    in property <string> info;
+    callback point(int, float, float);
+    callback act(string);
+    border-radius: 8px * P.round;
+    background: P.panel;
+    border-width: 1px;
+    border-color: P.border;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.info;
+                font-size: 12.5px;
+                color: P.muted;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
+            }
+            HScroll {
+                horizontal-stretch: 0;
+                max-width: self.preferred-width;
+                Chip { h: 28px; text: root.on ? "On" : "Bypassed"; active: root.on; clicked => { root.act("eq-toggle"); } }
+                Chip { h: 28px; text: "Flat"; clicked => { root.act("eq-flat"); } }
+                Chip { h: 28px; text: "Import…"; clicked => { root.act("eq-import"); } }
+                Chip { h: 28px; text: "Save as…"; clicked => { root.act("eq-save"); } }
+            }
+        }
+        graph := Rectangle {
+            vertical-stretch: 1;
+            min-height: 150px;
+            clip: true;
+            // Grid: 100 Hz, 1 kHz, 10 kHz, and 0 dB.
+            // log10(f / 20) / 3 across: 100 Hz, 1 kHz, 10 kHz.
+            for f in [0.233, 0.566, 0.899]: Rectangle {
+                x: parent.width * f;
+                width: 1px;
+                background: P.border;
+            }
+            Rectangle { y: parent.height / 2; height: 1px; background: P.wave; }
+            Text { x: 4px; y: 2px; text: "+" + round(root.range) + " dB"; font-size: 10.5px; color: P.muted; }
+            Text { x: 4px; y: parent.height - 14px; text: "-" + round(root.range) + " dB"; font-size: 10.5px; color: P.muted; }
+            Text { x: parent.width * 0.233 + 3px; y: 2px; text: "100 Hz"; font-size: 10.5px; color: P.muted; }
+            Text { x: parent.width * 0.566 + 3px; y: 2px; text: "1 kHz"; font-size: 10.5px; color: P.muted; }
+            Text { x: parent.width * 0.899 + 3px; y: 2px; text: "10 kHz"; font-size: 10.5px; color: P.muted; }
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 1000;
+                viewbox-height: 200;
+                // Stretched to the graph, not kept at 5:1 and centred:
+                // otherwise the curve drifts off the handles whenever the
+                // window isn't exactly that shape.
+                fit: fill;
+                commands: root.curve;
+                stroke: root.on ? (P.kawaii ? P.mint : P.verdigris) : P.wave;
+                stroke-width: 2px;
+            }
+            for b[i] in root.bands: Rectangle {
+                // Graphic: the whole column is the slider.
+                x: root.graphic ? parent.width * b.x - (parent.width / root.bands.length) / 2 : parent.width * b.x - 9px;
+                y: root.graphic ? 0px : parent.height * (0.5 - b.gain / (2 * root.range)) - 9px;
+                width: root.graphic ? parent.width / root.bands.length : 18px;
+                height: root.graphic ? parent.height : 18px;
+                Rectangle {
+                    x: (parent.width - 12px) / 2;
+                    y: root.graphic ? parent.height * (0.5 - b.gain / (2 * root.range)) - 6px : 3px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: ta.pressed || ta.has-hover ? P.copper : (root.on ? P.verdigris : P.wave);
+                    border-width: 2px;
+                    border-color: P.surface;
+                }
+                if root.graphic: Text {
+                    y: parent.height - 28px;
+                    width: parent.width;
+                    horizontal-alignment: center;
+                    text: b.label;
+                    font-size: 10px;
+                    color: P.muted;
+                    visible: root.bands.length <= 15 || mod(i, 2) == 0;
+                }
+                ta := TouchArea {
+                    mouse-cursor: root.graphic ? ns-resize : move;
+                    // Where the pointer is on the graph, as frequency
+                    // (0 to 1 across) and gain.
+                    function at(mx: length, my: length) {
+                        root.point(
+                            i,
+                            max(0, min(1, (parent.x + mx) / graph.width)),
+                            max(-root.range, min(root.range, (0.5 - (parent.y + my) / graph.height) * 2 * root.range)));
+                    }
+                    pointer-event(e) => {
+                        Ui.saw(e);
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            self.at(self.mouse-x, self.mouse-y);
+                        }
+                    }
+                    moved => {
+                        if self.pressed { self.at(self.mouse-x, self.mouse-y); }
+                    }
+                }
+            }
+        }
+    }
+}

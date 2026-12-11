@@ -2,6 +2,7 @@
 //! player control this one, and finding one to control
 //! ([`crate::control`]).
 
+use crate::locks::LockExt;
 use std::time::Duration;
 
 use super::Browser;
@@ -263,6 +264,6 @@ impl Browser {
                 crate::control::Ask::Love => self.toggle_love(),
             }
         }
-        *self.remote_loved.lock().unwrap() = self.loved_now;
+        *self.remote_loved.locked() = self.loved_now;
     }
 }

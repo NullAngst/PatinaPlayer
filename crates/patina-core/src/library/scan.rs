@@ -4,6 +4,7 @@
 //! index has under that path, reads tags only for new or changed files,
 //! and deletes rows for files that are gone.
 
+use crate::locks::LockExt;
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -203,7 +204,7 @@ pub fn scan_tree(
                         return;
                     }
                     let meta = tags::read(&todo[i].path);
-                    results.lock().unwrap().push((i, meta));
+                    results.locked().push((i, meta));
                     done.fetch_add(1, Ordering::Relaxed);
                 }
             });

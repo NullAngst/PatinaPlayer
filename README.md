@@ -19,6 +19,7 @@ It comes as two apps on one core: a desktop app (Slint) that's also the Android 
 - Server playlists, play queues (Subsonic), radio stations and podcasts come across too. Changes to a server playlist go back to the server.
 - Ratings sync both ways with Subsonic, Ampache and Plex; starred albums and artists with Subsonic and Ampache.
 - Passwords live in the desktop keyring (KWallet, GNOME Keyring) through the Secret Service API, never in the config file. With no keyring (a TTY, SSH, a phone) they go in a file only you can read, and the app says so.
+- **Your own certificate authority.** A server behind HTTPS with a certificate from a homelab CA (step-ca, or one you made) works once Settings, Connections, Extra trusted certificate points at the CA's PEM file. It's trusted on top of what the system trusts, for servers and for streams, from the next start. On Android, Trust certificates installed on this phone does the same with the certificates you added in Android's settings (Security, Encryption & credentials, Install a certificate), which apps don't trust unless they choose to.
 
 ### Views
 
@@ -180,7 +181,7 @@ It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` o
 - For Snapcast, nothing has to change on the snapserver. When you pick it, PatinaPlayer asks the snapserver over its control API (port 1705, or 1780) for a TCP source on port 4953 and adds one called "Patina" if there isn't one, then checks it can connect, and says what's wrong if it can't. Then turn rooms on from the Snapcast page (below), or set them to the Patina stream in Snapweb or the Snapcast app. A source added that way lasts until the snapserver restarts, and PatinaPlayer adds it again the next time. To keep it for good, put `source = tcp://0.0.0.0:4953?name=Patina&mode=server` in the `[stream]` section of the `snapserver.conf` the snapserver actually reads (in Docker, the one mounted into the container), and publish port 4953 if it runs in Docker. A snapserver that doesn't announce itself goes in by address, from the same list or the Snapcast page.
 - **Listening to Snapcast**: the Snapcast page also lists the snapserver's streams (all but Patina's own). Listen here plays one on this device and puts it in Radio as a station, `snapcast://host:1704/<stream>`, to come back to. PatinaPlayer connects as one more snapclient and plays what the server sends: FLAC, Ogg, PCM or Opus. It doesn't keep in step with the rooms the way a real snapclient does, so it runs about a buffer's length (a second, by default) ahead of them, and Snapweb's volume for it does nothing; the app's own volume does. It shows in Snapweb as "<your machine> (PatinaPlayer)" and never in PatinaPlayer's own room list, so it can't end up playing itself. Playing to a snapserver and listening to it at once would loop the sound, so Listen here stops playing to that one first. Icecast is the other way round from Snapcast: an Icecast server is something you listen to, so it's under Sources.
 - **Snapcast rooms**: the Snapcast page lists the snapclients the snapserver knows. Turn one on and PatinaPlayer plays in that room, with nothing else changing: a room that shares a Snapcast group with others is moved into a group of its own first, so the others keep what they were playing. Turning it off puts it back on the stream it had. If the snapserver has no stream but Patina's, PatinaPlayer adds a silent one called "Patina-idle" (a TCP source on port 4954 that nothing sends to) and parks the room there, so its own volume and mute stay as they were. Like the Patina stream, it lasts until the snapserver restarts. Each room has its own volume there too. Turning the first room on starts playing on that snapserver if PatinaPlayer isn't already. It all goes through the snapserver's control API (`Group.SetClients`, `Group.SetStream`, `Client.SetVolume`).
-- **Remote control**: turn it on in Settings, Other devices, and PatinaPlayer on a phone (or another computer) on the same network can steer this one: the song, its cover, play, pause, skip, seek, volume, shuffle, repeat, the heart, and the queue, where tapping a song plays it. It asks for the six-digit code shown there; New code makes a fresh one and shuts out whoever had the old one, without restarting the server. On the other side, Settings, Other devices, Control another player lists the players on the network (or takes an address) and opens their Now Playing. Back or Escape leaves it. The code from last time is kept, so the second time it's one tap.
+- **Remote control**: turn it on in Settings, Other devices, and PatinaPlayer on a phone (or another computer) on the same network can steer this one: the song, its cover, play, pause, skip, seek, volume, shuffle, repeat, the heart, and the queue, where tapping a song plays it. It asks for the code shown there (eight digits; one made before this was six, and still works); New code makes a fresh one and shuts out whoever had the old one, without restarting the server. Ten wrong codes from one address make that address wait a minute, without locking out the phone that has the right code, and the server takes 16 connections at most. On the other side, Settings, Other devices, Control another player lists the players on the network (or takes an address) and opens their Now Playing. Back or Escape leaves it. The code from last time is kept, so the second time it's one tap.
 
 ### The desktop
 
@@ -316,11 +317,11 @@ Without a release key in the environment it signs with a debug key kept in `targ
 The Release workflow builds the AppImage, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v1.2.0`) and create it there, on `main`.
+2. Under Choose a tag, type a new tag (like `V4.4.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
 3. Write the notes and click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
-6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the APK and the FreeBSD tarball land on the release you made. If one of them fails, the others still go up.
+6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up.
 
 If it was run on a branch, or there's no release for the tag yet, it stops in the first few seconds and says which. Running it again on the same tag replaces the files on the release.
 
@@ -444,6 +445,10 @@ port = 7373
 code = ""                # made up when you first turn it on
 control = ""             # the player this one last controlled, and its code
 control_code = ""
+
+[network]
+ca_file = ""             # a PEM file of your own CA, trusted on top of the system's
+trust_phone_certs = false  # Android: also trust certificates installed on the phone
 
 [podcasts]
 feeds = ["https://example.com/feed.xml"]
@@ -592,6 +597,8 @@ packaging/          AppImage and APK builds, FFmpeg for each, and the patch for 
 .github/workflows/  tests on every push, real servers in containers, releases when you run them on a tag
 ```
 
+Each feature has a file of its own, named for what it does: the bridge between the window and the core is `patina-gui/src/bridge/` (the rows, the sidebar, the EQ panel, choosing a cover, the keyboard...), the window's Slint is split the same way in `patina-gui/ui/`, and Settings' rows are one file per group in `patina-core/src/browse/settings/`. To check or change a feature, read its file.
+
 The core owns all the state, and every view and what each action does lives in `patina-core/src/browse`, so both frontends only draw and take input. The library runs on its own thread with SQLite in WAL mode, so views read while a scan writes. The queue refers to entries by id, never by position, which is what lets you reorder while the decoder is already reading the next song.
 
 Server songs sit in the same index as local files, under paths like `server://Home/Nirvana/Bleach/01 Blew.flac` that follow the server's folder layout. That's why every view, search and the folder tree work the same for both.
@@ -601,6 +608,10 @@ The tests generate their own audio with FFmpeg and run stand-in servers inside t
 To try it against a server without having one: `cargo run -p patina-core --example mock_server` starts a stand-in Navidrome and prints its address. Log in as `demo`, password `demo`.
 
 To time indexing on your own collection: `cargo run --release -p patina-core --example scan -- ~/Music`. It uses a throwaway database, so your real index isn't touched.
+
+## When it crashes
+
+A crash writes what happened, with a backtrace, to `crash.txt` in the app's data folder (`~/.local/share/patinaplayer`, or the app's own storage on Android). The next start says so, and moves it to `last-crash.txt`, which is the file to attach to a bug report. The log has it too. Since a crash on one of the app's threads no longer takes the window down with it, the app may carry on: restarting it is still the safe thing to do.
 
 ## Limitations
 

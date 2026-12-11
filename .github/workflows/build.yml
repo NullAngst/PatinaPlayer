@@ -77,12 +77,35 @@ jobs:
           PATINA_LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
         run: bash packaging/build-appimage.sh
 
+      # Both apps start, and say the version this build was made for.
       - name: Smoke test
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
+          want="${VERSION#[vV]}"
           app="$(ls target/appimage/PatinaPlayer-*-x86_64.AppImage)"
           chmod +x "$app"
-          APPIMAGE_EXTRACT_AND_RUN=1 "$app" --version
-          APPIMAGE_EXTRACT_AND_RUN=1 "$app" --tui --version
+          for flag in "" --tui; do
+            # $flag is empty for the desktop app; unquoted so it drops out.
+            # shellcheck disable=SC2086
+            out="$(APPIMAGE_EXTRACT_AND_RUN=1 "$app" $flag --version)"
+            printf '%s\n' "$out"
+            case "$out" in
+              *" $want") ;;
+              *) printf '::error::%s reports "%s", expected version %s\n' "${flag:-desktop}" "$out" "$want"; exit 1 ;;
+            esac
+          done
+
+      # The crate versions this build used, since `cargo update` picks the
+      # newest every run and the repository's Cargo.lock isn't what got
+      # built. Attached to the release beside the AppImage, so a broken
+      # release can be rebuilt exactly: copy it over Cargo.lock and skip
+      # the update. (The APK and FreeBSD jobs update on their own, usually
+      # to the same versions, minutes apart.)
+      - name: Keep the resolved Cargo.lock
+        env:
+          VERSION: ${{ inputs.version }}
+        run: cp Cargo.lock "target/appimage/PatinaPlayer-${VERSION#[vV]}-Cargo.lock"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -90,6 +113,7 @@ jobs:
           path: |
             target/appimage/PatinaPlayer-*.AppImage
             target/appimage/PatinaPlayer-*.AppImage.zsync
+            target/appimage/PatinaPlayer-*-Cargo.lock
 
   android:
     runs-on: ubuntu-24.04
@@ -225,8 +249,15 @@ jobs:
             # No pinned versions: newest compatible crates on every run.
             cargo update
             bash packaging/build-freebsd.sh
-            ./target/freebsd-build/release/patinaplayer --version
-            ./target/freebsd-build/release/patinaplayer-tui --version
+            want="${VERSION#[vV]}"
+            for b in patinaplayer patinaplayer-tui; do
+              out="$(./target/freebsd-build/release/$b --version)"
+              printf '%s\n' "$out"
+              case "$out" in
+                *" $want") ;;
+                *) printf '%s reports "%s", expected %s\n' "$b" "$out" "$want"; exit 1 ;;
+              esac
+            done
             # Only the tarball has to come back out of the VM.
             rm -rf target/freebsd-build target/ffmpeg-src target/ffmpeg-static
             df -h .

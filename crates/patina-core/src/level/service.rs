@@ -8,6 +8,7 @@
 //! downloaded twice. A cached file is checked for ReplayGain tags first,
 //! since the server may not have passed them on.
 
+use crate::locks::LockExt;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,7 +122,7 @@ impl LevelService {
 
     /// Measure every untagged song in the library, a few a second.
     pub fn measure_library(&self) {
-        self.status.lock().unwrap().library_run = true;
+        self.status.locked().library_run = true;
         self.send(Cmd::Library);
     }
 
@@ -134,7 +135,7 @@ impl LevelService {
     }
 
     pub fn status(&self) -> LevelStatus {
-        self.status.lock().unwrap().clone()
+        self.status.locked().clone()
     }
 }
 
@@ -224,7 +225,7 @@ impl Worker {
     }
 
     fn publish(&self) {
-        let mut s = self.status.lock().unwrap();
+        let mut s = self.status.locked();
         s.queued = self.ahead.len() + self.cached.len() + self.library.len();
         s.library_run = self.run.is_some();
     }
@@ -362,7 +363,7 @@ impl Worker {
             return false;
         }
         self.known.insert(job.song.clone());
-        self.status.lock().unwrap().measured += 1;
+        self.status.locked().measured += 1;
         let _ = self.events.send(LevelEvent::Measured(job.song.clone()));
         ok
     }

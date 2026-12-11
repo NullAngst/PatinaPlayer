@@ -8,7 +8,6 @@ use super::{RemoteError, Result};
 
 pub fn client() -> Result<reqwest::blocking::Client> {
     crate::net::client_builder()
-        .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         // Big libraries make for slow first pages on small servers.
         .timeout(Duration::from_secs(60))
@@ -23,14 +22,7 @@ pub fn client() -> Result<reqwest::blocking::Client> {
 /// The error text without the URL reqwest likes to include, since ours
 /// carry credentials.
 pub fn http_err(e: reqwest::Error) -> RemoteError {
-    let e = e.without_url();
-    let mut msg = e.to_string();
-    let mut src = std::error::Error::source(&e);
-    while let Some(s) = src {
-        msg = format!("{msg}: {s}");
-        src = s.source();
-    }
-    RemoteError::Http(msg)
+    RemoteError::Http(crate::net::error_text(e))
 }
 
 pub fn get_bytes(
@@ -138,15 +130,7 @@ pub fn date_secs(s: &str) -> Option<i64> {
 
 /// A short random string for Subsonic salts.
 pub fn salt() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0),
-    );
-    format!("{:016x}", h.finish())
+    crate::random::hex::<8>()
 }
 
 /// "flac" and friends, for the lossless flag on server songs.

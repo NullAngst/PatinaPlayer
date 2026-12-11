@@ -347,6 +347,36 @@ final class Native {
             && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_CAR;
     }
 
+    /**
+     * The CA certificates installed in Android's settings, as PEM, for
+     * Settings, Connections, Trust certificates installed on this phone.
+     * AndroidCAStore lists them with a "user:" prefix beside the system's.
+     */
+    static String phoneCertificates() {
+        try {
+            java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidCAStore");
+            ks.load(null);
+            StringBuilder pem = new StringBuilder();
+            for (java.util.Enumeration<String> e = ks.aliases(); e.hasMoreElements(); ) {
+                String alias = e.nextElement();
+                if (!alias.startsWith("user:")) {
+                    continue;
+                }
+                java.security.cert.Certificate c = ks.getCertificate(alias);
+                if (c == null) {
+                    continue;
+                }
+                pem.append("-----BEGIN CERTIFICATE-----\n")
+                    .append(android.util.Base64.encodeToString(c.getEncoded(), android.util.Base64.DEFAULT))
+                    .append("-----END CERTIFICATE-----\n");
+            }
+            return pem.toString();
+        } catch (Exception ex) {
+            android.util.Log.w("PatinaPlayer", "can't read the phone's certificates", ex);
+            return null;
+        }
+    }
+
     static int[] systemColors() {
         if (android.os.Build.VERSION.SDK_INT < 31 || app == null) {
             return null;

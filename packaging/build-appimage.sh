@@ -26,7 +26,11 @@ cd "$ROOT"
 
 VERSION="${VERSION:-$(git describe --tags --always 2>/dev/null ||
     sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)}"
-VERSION="${VERSION#v}"
+# Tags are V4.4.0 or v4.4.0; the version itself has no letter.
+VERSION="${VERSION#[vV]}"
+# What the app itself reports (--version, User-Agent): see
+# crates/patina-core/build.rs.
+export PATINA_VERSION="$VERSION"
 FFMPEG="$ROOT/target/ffmpeg-static"
 TOOLS="$ROOT/target/appimage-tools"
 APPDIR="$ROOT/target/AppDir"
@@ -45,7 +49,7 @@ PKG_CONFIG_PATH="$FFMPEG/lib/pkgconfig" cargo build --release \
     -p patina-gui -p patina-tui \
     --features patina-gui/static-ffmpeg,patina-tui/static-ffmpeg
 if ldd "$BUILD/release/patinaplayer" | grep -q libavcodec; then
-    echo "error: the build linked the system FFmpeg instead of the static one" >&2
+    printf '%s\n' "error: the build linked the system FFmpeg instead of the static one" >&2
     exit 1
 fi
 

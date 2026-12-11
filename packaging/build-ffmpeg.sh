@@ -39,7 +39,7 @@ if [ -n "$want" ] && grep -qx "$want" <<<"$branches"; then
 else
     branch="$(tail -n1 <<<"$branches")"
 fi
-echo "FFmpeg: release/$branch -> $PREFIX"
+printf '%s\n' "FFmpeg: release/$branch -> $PREFIX"
 
 rm -rf "$SRC"
 git clone --quiet --depth 1 -b "release/$branch" https://github.com/FFmpeg/FFmpeg "$SRC"
@@ -52,10 +52,10 @@ decoders="$(awk '/\/\* audio codecs \*\//{a=1} /\/\* subtitles \*\//{a=0} a' lib
 count="$(tr ',' '\n' <<<"$decoders" | wc -l)"
 if [ "$count" -lt 100 ]; then
     # The file changed shape. Better a bigger build than a missing codec.
-    echo "warning: found only $count audio decoders, enabling all decoders" >&2
+    printf '%s\n' "warning: found only $count audio decoders, enabling all decoders" >&2
     decoder_args=(--enable-decoders)
 else
-    echo "Audio decoders: $count"
+    printf '%s\n' "Audio decoders: $count"
     decoder_args=(--enable-decoder="$decoders")
 fi
 
@@ -74,4 +74,4 @@ fi
 
 "$MAKE" -j"$JOBS"
 "$MAKE" install
-echo "Static FFmpeg installed in $PREFIX"
+printf '%s\n' "Static FFmpeg installed in $PREFIX"

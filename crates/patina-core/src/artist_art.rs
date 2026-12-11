@@ -184,8 +184,7 @@ pub fn save(
     let saved = match folder.filter(|d| !crate::remote::is_remote(d) && d.is_dir()) {
         Some(d) => {
             let path = d.join(format!("artist.{ext}"));
-            let tmp = d.join(format!(".artist.{ext}.part"));
-            match std::fs::write(&tmp, &data).and_then(|_| std::fs::rename(&tmp, &path)) {
+            match crate::atomic_write::write(&path, &data) {
                 Ok(()) => {
                     // The other kind would be found first, or alongside.
                     for other in ["jpg", "jpeg", "png"] {
@@ -200,7 +199,6 @@ pub fn save(
                     Some(crate::cover::Saved::Folder(path))
                 }
                 Err(e) => {
-                    let _ = std::fs::remove_file(&tmp);
                     log::info!("can't write an artist picture into {}: {e}", d.display());
                     None
                 }
@@ -211,13 +209,12 @@ pub fn save(
     let saved = match saved {
         Some(s) => s,
         None => {
-            std::fs::create_dir_all(store_dir())
-                .map_err(|e| format!("Couldn't save the picture: {e}"))?;
             if let Some(old) = stored(name) {
                 let _ = std::fs::remove_file(old);
             }
             let path = store_dir().join(format!("{}.{ext}", stem(name)));
-            std::fs::write(&path, &data).map_err(|e| format!("Couldn't save the picture: {e}"))?;
+            crate::atomic_write::write(&path, &data)
+                .map_err(|e| format!("Couldn't save the picture: {e}"))?;
             crate::cover::Saved::ArtistApp(path)
         }
     };

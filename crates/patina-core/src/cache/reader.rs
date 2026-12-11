@@ -210,7 +210,6 @@ impl PartReader {
             self.ahead = None;
             let http = self.http.get_or_insert_with(|| {
                 crate::net::client_builder()
-                    .user_agent(concat!("PatinaPlayer/", env!("CARGO_PKG_VERSION")))
                     .connect_timeout(Duration::from_secs(10))
                     .timeout(Duration::from_secs(15))
                     .build()

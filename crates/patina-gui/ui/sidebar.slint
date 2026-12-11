@@ -1,0 +1,375 @@
+// The sidebar: Now Playing, the source picker, the views and the
+// groups under them, folded or not, and the drawer it becomes on a phone.
+
+import { IconButton } from "controls.slint";
+import { Icon, Icons, LongPress, P, Peek, Ui } from "theme.slint";
+import { SideItem } from "types.slint";
+
+export component Sidebar inherits Rectangle {
+    in property <bool> drawer;
+    in-out property <bool> drawer-open;
+    in property <bool> landscape;
+    callback pick-scope();
+    in property <string> scope-label;
+    in property <[SideItem]> side;
+    callback side-act(int, string);
+    callback side-clicked(int);
+    callback side-fold(bool, bool);
+    in property <bool> side-folded;
+    in-out property <string> side-tip;
+    in-out property <length> side-tip-y;
+    // Give the keyboard back to the window.
+    callback refocus();
+
+    // Folded to icons on a narrow window, or by choice.
+    out property <bool> folded: root.side-folded && !root.drawer;
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: P.border;
+    }
+    VerticalLayout {
+        padding: root.folded ? 8px : 12px;
+        padding-top: 16px;
+        spacing: 2px;
+        if root.folded: Text {
+            height: 38px;
+            text: "P";
+            horizontal-alignment: center;
+            font-family: P.serif;
+            font-weight: P.kawaii ? 900 : 700;
+            font-size: 22px;
+            color: P.accent-text;
+        }
+        if !root.folded: VerticalLayout {
+            padding-left: 10px;
+            padding-bottom: P.kawaii ? 10px : 14px;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 0px;
+                Text {
+                    text: "Patina";
+                    font-family: P.serif;
+                    font-weight: P.kawaii ? 900 : 700;
+                    font-size: P.kawaii ? 22px : 20px;
+                    color: P.text;
+                }
+                Text {
+                    text: "Player";
+                    font-family: P.serif;
+                    font-weight: P.kawaii ? 900 : 700;
+                    font-size: P.kawaii ? 22px : 20px;
+                    color: P.accent-text;
+                }
+                if P.kawaii: Rectangle {
+                    width: 26px;
+                    Icon {
+                        x: 6px;
+                        y: (parent.height - self.height) / 2 + 1px;
+                        d: Icons.heart;
+                        size: 18px;
+                        stroke: P.verdigris;
+                        stroke-width: 2px;
+                    }
+                }
+                Rectangle {}
+            }
+            if P.kawaii: Text {
+                text: P.light ? "おんがく の じかん" : "よる の おんがく";
+                font-size: 10.5px;
+                letter-spacing: 2px;
+                color: P.muted;
+            }
+        }
+        // The source picker: what Artists, Albums and the rest show.
+        if root.folded: IconButton {
+            height: 34px;
+            icon: Icons.servers;
+            tip: "Source: " + root.scope-label;
+            clicked => {
+                root.pick-scope();
+            }
+        }
+        if !root.folded: Rectangle {
+            height: 34px;
+            border-radius: 6px * P.round;
+            border-width: 1px;
+            border-color: P.border;
+            background: scope-ta.has-hover ? P.raised : transparent;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 8px;
+                spacing: 8px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.servers;
+                    size: 16px;
+                    stroke: P.muted;
+                }
+                Text {
+                    text: root.scope-label;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    font-size: 13px;
+                    color: P.text;
+                    horizontal-stretch: 1;
+                }
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.chevron-down;
+                    size: 14px;
+                    stroke: P.muted;
+                }
+            }
+            scope-ta := TouchArea {
+                clicked => {
+                    root.pick-scope();
+                }
+            }
+        }
+        Rectangle {
+            height: 6px;
+        }
+        Flickable {
+            VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                for item[i] in root.side: Rectangle {
+                    // Kawaii: the open one is a pink pill.
+                    property <bool> pill: item.active && P.kawaii && item.kind == 0;
+                    // A group heading's "active" means open, not picked.
+                    property <bool> picked: item.active && item.kind != 2;
+                    // Favorites sit like sections, with a menu. A
+                    // group's heading folds it.
+                    property <bool> heading: item.kind == 2 && !root.folded;
+                    property <bool> entry: item.kind <= 1 || item.kind == 4 || heading;
+                    height: item.kind == 3 ? 12px : (item.kind == 2 ? 28px : 34px);
+                    border-radius: 6px * P.round;
+                    border-width: 1px;
+                    border-color: pill ? P.verdigris : (picked ? P.verdigris-dim : transparent);
+                    background: pill ? P.verdigris : (picked ? P.raised : (sta.has-hover && entry ? P.raised : transparent));
+                    drop-shadow-offset-y: pill ? 3px : 0px;
+                    drop-shadow-color: pill ? P.accent-edge : transparent;
+                    if item.kind == 2 && root.folded: Rectangle {
+                        x: 8px;
+                        y: parent.height - 8px;
+                        width: parent.width - 16px;
+                        height: 1px;
+                        background: P.border;
+                    }
+                    // A group heading: its name, and a chevron that
+                    // points down while it's open.
+                    if heading: Text {
+                        x: 10px;
+                        y: parent.height - self.height - 4px;
+                        width: parent.width - 40px;
+                        overflow: elide;
+                        text: item.sub != "" ? item.label + "  ·  " + item.sub : item.label;
+                        font-size: 11px;
+                        letter-spacing: 0.9px;
+                        color: sta.has-hover ? P.text : P.muted;
+                    }
+                    if heading: Path {
+                        width: 12px;
+                        height: 12px;
+                        x: parent.width - self.width - 12px;
+                        y: parent.height - self.height - 6px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: item.active ? "M6 9l6 6 6-6" : "M9 6l6 6-6 6";
+                        stroke: sta.has-hover ? P.text : P.muted;
+                        stroke-width: 2px;
+                        fill: transparent;
+                    }
+                    if entry && !heading: HorizontalLayout {
+                        padding-left: root.folded ? (item.kind == 0 && P.kawaii ? 12px : 16px) : 10px;
+                        padding-right: root.folded ? 0px : 10px;
+                        spacing: 10px;
+                        if item.kind == 0 && !P.kawaii: Rectangle {
+                            width: 16px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                d: item.icon;
+                                stroke: item.active ? P.verdigris : (sta.has-hover ? P.text : P.muted);
+                            }
+                        }
+                        // Kawaii: the icon sits in a round bubble.
+                        if item.kind == 0 && P.kawaii: Rectangle {
+                            width: 24px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 24px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: pill ? P.on-accent : P.raised;
+                                Icon {
+                                    x: 5px;
+                                    y: 5px;
+                                    size: 14px;
+                                    d: item.icon;
+                                    stroke: P.verdigris;
+                                    stroke-width: 2px;
+                                }
+                            }
+                        }
+                        if item.kind == 4: Rectangle {
+                            width: 16px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                d: Icons.star;
+                                stroke: P.copper;
+                            }
+                        }
+                        if item.kind == 1: Rectangle {
+                            width: 16px;
+                            Rectangle {
+                                x: 4px;
+                                y: (parent.height - self.height) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: item.dot == 0 ? (P.kawaii ? P.mint : P.verdigris) : (item.dot == 1 ? P.verdigris-dim : (item.dot == 2 ? P.copper : P.muted));
+                            }
+                        }
+                        if item.sub == "" && !root.folded: Text {
+                            text: item.label;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            font-size: 13px;
+                            font-weight: P.kawaii ? 500 : 400;
+                            color: pill ? P.on-accent : (item.active ? P.accent-text : (sta.has-hover || P.kawaii ? P.text : P.muted));
+                            init => { label-cut = self.preferred-width > self.width + 0.5px; }
+                            changed width => { label-cut = self.preferred-width > self.width + 0.5px; }
+                            changed text => { label-cut = self.preferred-width > self.width + 0.5px; }
+                        }
+                        // The Japanese name follows on the same line, small,
+                        // so the sidebar keeps its height.
+                        if item.sub != "" && !root.folded: HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            Text {
+                                text: item.label;
+                                vertical-alignment: center;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: pill ? P.on-accent : P.text;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: item.sub;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                font-size: 9.5px;
+                                color: pill ? P.on-accent : P.muted;
+                                init => { label-cut = self.preferred-width > self.width + 0.5px; }
+                                changed width => { label-cut = self.preferred-width > self.width + 0.5px; }
+                                changed text => { label-cut = self.preferred-width > self.width + 0.5px; }
+                            }
+                        }
+                        if !root.folded: Text {
+                            text: item.count;
+                            vertical-alignment: center;
+                            font-family: P.mono;
+                            font-size: 11px;
+                            color: pill ? P.on-accent : (item.dot == 2 ? P.copper : P.muted);
+                        }
+                    }
+                    property <bool> long-fired;
+                    // The name doesn't fit beside its icon and count.
+                    property <bool> label-cut;
+                    property <string> label-full: item.sub != "" ? item.label + "  " + item.sub : item.label;
+                    property <bool> side-peeks: item.kind != 4 && label-cut && !root.folded;
+                    scm := ContextMenuArea {
+                        enabled: item.kind == 4;
+                        Menu {
+                            if label-cut: MenuItem { title: label-full; enabled: false; }
+                            if label-cut: MenuSeparator {}
+                            MenuItem { title: "Move up"; activated => { root.side-act(i, "up"); } }
+                            MenuItem { title: "Move down"; activated => { root.side-act(i, "down"); } }
+                            MenuItem { title: "Remove from Favorites"; activated => { root.side-act(i, "remove"); } }
+                        }
+                        // Favorites: a long press opens their menu too.
+                        shold := Timer {
+                            interval: LongPress.after;
+                            running: false;
+                            triggered => {
+                                self.running = false;
+                                if sta.pressed {
+                                    long-fired = true;
+                                    if item.kind == 4 {
+                                        scm.show({ x: sta.mouse-x, y: sta.mouse-y });
+                                    } else {
+                                        Peek.show(label-full, sta.absolute-position.x + sta.mouse-x, sta.absolute-position.y + sta.mouse-y);
+                                    }
+                                }
+                            }
+                        }
+                        sta := TouchArea {
+                            enabled: entry;
+                            mouse-cursor: entry ? pointer : default;
+                            pointer-event(e) => {
+                                Ui.saw(e);
+                                if e.kind == PointerEventKind.down {
+                                    long-fired = false;
+                                    // Anything else whose name is cut short: the
+                                    // whole name in a bubble.
+                                    if e.button == PointerEventButton.right && item.kind == 4 {
+                                        scm.show({ x: self.mouse-x, y: self.mouse-y });
+                                    } else if e.button == PointerEventButton.right && side-peeks {
+                                        Peek.show(label-full, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                    } else if e.button == PointerEventButton.left && ((item.kind == 4 && Ui.touch) || side-peeks) {
+                                        shold.running = false;
+                                        shold.running = true;
+                                    }
+                                }
+                                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                                    shold.running = false;
+                                }
+                            }
+                            changed has-hover => {
+                                if self.has-hover && root.folded {
+                                    root.side-tip = item.sub != "" ? item.label + "  " + item.sub : item.label;
+                                    root.side-tip-y = self.absolute-position.y + (self.height - 26px) / 2;
+                                } else if !self.has-hover {
+                                    root.side-tip = "";
+                                }
+                            }
+                            clicked => {
+                                if long-fired { return; }
+                                root.side-tip = "";
+                                // A group heading only folds or opens
+                                // its group, so the drawer stays.
+                                if item.kind != 2 {
+                                    root.drawer-open = false;
+                                }
+                                root.side-clicked(i);
+                                root.refocus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Fold to icons, or expand to names. It sticks for this
+        // way of holding the screen (Settings has both).
+        Rectangle {
+            height: 44px;
+            Rectangle { y: 0; height: 1px; background: P.border; }
+            HorizontalLayout {
+                padding-top: 8px;
+                alignment: root.folded ? center : end;
+                IconButton {
+                    icon: root.folded ? Icons.forward : Icons.back;
+                    tip: root.folded ? "Expand the sidebar" : "Fold the sidebar to icons";
+                    clicked => {
+                        root.side-tip = "";
+                        root.drawer-open = false;
+                        root.side-fold(root.landscape, !root.folded);
+                        root.refocus();
+                    }
+                }
+            }
+        }
+    }
+}

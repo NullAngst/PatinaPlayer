@@ -432,9 +432,7 @@ impl Presets {
             msg: e.to_string(),
         })?;
         let path = self.dir.join(file_name(name));
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, format!("# PatinaPlayer amp stack preset\n{text}"))?;
-        std::fs::rename(&tmp, &path)?;
+        crate::atomic_write::write(&path, format!("# PatinaPlayer amp stack preset\n{text}"))?;
         Ok(())
     }
 

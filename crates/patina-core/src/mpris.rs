@@ -12,6 +12,7 @@
 //! If there's no session bus (a TTY, a minimal system), [`Mpris::start`]
 //! returns an error and the app carries on without it.
 
+use crate::locks::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -291,7 +292,7 @@ struct PlayerIface {
 
 impl PlayerIface {
     fn published(&self) -> Published {
-        self.shared.published.lock().unwrap().clone()
+        self.shared.published.locked().clone()
     }
 }
 
@@ -375,7 +376,7 @@ impl PlayerIface {
     fn set_loop_status(&self, value: String) -> zbus::fdo::Result<()> {
         let to = repeat_from(&value)
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no loop status {value}")))?;
-        let from = self.shared.snap.lock().unwrap().repeat;
+        let from = self.shared.snap.locked().repeat;
         for _ in 0..repeat_steps(from, to) {
             self.player.send(Command::CycleRepeat);
         }
@@ -407,7 +408,7 @@ impl PlayerIface {
 
     #[zbus(property)]
     fn set_shuffle(&self, value: bool) {
-        if self.shared.snap.lock().unwrap().shuffle != value {
+        if self.shared.snap.locked().shuffle != value {
             self.player.send(Command::ToggleShuffle);
         }
     }
@@ -424,7 +425,7 @@ impl PlayerIface {
 
     #[zbus(property)]
     fn set_volume(&self, value: f64) {
-        if !self.shared.snap.lock().unwrap().volume_locked {
+        if !self.shared.snap.locked().volume_locked {
             self.player.send(Command::SetVolume(value.clamp(0.0, 1.0)));
         }
     }
@@ -612,8 +613,8 @@ impl Mpris {
             position_us: snap.position.as_micros() as i64,
         };
 
-        *self.shared.snap.lock().unwrap() = snap.clone();
-        let prev = std::mem::replace(&mut *self.shared.published.lock().unwrap(), next.clone());
+        *self.shared.snap.locked() = snap.clone();
+        let prev = std::mem::replace(&mut *self.shared.published.locked(), next.clone());
 
         let mut changed: HashMap<&str, Value<'_>> = HashMap::new();
         if prev.status != next.status {

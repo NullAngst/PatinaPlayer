@@ -60,7 +60,7 @@ fn verify(seen: &Seen, client: &str, token: &str) -> Value {
         .get(client)
         .cloned()
         .expect("a key came with the PIN");
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+    aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ED25519, key)
         .verify(
             format!("{}.{}", parts[0], parts[1]).as_bytes(),
             &B64.decode(parts[2]).unwrap(),
@@ -155,7 +155,7 @@ fn plex(seen: Arc<Mutex<Seen>>) -> String {
                          ]}
                     ]))
                 }
-                ("GET", "/user") => Response::json(json!({"username": "zack"})),
+                ("GET", "/user") => Response::json(json!({"username": "user"})),
                 _ => Response::not_found(),
             };
         }
@@ -297,7 +297,7 @@ fn signed_in() -> Login {
 fn signing_in_with_a_pin_and_finding_servers() {
     let (url, _) = setup();
     let login = signed_in();
-    assert_eq!(plex_tv::account(&login).unwrap(), "zack");
+    assert_eq!(plex_tv::account(&login).unwrap(), "user");
     let servers = plex_tv::servers(&login).unwrap();
     assert_eq!(servers.len(), 1, "only servers, not players");
     assert_eq!(servers[0].id, MACHINE);

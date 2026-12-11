@@ -25,6 +25,7 @@ pub mod service;
 pub mod subsonic;
 pub mod sync;
 
+use crate::locks::{LockExt, RwLockExt};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -682,12 +683,11 @@ pub fn registry() -> &'static Registry {
 
 impl Registry {
     fn entry(&self, server: &str) -> Arc<Entry> {
-        if let Some(e) = self.servers.read().unwrap().get(server) {
+        if let Some(e) = self.servers.read_locked().get(server) {
             return e.clone();
         }
         self.servers
-            .write()
-            .unwrap()
+            .write_locked()
             .entry(server.to_string())
             .or_insert_with(|| {
                 Arc::new(Entry {
@@ -701,34 +701,32 @@ impl Registry {
     /// A server's index connection, so covers can be found by path even
     /// while it's offline.
     pub fn set_db(&self, server: &str, db: Option<Library>) {
-        *self.entry(server).db.lock().unwrap() = db;
+        *self.entry(server).db.locked() = db;
     }
 
     pub fn set_client(&self, server: &str, client: Option<Arc<dyn Client>>) {
-        *self.entry(server).client.write().unwrap() = client;
+        *self.entry(server).client.write_locked() = client;
     }
 
     /// Servers that are connected right now.
     pub fn connected(&self) -> Vec<String> {
         self.servers
-            .read()
-            .unwrap()
+            .read_locked()
             .iter()
-            .filter(|(_, e)| e.client.read().unwrap().is_some())
+            .filter(|(_, e)| e.client.read_locked().is_some())
             .map(|(n, _)| n.clone())
             .collect()
     }
 
     pub fn remove(&self, server: &str) {
-        self.servers.write().unwrap().remove(server);
+        self.servers.write_locked().remove(server);
     }
 
     pub fn client(&self, server: &str) -> Result<Arc<dyn Client>> {
         self.servers
-            .read()
-            .unwrap()
+            .read_locked()
             .get(server)
-            .and_then(|e| e.client.read().unwrap().clone())
+            .and_then(|e| e.client.read_locked().clone())
             .ok_or_else(|| RemoteError::NotConnected(server.into()))
     }
 
@@ -746,8 +744,8 @@ impl Registry {
     /// The cover id for a server song or folder.
     pub fn cover_id(&self, path: &Path) -> Option<(String, String)> {
         let server = server_of(path)?.to_string();
-        let e = self.servers.read().unwrap().get(&server)?.clone();
-        let db = e.db.lock().unwrap();
+        let e = self.servers.read_locked().get(&server)?.clone();
+        let db = e.db.locked();
         let id = db.as_ref()?.remote_cover_for(path).ok().flatten()?;
         Some((server, id))
     }

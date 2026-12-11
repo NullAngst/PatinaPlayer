@@ -3,6 +3,7 @@
 //! and hand back a ready [`Browser`]. The TUI and GUI only differ in how
 //! they parse their command line and draw.
 
+use crate::locks::LockExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -83,6 +84,8 @@ impl Session {
         } else {
             Config::load_or_create()?
         };
+        // Before anything makes an HTTP client or opens a stream.
+        let cert_errors = crate::extra_certs::apply(&cfg.network);
 
         let output = OutputConfig {
             backend: opts.backend.unwrap_or(cfg.output.backend),
@@ -118,7 +121,7 @@ impl Session {
             Box::new(move |t: &TrackInfo| {
                 // Only library files have play counts.
                 if t.kind == MediaKind::File
-                    && let Err(e) = l.lock().unwrap().record_play(&t.path)
+                    && let Err(e) = l.locked().record_play(&t.path)
                 {
                     log::warn!("couldn't record play: {e}");
                 }
@@ -127,7 +130,7 @@ impl Session {
         let progress = hook_lib.map(|l| {
             Box::new(move |t: &TrackInfo, pos: Duration, finished: bool| {
                 if let Some(id) = t.episode
-                    && let Err(e) = l.lock().unwrap().set_episode_progress(id, pos, finished)
+                    && let Err(e) = l.locked().set_episode_progress(id, pos, finished)
                 {
                     log::warn!("couldn't save episode position: {e}");
                 }
@@ -265,7 +268,8 @@ impl Session {
             .map_err(|e| log::warn!("ListenBrainz is unavailable: {e}"))
             .ok()
         };
-        let browser = Browser::new(Startup {
+        let last_crash = crate::crash::take_last();
+        let mut browser = Browser::new(Startup {
             player,
             lib,
             service,
@@ -287,6 +291,15 @@ impl Session {
                 overrides: overrides(&opts),
             },
         });
+        for e in cert_errors {
+            browser.error(e);
+        }
+        if let Some(path) = last_crash {
+            browser.error(format!(
+                "PatinaPlayer crashed last time. What happened is in {}; attach it to a bug report.",
+                path.display()
+            ));
+        }
         Ok(Self {
             browser,
             config: cfg,

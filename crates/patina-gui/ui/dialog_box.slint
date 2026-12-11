@@ -1,0 +1,429 @@
+// The window's own dialogs: a question with a text field or choices, a
+// confirmation, and the forms for servers, stations and the rest. Which
+// one shows, and what's in it, comes from the Rust side.
+
+import { ListView } from "std-widgets.slint";
+import { Chip, PeekArea, Switch } from "controls.slint";
+import { Cover } from "cover.slint";
+import { Field, Pick, SmallField } from "fields.slint";
+import { RuleRow } from "smart_rules.slint";
+import { P } from "theme.slint";
+import { CoverPick, SmartRule } from "types.slint";
+
+export component DialogBox inherits Rectangle {
+    callback cover-file();
+    callback cover-pick(int);
+    callback cover-search(string, string, string);
+    callback cover-terms();
+    in property <string> covers-album;
+    in property <string> covers-artist;
+    in property <bool> covers-for-artist;
+    in property <[CoverPick]> covers-found;
+    in property <string> covers-note;
+    in property <string> covers-year;
+    in property <int> dialog;
+    callback dlg-accept();
+    in property <string> dlg-alt;
+    callback dlg-alt-clicked();
+    callback dlg-cancel();
+    in property <string> dlg-code;
+    callback dlg-edited(int, string);
+    in property <bool> dlg-four-fields;
+    in property <[string]> dlg-items;
+    in property <string> dlg-label1;
+    in property <string> dlg-label2;
+    in property <string> dlg-label3;
+    in property <string> dlg-label4;
+    in property <string> dlg-message;
+    in property <bool> dlg-new-first;
+    in property <string> dlg-note;
+    in property <bool> dlg-note-warn;
+    in property <string> dlg-ok;
+    callback dlg-pick(int);
+    in-out property <string> dlg-text1;
+    in-out property <string> dlg-text2;
+    in-out property <string> dlg-text3;
+    in-out property <string> dlg-text4;
+    in property <bool> dlg-three-fields;
+    in property <string> dlg-title;
+    in property <bool> dlg-two-fields;
+    in property <bool> native-text;
+    callback smart-add(int);
+    callback smart-add-group(int);
+    in property <[string]> smart-age-units;
+    in property <bool> smart-any;
+    callback smart-any-set(bool);
+    callback smart-as-text();
+    callback smart-field(int, int);
+    in property <[string]> smart-fields;
+    callback smart-group-any(int, bool);
+    in property <string> smart-limit-n;
+    callback smart-limit-n-edited(string);
+    in property <bool> smart-limit-on;
+    callback smart-limit-toggle();
+    in property <int> smart-limit-unit;
+    callback smart-limit-unit-set(int);
+    in property <[string]> smart-limit-units;
+    in property <string> smart-name;
+    callback smart-name-edited(string);
+    callback smart-op(int, int);
+    in property <int> smart-order;
+    callback smart-order-set(int);
+    in property <[string]> smart-orders;
+    callback smart-remove(int);
+    in property <[SmartRule]> smart-rules;
+    callback smart-unit(int, int);
+    callback smart-value(int, string);
+    callback smart-value2(int, string);
+    in property <length> scope-height;
+    in property <length> scope-width;
+
+    in property <length> kb-top;
+    TouchArea { clicked => { root.dlg-cancel(); } }
+    Rectangle {
+        width: min(root.dialog == 6 ? 760px : (root.dialog == 4 || root.dialog == 5 ? 620px : 460px), root.scope-width - 24px);
+        height: min(dlg.preferred-height, parent.kb-top - 24px);
+        y: (parent.kb-top - self.height) / 2;
+        clip: true;
+        border-radius: 10px * P.round;
+        border-width: 1px;
+        border-color: P.border;
+        background: P.surface;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: P.shadow;
+        TouchArea {}
+        dlg := VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            Text {
+                text: root.dlg-title;
+                font-family: P.serif;
+                font-weight: P.kawaii ? 900 : 700;
+                font-size: 19px;
+                color: P.text;
+            }
+
+            // Hidden fields take no room: no spacing between fields,
+            // a gap above each one only when it shows.
+            if root.dialog == 1: VerticalLayout {
+                spacing: 0px;
+                f1 := Field {
+                    autofocus: true;
+                    label: root.dlg-label1;
+                    text <=> root.dlg-text1;
+                    edited(t) => { root.dlg-edited(1, t); }
+                    accepted => {
+                        if root.dlg-two-fields { f2.focus-field(); } else { root.dlg-accept(); }
+                    }
+                }
+                Rectangle { height: root.dlg-two-fields ? 12px : 0px; }
+                f2 := Field {
+                    visible: root.dlg-two-fields;
+                    height: root.dlg-two-fields ? 58px : 0px;
+                    label: root.dlg-label2;
+                    text <=> root.dlg-text2;
+                    edited(t) => { root.dlg-edited(2, t); }
+                    accepted => {
+                        if root.dlg-four-fields || root.dlg-three-fields { f3.focus-field(); } else { root.dlg-accept(); }
+                    }
+                }
+                Rectangle { height: root.dlg-four-fields || root.dlg-three-fields ? 12px : 0px; }
+                f3 := Field {
+                    visible: root.dlg-four-fields || root.dlg-three-fields;
+                    height: root.dlg-four-fields || root.dlg-three-fields ? 58px : 0px;
+                    label: root.dlg-label3;
+                    text <=> root.dlg-text3;
+                    edited(t) => { root.dlg-edited(3, t); }
+                    accepted => {
+                        if root.dlg-four-fields { f4.focus-field(); } else { root.dlg-accept(); }
+                    }
+                }
+                Rectangle { height: root.dlg-four-fields ? 12px : 0px; }
+                f4 := Field {
+                    visible: root.dlg-four-fields;
+                    height: root.dlg-four-fields ? 58px : 0px;
+                    secret: true;
+                    label: root.dlg-label4;
+                    text <=> root.dlg-text4;
+                    accepted => { root.dlg-accept(); }
+                }
+            }
+            if root.dialog == 6: ed := VerticalLayout {
+                property <bool> narrow: root.scope-width < 640px;
+                spacing: 12px;
+                Field {
+                    label: "Name";
+                    text: root.smart-name;
+                    edited(t) => { root.smart-name-edited(t); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: "Match"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                    Pick {
+                        width: 80px;
+                        options: ["all", "any"];
+                        index: root.smart-any ? 1 : 0;
+                        picked(i) => { root.smart-any-set(i == 1); }
+                    }
+                    Text { text: "of these rules:"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                }
+                Flickable {
+                    height: min(rl.preferred-height, max(120px, root.scope-height * 0.42));
+                    content-height: rl.preferred-height;
+                    rl := VerticalLayout {
+                        width: parent.width;
+                        spacing: ed.narrow ? 14px : 8px;
+                        for r[i] in root.smart-rules: RuleRow {
+                            rule: r;
+                            fields: root.smart-fields;
+                            age-units: root.smart-age-units;
+                            narrow: ed.narrow;
+                            field(f) => { root.smart-field(i, f); }
+                            op(o) => { root.smart-op(i, o); }
+                            value(t) => { root.smart-value(i, t); }
+                            value2(t) => { root.smart-value2(i, t); }
+                            unit(u) => { root.smart-unit(i, u); }
+                            add => { root.smart-add(i); }
+                            remove => { root.smart-remove(i); }
+                            group => { root.smart-add-group(i); }
+                            group-any(a) => { root.smart-group-any(i, a); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        on: root.smart-limit-on;
+                        toggled => { root.smart-limit-toggle(); }
+                    }
+                    Text { text: "Limit to"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                    SmallField {
+                        width: 70px;
+                        initial: root.smart-limit-n;
+                        edited(t) => { root.smart-limit-n-edited(t); }
+                    }
+                    Pick {
+                        width: 100px;
+                        options: root.smart-limit-units;
+                        index: root.smart-limit-unit;
+                        picked(i) => { root.smart-limit-unit-set(i); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: root.smart-limit-on ? "Picked by" : "Sorted by"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                    Pick {
+                        width: 220px;
+                        options: root.smart-orders;
+                        index: root.smart-order;
+                        picked(i) => { root.smart-order-set(i); }
+                    }
+                }
+                if root.dlg-note != "": Text {
+                    text: root.dlg-note;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                    color: root.dlg-note-warn ? P.copper : P.muted;
+                }
+            }
+
+            if root.dialog == 1 && root.dlg-note != "": Text {
+                text: root.dlg-note;
+                wrap: word-wrap;
+                font-size: 12px;
+                color: root.dlg-note-warn ? P.copper : P.muted;
+            }
+
+            // Playlists to pick from. Scrolls once there are many.
+            if root.dialog == 2: ListView {
+                height: min(root.dlg-items.length * 38px, 380px, root.scope-height - 180px);
+                for it[i] in root.dlg-items: Rectangle {
+                    height: 38px;
+                    Rectangle {
+                        y: 1px;
+                        height: 36px;
+                        border-radius: 6px * P.round;
+                        background: dta.has-hover ? P.raised : transparent;
+                        pick := Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            text: it;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            color: i == 0 && root.dlg-new-first ? P.accent-text : P.text;
+                        }
+                        dta := PeekArea {
+                            mouse-cursor: pointer;
+                            full: it;
+                            cut: pick.preferred-width > pick.width + 0.5px;
+                            tapped => { root.dlg-pick(i); }
+                        }
+                    }
+                }
+            }
+
+            if root.dialog == 3 || root.dialog == 7: Text {
+                text: root.dlg-message;
+                wrap: word-wrap;
+                color: P.text;
+            }
+            if root.dialog == 7 && root.dlg-code != "": Text {
+                text: root.dlg-code;
+                horizontal-alignment: center;
+                font-family: P.mono;
+                font-size: 40px;
+                font-weight: 700;
+                letter-spacing: 6px;
+                color: P.accent-text;
+            }
+            if root.dialog == 7 && root.dlg-code != "": Text {
+                text: "plex.tv/link";
+                horizontal-alignment: center;
+                font-size: 13px;
+                color: P.muted;
+            }
+
+            // What to search for, typed here on the desktop.
+            if root.dialog == 5 && !root.native-text: HorizontalLayout {
+                property <string> artist: root.covers-artist;
+                property <string> album: root.covers-album;
+                property <string> year: root.covers-year;
+                spacing: 6px;
+                SmallField {
+                    horizontal-stretch: 2;
+                    initial: root.covers-artist;
+                    placeholder: "Artist";
+                    edited(t) => { parent.artist = t; }
+                    accepted => { root.cover-search(parent.artist, parent.album, parent.year); }
+                }
+                if !root.covers-for-artist: SmallField {
+                    horizontal-stretch: 2;
+                    initial: root.covers-album;
+                    placeholder: "Album";
+                    edited(t) => { parent.album = t; }
+                    accepted => { root.cover-search(parent.artist, parent.album, parent.year); }
+                }
+                if !root.covers-for-artist: SmallField {
+                    width: 64px;
+                    initial: root.covers-year;
+                    placeholder: "Year";
+                    edited(t) => { parent.year = t; }
+                    accepted => { root.cover-search(parent.artist, parent.album, parent.year); }
+                }
+                Chip {
+                    h: 32px;
+                    text: "Search";
+                    primary: true;
+                    clicked => { root.cover-search(parent.artist, parent.album, parent.year); }
+                }
+            }
+            // Covers found online: tap one to use it.
+            if root.dialog == 5: Text {
+                text: root.covers-note;
+                wrap: word-wrap;
+                font-size: 12.5px;
+                color: P.muted;
+            }
+            if root.dialog == 5 && root.covers-found.length > 0: Flickable {
+                property <int> cols: self.width < 420px ? 2 : 3;
+                property <length> cell: self.width / self.cols;
+                height: min(ceil(root.covers-found.length / self.cols) * (self.cell + 40px), root.scope-height - 220px);
+                content-height: ceil(root.covers-found.length / self.cols) * (self.cell + 40px);
+                for c[i] in root.covers-found: Rectangle {
+                    x: mod(i, parent.cols) * parent.cell;
+                    y: floor(i / parent.cols) * (parent.cell + 40px);
+                    width: parent.cell;
+                    height: parent.cell + 40px;
+                    border-radius: 8px * P.round;
+                    background: cpa.has-hover ? P.raised : transparent;
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 3px;
+                        Cover {
+                            height: self.width;
+                            art: c.art;
+                            has-art: c.has-art;
+                            radius: 6px;
+                        }
+                        Text { text: c.title; overflow: elide; font-size: 11.5px; color: P.text; }
+                        Text { text: c.source; overflow: elide; font-size: 10.5px; color: P.muted; }
+                    }
+                    cpa := PeekArea {
+                        mouse-cursor: pointer;
+                        full: c.title + " (" + c.source + ")";
+                        cut: true;
+                        tapped => { root.cover-pick(i); }
+                    }
+                }
+            }
+
+            // The help is long; on a short window it scrolls.
+            if root.dialog == 4: Flickable {
+                height: min(ht.preferred-height, root.scope-height - 160px);
+                content-height: ht.preferred-height;
+                ht := Text {
+                    width: parent.width;
+                    text: root.dlg-message;
+                    wrap: word-wrap;
+                    font-family: P.mono;
+                    font-size: 12px;
+                    color: P.text;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 4px;
+                Chip {
+                    text: root.dialog == 4 ? "Close" : "Cancel";
+                    h: 36px;
+                    clicked => { root.dlg-cancel(); }
+                }
+                if root.dialog == 5 && root.native-text: Chip {
+                    text: "Search for…";
+                    h: 36px;
+                    clicked => { root.cover-terms(); }
+                }
+                if root.dialog == 5: Chip {
+                    text: "Use an image file…";
+                    h: 36px;
+                    clicked => { root.cover-file(); }
+                }
+                if root.dialog == 6: Chip {
+                    text: "Edit as text";
+                    h: 36px;
+                    clicked => { root.smart-as-text(); }
+                }
+                if root.dialog == 1 && root.dlg-alt != "": Chip {
+                    text: root.dlg-alt;
+                    h: 36px;
+                    clicked => { root.dlg-alt-clicked(); }
+                }
+                if root.dialog == 6: Chip {
+                    text: root.dlg-ok;
+                    h: 36px;
+                    primary: true;
+                    clicked => { root.dlg-accept(); }
+                }
+                if root.dialog == 7 && root.dlg-ok != "": Chip {
+                    text: root.dlg-ok;
+                    h: 36px;
+                    primary: true;
+                    clicked => { root.dlg-accept(); }
+                }
+                if root.dialog == 1 || root.dialog == 3: Chip {
+                    text: root.dlg-ok;
+                    h: 36px;
+                    primary: root.dialog == 1;
+                    danger: root.dialog == 3;
+                    clicked => { root.dlg-accept(); }
+                }
+            }
+        }
+    }
+}
