@@ -19,6 +19,41 @@ pub struct Home {
     queue_sel: usize,
 }
 
+/// The page between the two apps, for a moment after going over to another
+/// player's or coming back, so it's clear that the screen isn't this
+/// device's any more, or is again. A key goes on to the app and ends it.
+pub struct Crossing {
+    /// There, or back.
+    pub going: bool,
+    /// The other player's name.
+    pub name: String,
+    since: Instant,
+    started: bool,
+}
+
+const CROSSING: Duration = Duration::from_millis(700);
+
+impl Crossing {
+    fn new(going: bool, name: String) -> Self {
+        Self {
+            going,
+            name,
+            since: Instant::now(),
+            started: false,
+        }
+    }
+
+    /// How far along it is, 0 to 1.
+    pub fn along(&self) -> f32 {
+        (self.since.elapsed().as_secs_f32() / CROSSING.as_secs_f32()).min(1.0)
+    }
+
+    /// True once, before it's first drawn.
+    pub(super) fn starts(&mut self) -> bool {
+        !std::mem::replace(&mut self.started, true)
+    }
+}
+
 /// A row of the list of players to control.
 #[derive(Debug, Clone)]
 pub enum PlayerRow {
@@ -116,6 +151,7 @@ impl App {
             self.exit_remote();
             self.b.error(why);
         }
+        self.crossing.take_if(|c| c.along() >= 1.0);
     }
 
     /// Put another player's app on this screen.
@@ -128,7 +164,7 @@ impl App {
         });
         self.queue_sel = 0;
         self.app_changed();
-        self.b.note(format!("Controlling {name}. Ctrl+X exits"));
+        self.crossing = Some(Crossing::new(true, name));
     }
 
     /// Back to this device's own app, where it was left.
@@ -136,16 +172,19 @@ impl App {
         let Some(h) = self.home.take() else {
             return self.b.note("This is this device's own player already");
         };
-        self.b = h.b;
+        let far = std::mem::replace(&mut self.b, h.b);
         self.queue_sel = h.queue_sel;
         self.app_changed();
+        let name = far.link().map(|l| l.name().to_string());
+        self.crossing = Some(Crossing::new(false, name.unwrap_or_default()));
     }
 
-    /// Another app is on screen now: an open question was the other one's
-    /// to ask, and the cover showing was its song's.
+    /// Another app is on screen now: an open question or a message was the
+    /// other one's, and the cover showing was its song's.
     fn app_changed(&mut self) {
         self.snap = self.b.player.snapshot();
         self.modal = Modal::None;
+        self.toast = None;
         self.focus = Focus::Content;
         self.on_exit = false;
         self.follow = true;
@@ -220,8 +259,18 @@ mod tests {
         });
         let addr = format!("127.0.0.1:{}", port.recv().unwrap());
         let mut app = App::new(browser(false), ArtView::new(crate::art::Mode::Off));
+        app.toast = Some(("Connecting…".into(), Instant::now(), false));
         app.enter_remote(connect(&addr, CODE).unwrap());
+        assert!(app.toast.is_none(), "that's over");
+        // On to the app itself.
+        app.crossing = None;
         app
+    }
+
+    /// The start of the other player's name, which is this computer's and
+    /// may be too long to show whole.
+    fn short_name(app: &App) -> String {
+        app.b.link().unwrap().name().chars().take(8).collect()
     }
 
     fn screen(app: &mut App, w: u16, h: u16) -> Buffer {
@@ -252,9 +301,78 @@ mod tests {
             assert_eq!(b[at].fg, app.theme.remote, "{at:?}");
         }
         app.exit_remote();
+        app.crossing = None;
         let b = screen(&mut app, 100, 40);
-        let all: String = (0..40).map(|y| row(&b, y, 24)).collect();
-        assert!(!all.contains("remote"), "still there: {all}");
+        // The header stays, and what's under it is the list.
+        assert_eq!(row(&b, 0, 24).trim(), "PatinaPlayer");
+        assert_eq!(app.sidebar_area.y, 2);
+        let all: String = (0..40).map(|y| row(&b, y, 100)).collect();
+        for gone in ["remote", " on ", "exits"] {
+            assert!(!all.contains(gone), "{gone} is still there: {all}");
+        }
+    }
+
+    #[test]
+    fn each_page_says_which_device_its_on() {
+        let mut app = controlling();
+        let name = short_name(&app);
+        for (section, says) in [
+            (Section::Radio, "Browsing on"),
+            (Section::Queue, "The queue on"),
+            (Section::Settings, "Changing settings for"),
+            (Section::Eq, "Changing the EQ on"),
+        ] {
+            app.b.switch(section);
+            // The controlled player opens it, and says so.
+            let until = Instant::now() + Duration::from_secs(5);
+            while app.b.section != section && Instant::now() < until {
+                app.b.poll();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Beside the sidebar, and without room for it.
+            for (w, from) in [(100, 24), (60, 0)] {
+                let b = screen(&mut app, w, 24);
+                let line = row(&b, 0, w).chars().skip(from).collect::<String>();
+                assert!(line.starts_with(&format!(" {says} {name}")), "{line}");
+                assert!(line.ends_with("Ctrl+X exits "), "{line}");
+                assert_eq!(b[(from as u16 + 1, 0)].fg, app.theme.remote);
+            }
+        }
+    }
+
+    #[test]
+    fn the_screen_says_it_starts_and_exits() {
+        let mut app = controlling();
+        let name = short_name(&app);
+        for (going, says) in [
+            (true, "Starting remote control"),
+            (false, "Exiting remote control"),
+        ] {
+            app.crossing = Some(Crossing::new(going, name.clone()));
+            for (w, h) in [(100, 40), (30, 2), (1, 1)] {
+                let b = screen(&mut app, w, h);
+                let all: String = (0..h).map(|y| row(&b, y, w)).collect();
+                assert!(!all.contains("PatinaPlayer"), "nothing else: {all}");
+                assert!(w < 30 || all.contains(says), "{all}");
+                assert!(w < 30 || all.contains(&name), "{all}");
+            }
+        }
+        // A click has nothing to land on. A key goes to the app.
+        app.exit_area = Rect::new(0, 0, 10, 10);
+        app.mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 5,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.b.is_far());
+        press(&mut app, KeyCode::Down);
+        assert!(app.crossing.is_none());
+        // It ends by itself too.
+        app.crossing = Some(Crossing::new(false, name));
+        std::thread::sleep(CROSSING);
+        app.controlling_tick();
+        assert!(app.crossing.is_none());
     }
 
     #[test]
@@ -308,12 +426,5 @@ mod tests {
         let b = screen(&mut app, 80, 14);
         let all: String = (3..9).map(|y| row(&b, y, 24)).collect();
         assert!(all.contains(name), "{name} isn't in {all}");
-    }
-
-    #[test]
-    fn a_narrow_terminal_says_so_in_the_bar() {
-        let mut app = controlling();
-        let b = screen(&mut app, 69, 24);
-        assert!(row(&b, 22, 69).contains("Ctrl+X exits"));
     }
 }

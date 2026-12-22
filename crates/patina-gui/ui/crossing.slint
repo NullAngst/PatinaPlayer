@@ -1,0 +1,82 @@
+// Going over to another player's app, and coming back: the whole window
+// clears to this device's own ground, says that remote control starts or
+// ends and with which device, and then fades into the app that's next. A
+// line draws out on the way there and in on the way back.
+// It also takes the clicks until then, so a second one on Exit remote
+// control doesn't land on whatever this device's app has in that spot.
+
+import { P } from "theme.slint";
+
+export component Crossing inherits Rectangle {
+    // The other device's name.
+    in-out property <string> name;
+    // There, or back.
+    in-out property <bool> going;
+    property <bool> on;
+    property <duration> since;
+    // How far along the line is, 0 to 1. Only asks for the time (and so
+    // for new frames) while the page shows.
+    property <float> along: root.on ? min(1, (animation-tick() - root.since) / 450ms) : 1;
+    property <float> eased: 1 - (1 - root.along) * (1 - root.along);
+
+    public function show(going: bool, name: string) {
+        root.going = going;
+        root.name = name;
+        root.since = animation-tick();
+        // Back again before the last one is over: from the start.
+        if root.on { hold.restart(); } else { hold.start(); }
+        root.on = true;
+    }
+
+    background: P.bg;
+    opacity: 0;
+    visible: self.opacity > 0;
+    states [
+        shown when root.on: {
+            opacity: 1;
+            // There at once, and a fade once it's over.
+            out { animate opacity { duration: 300ms; easing: ease-in-out; } }
+        }
+    ]
+    hold := Timer {
+        interval: 750ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.on = false;
+        }
+    }
+    if root.on: TouchArea {}
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        spacing: 6px;
+        Text {
+            text: root.going ? "Starting remote control" : "Exiting remote control";
+            horizontal-alignment: center;
+            overflow: elide;
+            font-family: P.serif;
+            font-weight: P.kawaii ? 900 : 700;
+            font-size: 28px;
+            color: P.text;
+        }
+        Text {
+            text: root.name;
+            horizontal-alignment: center;
+            overflow: elide;
+            font-size: 15px;
+            font-weight: 600;
+            color: P.remote;
+        }
+        Rectangle {
+            height: 14px;
+            Rectangle {
+                y: parent.height - self.height;
+                width: 180px * (root.going ? root.eased : 1 - root.eased);
+                height: 2px;
+                border-radius: 1px;
+                background: P.remote;
+            }
+        }
+    }
+}

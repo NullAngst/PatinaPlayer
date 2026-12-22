@@ -23,6 +23,7 @@ impl State {
         set_strings(&self.more_actions, more.iter().map(|(a, _)| ss(a)));
         set_strings(&self.more_labels, more.iter().map(|(_, l)| ss(l)));
         set_strings(&self.crumbs, self.b.crumbs().iter().map(ss));
+        ui.set_remote_doing(ss(self.b.doing_there().unwrap_or_default()));
         ui.set_can_back(self.b.depth() > 1);
         ui.set_can_forward(self.b.can_go_forward());
         let mut empty = self.empty_text(is_touch(ui));
@@ -299,9 +300,10 @@ impl State {
         };
         ui.set_view_sub(ss(match self.b.level().map(|l| &l.source) {
             Some(Source::Section(Section::Settings)) => {
-                match self.there() {
-                    Some(n) => format!("The settings of {n}. Changes are saved there as you make them"),
-                    None => "Changes are saved to config.toml as you make them".to_string(),
+                if self.b.is_far() {
+                    "Changes are saved there as you make them".to_string()
+                } else {
+                    "Changes are saved to config.toml as you make them".to_string()
                 }
             }
             Some(Source::Section(Section::Plex)) => {

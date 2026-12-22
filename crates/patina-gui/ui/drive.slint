@@ -1,5 +1,6 @@
 // The driving view: big buttons and big text.
 
+import { RemoteLine } from "controls.slint";
 import { P, Icons } from "theme.slint";
 import { Row } from "types.slint";
 import { Cover } from "cover.slint";
@@ -166,6 +167,8 @@ export component DriveControls inherits VerticalLayout {
 // thumb finds without looking twice. Swipe anywhere for the next or the
 // previous song.
 export component DriveView inherits Rectangle {
+    // The device this is on, while it's controlled from here.
+    in property <string> remote-name;
     in property <bool> has-track;
     in property <string> title;
     in property <string> artist;
@@ -208,7 +211,17 @@ export component DriveView inherits Rectangle {
             }
         }
 
-        // Top: the way back to the whole app.
+        // Top: whose app this is, if not this device's, and the way back
+        // to the whole app.
+        if root.remote-name != "": RemoteLine {
+            x: 20px;
+            y: 12px;
+            width: parent.width - 132px - 48px;
+            height: 44px;
+            vertical-alignment: center;
+            font-size: 15px;
+            text: "Playing on " + root.remote-name;
+        }
         Rectangle {
             x: parent.width - self.width - 16px;
             y: 12px;

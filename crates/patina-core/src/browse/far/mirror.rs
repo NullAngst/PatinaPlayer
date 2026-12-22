@@ -129,6 +129,28 @@ impl Browser {
         self.far.is_some()
     }
 
+    /// What the open page does and on which device, to say over its title:
+    /// "Browsing on Living room". None for this device's own app.
+    pub fn doing_there(&self) -> Option<String> {
+        let link = self.link()?;
+        let doing = match self.section {
+            _ if matches!(self.level().map(|l| &l.source), Some(Source::Search(_))) => {
+                "Searching on"
+            }
+            Section::Settings
+            | Section::Plex
+            | Section::MusicServers
+            | Section::Dlna
+            | Section::Icecast
+            | Section::Snapcast => "Changing settings for",
+            Section::Eq => "Changing the EQ on",
+            Section::Amp => "Changing the amp on",
+            Section::Queue => "The queue on",
+            _ => "Browsing on",
+        };
+        Some(format!("{doing} {}", link.name()))
+    }
+
     /// Why controlling the other player is over, once it is.
     pub fn far_over(&self) -> Option<String> {
         let f = self.far.as_ref()?;

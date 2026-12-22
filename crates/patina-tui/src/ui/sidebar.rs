@@ -14,11 +14,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
         Block::default().style(Style::default().bg(app.theme.surface)),
         area,
     );
-    let area = if app.b.is_far() {
-        draw_remote_frame(f, app, area)
-    } else {
-        area
-    };
+    let area = draw_sidebar_frame(f, app, area);
     app.sidebar_area = area;
     // Keep the selection on screen.
     let rows = area.height as usize;
@@ -152,28 +148,40 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(lines), area);
 }
 
-/// Around another player's sidebar: that this is a remote control, above
-/// it, and the way out, below. Gives the room left between them.
-fn draw_remote_frame(f: &mut Frame, app: &mut App, area: Rect) -> Rect {
+/// Around the sidebar's list: the header above it, and with another
+/// player's app on screen, that it's a remote control and the way out
+/// below. Gives the room left between them.
+fn draw_sidebar_frame(f: &mut Frame, app: &mut App, area: Rect) -> Rect {
+    let far = app.b.is_far();
     let [head, list, exit] = Layout::vertical([
-        Constraint::Length(3),
+        Constraint::Length(if far { 3 } else { 2 }),
         Constraint::Min(0),
-        Constraint::Length(3),
+        Constraint::Length(if far { 3 } else { 0 }),
     ])
     .areas(area);
-    app.exit_area = exit;
     let t = &app.theme;
     let orange = Style::default().fg(t.remote);
-    f.render_widget(
-        Paragraph::new(vec![
-            Line::from(Span::styled(
-                " PatinaPlayer",
-                Style::default().fg(t.text).add_modifier(Modifier::BOLD),
-            )),
-            Line::from(Span::styled(" remote", orange)),
-        ]),
-        head,
-    );
+    let mut lines = vec![Line::from(vec![
+        Span::styled(
+            " Patina",
+            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "Player",
+            Style::default()
+                .fg(t.verdigris)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ])];
+    if far {
+        lines.push(Line::from(Span::styled(" remote", orange)));
+    }
+    f.render_widget(Paragraph::new(lines), head);
+    if !far {
+        return list;
+    }
+    app.exit_area = exit;
+    let t = &app.theme;
     let chosen = app.on_exit && app.focus == Focus::Sidebar;
     f.render_widget(
         Paragraph::new(Line::from("Exit remote control").centered())

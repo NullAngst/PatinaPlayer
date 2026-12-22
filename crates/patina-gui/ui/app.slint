@@ -18,7 +18,7 @@ import "fonts/ZenMaruGothic-Black.ttf";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
 import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero } from "types.slint";
-import { PeekArea, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
+import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
 import { Cover, Wash, PanelGround, CoverMenu } from "cover.slint";
 import { SpeedMenu, Bar, VBar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
 import { RuleRow } from "smart_rules.slint";
@@ -33,6 +33,7 @@ import { BottomBar } from "bottom_bar.slint";
 import { DialogBox } from "dialog_box.slint";
 import { TouchSheet } from "touch_sheet.slint";
 import { Sidebar } from "sidebar.slint";
+import { Crossing } from "crossing.slint";
 
 export { Palette, P, Ui, Tint, Icons } from "theme.slint";
 export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero } from "types.slint";
@@ -464,7 +465,16 @@ export component AppWindow inherits Window {
     callback cast-clicked;
     // Another player's app shows here, controlled from this one.
     in property <bool> remote;
+    // Its name, and what the open page does there: "Browsing on Den".
+    // Both empty for this device's own app.
+    in property <string> remote-name;
+    in property <string> remote-doing;
     callback exit-remote;
+    // The app in the window changes: remote control of a device starts, or
+    // ends.
+    public function cross(going: bool, name: string) {
+        crossing.show(going, name);
+    }
     // Another player asked this one for something.
     callback woken;
     // Click the output chip to pick a device.
@@ -757,7 +767,8 @@ export component AppWindow inherits Window {
                                             x: 0;
                                             width: parent.width;
                                             overflow: elide;
-                                            text: root.search-settings ? "Find a setting" : (root.tight ? "Search" : "Search artists, albums, songs");
+                                            text: (root.search-settings ? "Find a setting" : (root.tight || root.remote ? "Search" : "Search artists, albums, songs"))
+                                                + (root.remote ? " on " + root.remote-name : "");
                                             color: P.wave;
                                             vertical-alignment: center;
                                         }
@@ -822,6 +833,8 @@ export component AppWindow inherits Window {
                             padding-top: root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px);
                             spacing: 0px;
 
+                            if root.remote: RemoteLine { text: root.remote-doing; }
+                            if root.remote: Rectangle { height: root.hero.show ? 12px : 2px; }
                             if root.hero.show: Rectangle {
                                 // Kawaii: the hero is a rounded card with sparkles.
                                 property <length> pad: P.kawaii ? 18px : 0px;
@@ -1174,6 +1187,7 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     min-width: 0px;
                                     horizontal-stretch: 1;
+                                    if root.remote: RemoteLine { text: root.remote-doing; }
                                     if root.crumbs.length > 1: HorizontalLayout {
                                         spacing: 6px;
                                         alignment: start;
@@ -1278,6 +1292,7 @@ export component AppWindow inherits Window {
                                 padding-bottom: root.tight ? 10px : 18px;
                                 spacing: 8px;
                                 VerticalLayout {
+                                    if root.remote: RemoteLine { text: root.remote-doing; }
                                     Text { text: "Queue"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 28px; color: P.text; }
                                     Text { text: root.queue-summary; font-size: 12.5px; color: P.muted; overflow: elide; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
                                 }
@@ -1359,6 +1374,7 @@ export component AppWindow inherits Window {
 
                         // The Now Playing page, over the view.
                         if root.np-open && !root.tiny: NowPlayingPage {
+                            remote-name: root.remote-name;
                             blur: root.np-blur;
                             show-wash: root.wash-np;
                             wash: root.backdrop-strength;
@@ -1419,6 +1435,7 @@ export component AppWindow inherits Window {
             // whole width). Nothing in it may overlap: a row that's short of
             // room first leaves out the badges, then goes to two rows.
             bar := BottomBar {
+                remote-name: root.remote-name;
                 height: root.bar-h;
                 background: P.panel;
                 amp-chip() => { root.amp-chip(); }
@@ -1618,6 +1635,7 @@ export component AppWindow inherits Window {
         // The whole screen, over the bar too. Lyrics and the queue open
         // over it, full height.
         if root.np-phone: NowPlayingPhone {
+            remote-name: root.remote-name;
             width: keys.width;
             height: keys.height;
             has-track: root.has-track;
@@ -2075,6 +2093,7 @@ export component AppWindow inherits Window {
 
         // ----- Driving -----
         if root.drive && !root.drive-hidden: DriveView {
+            remote-name: root.remote-name;
             x: 0;
             y: 0;
             width: keys.width;
@@ -2272,5 +2291,11 @@ export component AppWindow inherits Window {
                 accessible-label: Peek.text;
             }
         }
+    }
+
+    // Over everything, while the app in the window changes.
+    crossing := Crossing {
+        width: parent.width;
+        height: parent.height;
     }
 }

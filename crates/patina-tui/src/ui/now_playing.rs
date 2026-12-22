@@ -12,7 +12,11 @@ pub(super) fn draw_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
         area.height.saturating_sub(2),
     );
     f.render_widget(Clear, r);
-    let block = frame_block(app, "Now playing  (Esc closes)");
+    let title = match app.b.link() {
+        Some(l) => format!("Now playing on {}  (Esc closes)", l.name()),
+        None => "Now playing  (Esc closes)".into(),
+    };
+    let block = frame_block(app, &title);
     let inner = block.inner(r);
     f.render_widget(block, r);
     let np = app.b.now_playing(&app.snap);

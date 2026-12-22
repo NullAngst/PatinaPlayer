@@ -2,7 +2,7 @@
 // seek bar, volume, and the badges for the sound chain (limiter, EQ,
 // amp, gain, format), the output device, casting and the sleep timer.
 
-import { Badge, Chip, IconButton, PeekArea, SleepButton, Tip } from "controls.slint";
+import { Badge, Chip, IconButton, PeekArea, RemoteLine, SleepButton, Tip } from "controls.slint";
 import { Cover } from "cover.slint";
 import { Bar, SpeedMenu } from "fields.slint";
 import { FilledIcon, Icons, P, Tint, Ui } from "theme.slint";
@@ -50,6 +50,8 @@ export component BottomBar inherits Rectangle {
     callback queue-button();
     in property <bool> queue-panel;
     in property <string> remaining;
+    // The device being controlled, while one is.
+    in property <string> remote-name;
     in property <int> repeat;
     in property <string> resample-label;
     callback seek(float);
@@ -161,6 +163,7 @@ export component BottomBar inherits Rectangle {
                         color: root.has-track ? P.text : P.muted;
                         PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
                     }
+                    if !root.has-track && root.remote-name != "": RemoteLine { text: "on " + root.remote-name; font-size: 12px; }
                     Text { text: root.np-sub; overflow: elide; font-size: 12px; color: P.muted; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
                     if root.status-line != "": Text {
                         text: root.status-line;

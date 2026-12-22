@@ -221,8 +221,15 @@ fn the_library_opens_and_plays_from_afar() {
     assert!(c.is_far() && c.has_library());
     let side = h.on(|b| b.sidebar.clone());
     assert_eq!(c.sidebar, side);
+    // Each page says which device it's on. The device itself has no need to.
+    let name = c.link().unwrap().name().to_string();
+    let doing = |c: &Browser, what: &str| {
+        assert_eq!(c.doing_there(), Some(format!("{what} {name}")));
+    };
+    assert_eq!(h.on(|b| b.doing_there()), None);
 
     open(&mut c, Section::Albums);
+    doing(&c, "Browsing on");
     assert_eq!(labels(&c), h.on(|b| labels(b)));
     assert_eq!(labels(&c).len(), 2);
     pick(
@@ -288,6 +295,9 @@ fn the_library_opens_and_plays_from_afar() {
             .is_some_and(|l| l.items.iter().any(|i| i.key().contains("Other")))
             && !b.loading()
     });
+    doing(&c, "Searching on");
+    open(&mut c, Section::Settings);
+    doing(&c, "Changing settings for");
 }
 
 fn album_key(b: &Browser) -> String {

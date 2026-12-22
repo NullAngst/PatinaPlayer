@@ -37,7 +37,7 @@ impl State {
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
-        let key = self.playing_path().map(|p| (p, has));
+        let key = Some((self.playing_path(), has));
         if key == self.blur_key && flags == self.look_flags {
             return;
         }

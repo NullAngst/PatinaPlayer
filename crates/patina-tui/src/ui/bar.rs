@@ -52,7 +52,10 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         None => left.push(Span::styled(
-            "Nothing playing",
+            match app.b.link() {
+                Some(l) => format!("Nothing playing on {}", l.name()),
+                None => "Nothing playing".into(),
+            },
             Style::default().fg(t.muted),
         )),
     }
@@ -72,16 +75,6 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let mut right = Vec::new();
-    // With no room for the sidebar, which says so otherwise.
-    if app.sidebar_area.width == 0
-        && let Some(l) = app.b.link()
-    {
-        right.push(Span::styled(
-            format!(" remote: {}, Ctrl+X exits ", l.name()),
-            Style::default().fg(t.remote).bg(t.raised),
-        ));
-        right.push(Span::raw(" "));
-    }
     // The source being browsed; B steps through them.
     if app.b.has_library() {
         let scope = app.b.scope();

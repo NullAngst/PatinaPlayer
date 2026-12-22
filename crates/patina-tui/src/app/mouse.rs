@@ -4,6 +4,10 @@ use super::*;
 
 impl App {
     pub(super) fn mouse(&mut self, m: MouseEvent) {
+        // What was there to click is off the screen.
+        if self.crossing.is_some() {
+            return;
+        }
         let (x, y) = (m.column, m.row);
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         let double = self.last_click.is_some_and(|(t, lx, ly)| {

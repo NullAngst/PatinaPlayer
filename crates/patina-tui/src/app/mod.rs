@@ -36,7 +36,7 @@ mod pick;
 mod rating;
 mod settings_keys;
 
-pub use controlling::PlayerRow;
+pub use controlling::{Crossing, PlayerRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -234,6 +234,8 @@ pub struct App {
     pub b: Browser,
     /// This device's own, while another one is on screen.
     home: Option<controlling::Home>,
+    /// The app on screen just changed: remote control started, or ended.
+    pub crossing: Option<Crossing>,
     /// The sidebar's selection is on "Exit remote control".
     pub on_exit: bool,
     pub theme: Theme,
@@ -312,6 +314,7 @@ impl App {
             theme: Theme::new(b.config.appearance.theme),
             b,
             home: None,
+            crossing: None,
             on_exit: false,
             snap: Snapshot::default(),
             focus: Focus::Content,
@@ -355,6 +358,14 @@ impl App {
                 }
             }
             self.controlling_tick();
+            if self.crossing.as_mut().is_some_and(Crossing::starts) {
+                // Every cell again, so nothing of the other app is left
+                // behind: a cover drawn by the terminal itself, say. (Not
+                // clear(): it asks the terminal where the cursor is, and
+                // the input thread would take the answer.)
+                let size = terminal.size()?;
+                terminal.resize(Rect::new(0, 0, size.width, size.height))?;
+            }
             self.take_notes();
             self.plex_tick();
             self.cast_tick();

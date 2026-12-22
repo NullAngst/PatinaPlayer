@@ -5,6 +5,7 @@ use super::*;
 
 impl App {
     pub(super) fn key(&mut self, k: KeyEvent) {
+        self.crossing = None;
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && matches!(k.code, KeyCode::Char('q') | KeyCode::Char('c')) {
             self.quit = true;

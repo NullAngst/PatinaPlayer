@@ -358,9 +358,10 @@ pub struct State {
     covers_model: Rc<VecModel<CoverPick>>,
     /// An image being picked for a cover, and the album it's for.
     cover_file_pick: Option<(crossbeam_channel::Receiver<Picked>, CoverTarget)>,
-    /// The blurred cover behind Now Playing, by the song and whether its
-    /// cover had arrived.
-    blur_key: Option<(PathBuf, bool)>,
+    /// The blurred cover behind Now Playing, by the song (or none) and
+    /// whether its cover had arrived. None: to be made again, whatever is
+    /// playing.
+    blur_key: Option<(Option<PathBuf>, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
     /// is on, and the theme's ground color.
     look_flags: (bool, bool, u32, u8),

@@ -3,7 +3,7 @@
 
 import { P, Tint, Icon, FilledIcon, Icons } from "theme.slint";
 import { ChainRow } from "types.slint";
-import { PeekArea, IconButton, Badge, SleepButton } from "controls.slint";
+import { PeekArea, IconButton, Badge, SleepButton, RemoteLine } from "controls.slint";
 import { Cover, Wash, Visualizer, CoverMenu } from "cover.slint";
 import { SpeedMenu, Bar } from "fields.slint";
 
@@ -91,6 +91,8 @@ export component NpInfo inherits VerticalLayout {
 // The Now Playing page: the cover large, what's playing, how it's
 // reaching the speakers, and the sound chain it goes through.
 export component NowPlayingPage inherits Rectangle {
+    // The device this is on, while it's controlled from here.
+    in property <string> remote-name;
     in property <bool> has-track;
     in property <string> title;
     in property <string> artist;
@@ -146,7 +148,11 @@ export component NowPlayingPage inherits Rectangle {
             padding: root.pad;
             spacing: 18px;
             HorizontalLayout {
-                Text {
+                if root.remote-name != "": RemoteLine {
+                    text: "Now playing on " + root.remote-name;
+                    vertical-alignment: center;
+                }
+                if root.remote-name == "": Text {
                     text: P.kawaii ? "NOW PLAYING · いま きいてる" : "NOW PLAYING";
                     font-size: 11px;
                     letter-spacing: 1.2px;
@@ -233,6 +239,8 @@ export component NowPlayingPage inherits Rectangle {
 // ----- Driving -----
 
 export component NowPlayingPhone inherits Rectangle {
+    // The device this is on, while it's controlled from here.
+    in property <string> remote-name;
     in property <bool> has-track;
     in property <string> title;
     in property <string> artist;
@@ -345,11 +353,12 @@ export component NowPlayingPhone inherits Rectangle {
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: P.kawaii ? "いま きいてる" : "Now Playing";
+                    text: root.remote-name != "" ? "Playing on " + root.remote-name
+                        : (P.kawaii ? "いま きいてる" : "Now Playing");
                     overflow: elide;
                     font-size: 14px;
                     font-weight: 600;
-                    color: P.text;
+                    color: root.remote-name != "" ? P.remote : P.text;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

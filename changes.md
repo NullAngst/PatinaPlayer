@@ -1,5 +1,14 @@
 # Changes
 
+2026.12.22 - Remote control: clearer about which device it's on, and bug fixes
+
+* Exiting remote control with nothing playing on this device brings its own colors back. The other player's blurred cover and cover accent stayed, since the backdrop was only made again for a song. The same went for controlling a player with nothing playing while this one had a song.
+* Going over to another player and coming back clears the whole window for a moment and says so: "Starting remote control" or "Exiting remote control", and the device's name. The page fades into the app after about a second in all, and takes the clicks until then, so a second one on Exit remote control doesn't land on something else. The terminal app does the same.
+* While controlling another player, every page says in orange over its title what it does and on which device: "Browsing on", "Searching on", "Changing settings for", "Changing the EQ on", "The queue on". So do Now Playing, the Drive screen, the search box, and the bar when nothing's playing.
+* Terminal app: PatinaPlayer is over the sidebar at all times, not only during remote control. Ctrl+X, the way out, shows over every page during remote control, on a narrow terminal too, where only the bar used to say it.
+
+Reasons for changes: bug reports from trying the remote control.
+
 2026.12.22 - Bug fixes (the end of the queue, and seeking)
 
 * Seeking in the last couple of seconds of a song stays in that song. By then the decoder is into the next one, and the seek went there instead. Back near the end did the same.

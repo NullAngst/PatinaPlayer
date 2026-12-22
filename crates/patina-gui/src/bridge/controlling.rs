@@ -101,16 +101,18 @@ impl State {
         });
         self.queue_sel = 0;
         self.app_changed(ui);
-        self.b.note(format!("Controlling {name}"));
+        ui.invoke_cross(true, ss(name));
     }
 
     /// Back to this device's own app, where it was left.
     pub(super) fn exit_remote(&mut self, ui: &AppWindow) {
         let Some(h) = self.home.take() else { return };
+        let name = self.there().unwrap_or_default();
         self.b = h.b;
         self.scroll_mem = h.scroll_mem;
         self.queue_sel = h.queue_sel;
         self.app_changed(ui);
+        ui.invoke_cross(false, ss(name));
     }
 
     /// The window shows another app now: nothing on screen, or kept to
@@ -167,7 +169,9 @@ impl State {
         ui.set_np_open(false);
         ui.set_search_text(SharedString::new());
         ui.set_remote(self.home.is_some());
-        ui.set_app_title(ss(match self.there() {
+        let there = self.there();
+        ui.set_remote_name(ss(there.as_deref().unwrap_or_default()));
+        ui.set_app_title(ss(match there {
             Some(n) => format!("PatinaPlayer, controlling {n}"),
             None => "PatinaPlayer".into(),
         }));

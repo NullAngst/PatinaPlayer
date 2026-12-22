@@ -8,12 +8,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Table};
 
-use crate::app::{App, CastRow, Focus, InputPurpose, Modal, PlayerRow};
+use crate::app::{App, CastRow, Crossing, Focus, InputPurpose, Modal, PlayerRow};
 use patina_core::browse::SideEntry;
 use patina_core::browse::{Control, Item, Section, Source, fmt_duration, fmt_length};
 use patina_core::remote::ServerState;
 
 mod bar;
+mod crossing;
 mod eq_curve;
 mod help;
 mod item_row;
@@ -26,6 +27,7 @@ mod sidebar;
 mod text;
 
 use bar::*;
+use crossing::*;
 use eq_curve::*;
 use help::*;
 use item_row::*;
@@ -43,6 +45,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Block::default().style(Style::default().bg(app.theme.bg).fg(app.theme.text)),
         area,
     );
+    if let Some(c) = &app.crossing {
+        return draw_crossing(f, app, area, c);
+    }
 
     let toast_h = u16::from(app.toast.is_some());
     let [main, toast, bar] = Layout::vertical([
@@ -70,6 +75,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     .areas(main);
 
     draw_sidebar(f, app, side);
+    let content = draw_doing_there(f, app, content);
     if app.b.section == Section::Queue {
         draw_queue(f, app, content);
     } else {
@@ -286,6 +292,28 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Modal::Confirm { msg, .. } => draw_confirm(f, app, area, msg),
         _ => {}
     }
+}
+
+/// Over the open view while controlling another player: what it does and on
+/// which device, and the way out. Gives the room left under it.
+fn draw_doing_there(f: &mut Frame, app: &App, area: Rect) -> Rect {
+    let Some(doing) = app.b.doing_there() else {
+        return area;
+    };
+    const OUT: &str = "Ctrl+X exits ";
+    let [line, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    let w = (line.width as usize).saturating_sub(OUT.len() + 2);
+    f.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                format!(" {} ", pad(&truncate(&doing, w), w)),
+                Style::default().fg(app.theme.remote),
+            ),
+            Span::styled(OUT, Style::default().fg(app.theme.muted)),
+        ])),
+        line,
+    );
+    rest
 }
 
 fn draw_toast(f: &mut Frame, app: &App, area: Rect) {
