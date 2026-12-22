@@ -116,7 +116,7 @@ impl Link {
 
     /// Use another code from now on.
     pub fn set_code(&self, code: &str) {
-        self.client.locked().code = code.to_string();
+        self.client.locked().set_code(code);
     }
 
     fn client(&self) -> Client {

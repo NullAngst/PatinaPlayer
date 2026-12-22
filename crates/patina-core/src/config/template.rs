@@ -82,10 +82,11 @@ snapcast = ""
 
 [remote]
 # Let PatinaPlayer on a phone or another computer on this network control
-# this one: what's playing, volume, the queue. Off until you turn it on.
+# this one, all of it. Off until you turn it on.
 enabled = false
 port = 7373
-# The code the other player asks for. Made up when you first turn this on.
+# The code the other player asks for, and what encrypts all they say to
+# each other. Made up when you first turn this on.
 code = ""
 # The player this one last controlled, and its code. Set from the app.
 control = ""

@@ -13,7 +13,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             disabled: None,
             key: Key::RemoteEnabled,
             label: "Remote control".into(),
-            help: "Let PatinaPlayer on a phone or another computer on this network control this one: the whole app, settings too. It has to give the code below.",
+            help: "Let PatinaPlayer on a phone or another computer on this network control this one: the whole app, settings too. It has to give the code below, which also encrypts what they say to each other.",
             control: Control::Toggle(cfg.remote.enabled),
         },
     );

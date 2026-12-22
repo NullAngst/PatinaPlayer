@@ -11,35 +11,43 @@
 //! shows the player at the other end.
 //!
 //! - `GET /api/hello`: who's there, and which [`API`] it speaks.
+//! - `POST /api/pair`: agree on a key, by way of the code.
+//! - `POST /api/sealed`: any of the rest, encrypted, and so is its answer.
+//!
+//! What goes inside that, as "METHOD /path", a line break and the body:
+//!
 //! - `POST /api/cmd`: do one thing. The body is a [`Cmd`]:
 //!   `{"cmd":"next"}`. With a [`Sync`] under `sync`, the answer is a
 //!   [`Reply`]: what it gave back, and what's new since.
 //! - `POST /api/state`: just what's new. The body is a [`Sync`].
 //! - `GET /api/state`, `GET /api/queue`: what's playing and coming up, in
-//!   short, for a script, or a PatinaPlayer from before the rest.
+//!   short, for anything that doesn't show the whole app.
 //! - `GET /api/art`: the cover of what's playing, or with `kind`, `path`
 //!   and `size`, any other. `POST /api/art` saves one.
 //! - `GET /api/scope`: the sound going out, for a visualizer.
 //!
 //! What the messages mean to the app is in [`crate::browse::far`].
 //!
-//! The code keeps out the curious on a shared network, nothing more: it
-//! crosses the network in the clear, as everything on plain HTTP does.
+//! The code itself never crosses the network, and nothing but who's there
+//! goes unencrypted: see [`sealed`].
 
 pub mod link;
+pub mod sealed;
 pub mod wire;
 
 use crate::locks::LockExt;
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
 
+use self::sealed::{End, Keys, Pairing};
 use crate::PlayState;
 use crate::audio::scope::{Scope, Sound};
 use crate::browse::covers::CoverTarget;
@@ -52,8 +60,8 @@ use crate::track::MediaKind;
 /// The version of the commands and answers. It goes up whenever one
 /// changes shape, and controlling a whole app takes the same one at both
 /// ends: two that don't match say so, rather than half work. 1, which
-/// didn't say, had only what `GET /api/state` shows.
-pub const API: u32 = 2;
+/// didn't say, had only what `GET /api/state` shows. 3 is encrypted.
+pub const API: u32 = 3;
 
 const SERVICE: &str = "_patinaplayer._tcp.local.";
 /// The most of the queue the other side gets: around the song playing.
@@ -109,6 +117,15 @@ pub struct Hello {
     pub name: String,
     #[serde(default)]
     pub api: u32,
+}
+
+/// Both ends of `POST /api/pair`: half a key each, as hex, and with the
+/// answer, what to call the pairing from then on.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Pair {
+    share: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    session: String,
 }
 
 /// A command as it's sent: on its own, or with what the controller has
@@ -201,6 +218,23 @@ struct Guard {
     since: Instant,
 }
 
+/// Someone who paired, and may or may not have had the right code.
+struct Session {
+    keys: Arc<Keys>,
+    ip: IpAddr,
+    standing: Standing,
+    last: Instant,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    /// Nothing came yet that shows the code was right.
+    New,
+    /// The one message that gets to show it is being looked at.
+    Trying,
+    Proved,
+}
+
 /// Wrong codes one address gets in a minute.
 const MAX_MISSES: u32 = 10;
 /// Connections at once. A controller showing the whole app keeps a few
@@ -209,6 +243,19 @@ const MAX_CONNS: usize = 32;
 /// The biggest body: a cover someone picked, or a long list of songs for
 /// a playlist. Only taken from whoever has the code.
 const BODY_MAX: usize = 48 << 20;
+/// The biggest from anyone else: half a key, or the message that shows
+/// they have it.
+const STRANGER_MAX: usize = 1024;
+/// Pairings kept. A controller has one.
+const MAX_SESSIONS: usize = 64;
+/// How long one is kept after its last message. The controller pairs
+/// again by itself if it comes back later.
+const SESSION: Duration = Duration::from_secs(600);
+/// How long to wait for a pairing's first message.
+const FIRST: Duration = Duration::from_secs(20);
+/// Answers at least this big are squeezed: a list of a few hundred songs.
+/// Less is a packet or two either way.
+const SQUEEZE: usize = 16 * 1024;
 /// How long a connection stays open with nothing asked.
 const IDLE: Duration = Duration::from_secs(20);
 /// How long the app gets to answer.
@@ -224,23 +271,88 @@ struct ServerCtx {
     app: App,
     stop: Arc<AtomicBool>,
     guards: Mutex<HashMap<IpAddr, Guard>>,
+    sessions: Mutex<HashMap<String, Session>>,
 }
 
 impl ServerCtx {
-    /// True if `ip` may try a code now.
+    /// True if `ip` may try a code now. It counts as a wrong one until
+    /// [`Self::proved`]: someone guessing doesn't say how it went.
     fn may_try(&self, ip: IpAddr) -> bool {
         let mut g = self.guards.locked();
         g.retain(|_, v| v.since.elapsed() <= Duration::from_secs(60));
-        g.get(&ip).is_none_or(|v| v.misses < MAX_MISSES)
-    }
-
-    fn missed(&self, ip: IpAddr) {
-        let mut g = self.guards.locked();
-        let e = g.entry(ip).or_insert(Guard {
+        let v = g.entry(ip).or_insert(Guard {
             misses: 0,
             since: Instant::now(),
         });
-        e.misses += 1;
+        let may = v.misses < MAX_MISSES;
+        v.misses += u32::from(may);
+        may
+    }
+
+    /// The pairings, without the ones that have been quiet too long.
+    fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {
+        let mut all = self.sessions.locked();
+        all.retain(|_, s| {
+            let long = match s.standing {
+                Standing::Proved => SESSION,
+                _ => FIRST,
+            };
+            s.last.elapsed() < long
+        });
+        all
+    }
+
+    /// Keep a new pairing.
+    fn admit(&self, id: String, keys: Keys, ip: IpAddr) {
+        let mut all = self.sessions();
+        while all.len() >= MAX_SESSIONS {
+            // Whoever is only guessing goes before a real controller.
+            let least = all.iter().min_by_key(|(_, s)| (s.standing, s.last));
+            let Some(id) = least.map(|(id, _)| id.clone()) else {
+                break;
+            };
+            all.remove(&id);
+        }
+        all.insert(
+            id,
+            Session {
+                keys: Arc::new(keys),
+                ip,
+                standing: Standing::New,
+                last: Instant::now(),
+            },
+        );
+    }
+
+    /// The keys of pairing `id`, and whether it's known to have had the
+    /// code. One that isn't gets a single message to show it: with more,
+    /// each could try another code.
+    fn session(&self, id: &str) -> Option<(Arc<Keys>, bool)> {
+        let mut all = self.sessions();
+        let s = all.get_mut(id)?;
+        let proved = match s.standing {
+            Standing::New => {
+                s.standing = Standing::Trying;
+                false
+            }
+            Standing::Trying => return None,
+            Standing::Proved => true,
+        };
+        Some((s.keys.clone(), proved))
+    }
+
+    /// A message of pairing `id` opened, so it had the right code.
+    fn proved(&self, id: &str) {
+        let mut all = self.sessions.locked();
+        // Not there if the code changed just now, and then it stays out.
+        let Some(s) = all.get_mut(id) else { return };
+        s.last = Instant::now();
+        if s.standing != Standing::Proved {
+            s.standing = Standing::Proved;
+            if let Some(v) = self.guards.locked().get_mut(&s.ip) {
+                v.misses = v.misses.saturating_sub(1);
+            }
+        }
     }
 
     /// Hand the app something to do.
@@ -286,7 +398,8 @@ impl Server {
             name: name.clone(),
             app,
             stop: stop.clone(),
-            guards: Mutex::new(HashMap::new()),
+            guards: Mutex::default(),
+            sessions: Mutex::default(),
         });
         let ctx2 = ctx.clone();
         let thread = http_server::serve(
@@ -314,7 +427,11 @@ impl Server {
     /// Swap the code. Whoever had the old one gets turned away from the
     /// next request on.
     pub fn set_code(&self, code: &str) {
-        *self.ctx.code.locked() = code.to_string();
+        let mut now = self.ctx.code.locked();
+        *now = code.to_string();
+        // With the code still locked: nobody finishes pairing with the
+        // old one after this.
+        self.ctx.sessions.locked().clear();
         self.ctx.guards.locked().clear();
     }
 }
@@ -374,59 +491,175 @@ fn text(status: &'static str, why: impl Into<String>) -> Answer {
     (status, "text/plain", why.into().into_bytes())
 }
 
-/// The same answer however much of the code is right, so timing gives
-/// nothing away.
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
-}
-
 fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
     let _ = sock.set_nodelay(true);
     let _ = sock.set_write_timeout(Some(WRITE));
     let mut conn = Conn::new(&sock);
-    // The code is asked for each time: a connection that was let in stops
-    // working the moment the code changes or remote control goes off.
     while conn.wait(IDLE, &ctx.stop) {
         let Some(mut req) = conn.head() else { return };
-        let (answer, stay) = match let_in(&req, ip, ctx) {
-            Err(a) => (a, false),
-            Ok(()) => {
-                if conn.body(&mut req, BODY_MAX).is_none() {
+        let answer = match req.path.as_str() {
+            // Who's there: no code needed, so a list can show the name.
+            "/api/hello" => Err(json(&hello(ctx))),
+            "/api/pair" => {
+                if conn.body(&mut req, STRANGER_MAX).is_none() {
                     return;
                 }
-                (route(&req, ctx), true)
+                pair(&req, ip, ctx)
             }
+            // Looked up each time: a connection that was let in stops
+            // working the moment the code changes or remote control goes
+            // off.
+            "/api/sealed" => {
+                let id = req.header("x-session").unwrap_or_default().to_string();
+                match ctx.session(&id) {
+                    None => Err(text("410 Gone", "pair again")),
+                    Some((keys, proved)) => {
+                        let max = if proved { BODY_MAX } else { STRANGER_MAX };
+                        if conn.body(&mut req, max).is_none() {
+                            return;
+                        }
+                        unseal(std::mem::take(&mut req.body), &id, &keys, proved, ctx)
+                    }
+                }
+            }
+            // A PatinaPlayer from before the encryption.
+            _ => Err(text(
+                "426 Upgrade Required",
+                "update the PatinaPlayer you're controlling this one with",
+            )),
         };
-        let (status, kind, body) = answer;
+        let stay = answer.is_ok();
+        let (status, kind, body) = answer.unwrap_or_else(|no| no);
         if !http_server::respond_and_stay(&sock, &req, stay, status, kind, &body) {
             return http_server::part(&sock);
         }
     }
 }
 
-/// Whether to go on with a request, or what to say instead. Nothing past
-/// its headers has been read yet.
-fn let_in(req: &Request, ip: IpAddr, ctx: &ServerCtx) -> Result<(), Answer> {
-    // Who's there: no code needed, so a list can show the name.
-    if req.path == "/api/hello" {
-        return Err(json(&Hello {
-            app: "PatinaPlayer".into(),
-            name: ctx.name.clone(),
-            api: API,
-        }));
+fn hello(ctx: &ServerCtx) -> Hello {
+    Hello {
+        app: "PatinaPlayer".into(),
+        name: ctx.name.clone(),
+        api: API,
     }
+}
+
+/// Agree on a key with someone who may have the code. An error ends the
+/// connection, here and in [`unseal`].
+fn pair(req: &Request, ip: IpAddr, ctx: &ServerCtx) -> Result<Answer, Answer> {
     if !ctx.may_try(ip) {
         return Err(text("429 Too Many Requests", "wait a minute"));
     }
-    let ok = req
-        .header("x-code")
-        .is_some_and(|c| same(c, &ctx.code.locked()));
-    if !ok {
-        ctx.missed(ip);
+    let bad = || text("400 Bad Request", "that isn't half a key");
+    let ask: Pair = serde_json::from_slice(&req.body).map_err(|_| bad())?;
+    let theirs = hex::decode(ask.share).map_err(|_| bad())?;
+    // Held until it's on the list, which a new code clears.
+    let code = ctx.code.locked();
+    let (half, ours) = Pairing::start(End::Player, &code);
+    let keys = half.finish(&theirs).ok_or_else(bad)?;
+    let session = crate::random::hex::<16>();
+    ctx.admit(session.clone(), keys, ip);
+    Ok(json(&Pair {
+        share: hex::encode(ours),
+        session,
+    }))
+}
+
+/// Do what an encrypted message asks, and encrypt the answer.
+fn unseal(
+    body: Vec<u8>,
+    id: &str,
+    keys: &Keys,
+    proved: bool,
+    ctx: &ServerCtx,
+) -> Result<Answer, Answer> {
+    let Some((n, said)) = keys.hear(body) else {
+        if proved {
+            // Changed on the way, or sent a second time. Whoever paired is
+            // still welcome.
+            return Err(text("400 Bad Request", "that can't be read"));
+        }
+        ctx.sessions.locked().remove(id);
         std::thread::sleep(Duration::from_millis(500));
         return Err(text("401 Unauthorized", WRONG_CODE));
+    };
+    ctx.proved(id);
+    let (status, kind, body) = match unpack_request(said) {
+        Some(req) => route(&req, ctx),
+        None => text("400 Bad Request", ""),
+    };
+    match keys.reply(n, pack_answer(status, kind, body)) {
+        Some(sealed) => Ok(("200 OK", SEALED, sealed)),
+        None => Err(text("500 Internal Server Error", "it can't be encrypted")),
     }
-    Ok(())
+}
+
+/// The kind of anything encrypted.
+const SEALED: &str = "application/octet-stream";
+
+/// A request as it goes inside: "POST /api/cmd", a line break, the body.
+fn pack_request(what: &str, body: &[u8]) -> Vec<u8> {
+    [what.as_bytes(), b"\n", body].concat()
+}
+
+fn unpack_request(said: Vec<u8>) -> Option<Request> {
+    let (what, body) = first_line(said)?;
+    let (method, target) = what.split_once(' ')?;
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    Some(Request {
+        method: method.into(),
+        path: path.into(),
+        query: query.into(),
+        headers: Vec::new(),
+        body,
+    })
+}
+
+/// An answer as it goes inside: "200" or "200 gzip", a line break, the
+/// body. Squeezed before it's encrypted, since nothing is left to squeeze
+/// after.
+fn pack_answer(status: &str, kind: &str, body: Vec<u8>) -> Vec<u8> {
+    let status = status.split(' ').next().unwrap_or_default();
+    let small = (body.len() >= SQUEEZE && !kind.starts_with("image/"))
+        .then(|| squeeze(&body))
+        .flatten();
+    match small {
+        Some(b) => [status.as_bytes(), b" gzip\n", &b].concat(),
+        None => [status.as_bytes(), b"\n", &body].concat(),
+    }
+}
+
+fn unpack_answer(said: Vec<u8>) -> Option<(u16, Vec<u8>)> {
+    let (status, body) = first_line(said)?;
+    match status.split_once(' ') {
+        Some((s, "gzip")) => Some((s.parse().ok()?, unsqueeze(&body)?)),
+        Some(_) => None,
+        None => Some((status.parse().ok()?, body)),
+    }
+}
+
+/// The first line, and what's after it.
+fn first_line(mut said: Vec<u8>) -> Option<(String, Vec<u8>)> {
+    let end = said.iter().position(|&b| b == b'\n')?;
+    let rest = said.split_off(end + 1);
+    said.truncate(end);
+    Some((String::from_utf8(said).ok()?, rest))
+}
+
+fn squeeze(body: &[u8]) -> Option<Vec<u8>> {
+    let out = Vec::with_capacity(body.len() / 6);
+    let mut z = flate2::write::GzEncoder::new(out, flate2::Compression::fast());
+    z.write_all(body).ok()?;
+    z.finish().ok()
+}
+
+fn unsqueeze(small: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(small)
+        .take(ANSWER_MAX as u64 + 1)
+        .read_to_end(&mut out)
+        .ok()?;
+    (out.len() <= ANSWER_MAX).then_some(out)
 }
 
 fn route(req: &Request, ctx: &ServerCtx) -> Answer {
@@ -436,6 +669,7 @@ fn route(req: &Request, ctx: &ServerCtx) -> Answer {
     };
     let bad = |e: serde_json::Error| text("400 Bad Request", e.to_string());
     match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/api/hello") => json(&hello(ctx)),
         ("GET", "/api/state") => json(&state(ctx)),
         ("GET", "/api/queue") => json(&queue(&ctx.player)),
         ("POST", "/api/state") => match serde_json::from_slice::<Sync>(&req.body) {
@@ -672,12 +906,26 @@ pub const WRONG_CODE: &str = "wrong code";
 /// to spare.
 const ANSWER_MAX: usize = 512 << 20;
 
-/// Talks to a [`Server`].
+/// How long an answer may take, unless it's known to be a slow one.
+const PROMPT: Duration = Duration::from_secs(4);
+/// For a picture, which may have to come from a music server first.
+const PICTURE: Duration = Duration::from_secs(20);
+/// For sending one.
+const UPLOAD: Duration = Duration::from_secs(60);
+
+/// Talks to a [`Server`]. Clones share one pairing.
 #[derive(Clone)]
 pub struct Client {
     base: String,
     code: String,
     http: reqwest::blocking::Client,
+    line: Arc<Mutex<Option<Arc<Line>>>>,
+}
+
+/// A pairing, from the controller's end.
+struct Line {
+    session: String,
+    keys: Keys,
 }
 
 impl Client {
@@ -693,7 +941,7 @@ impl Client {
             format!("{addr}:{}", crate::config::REMOTE_PORT)
         };
         let http = crate::net::client_builder()
-            .timeout(Duration::from_secs(4))
+            .timeout(PROMPT)
             .connect_timeout(Duration::from_secs(3))
             // Let go of a connection before the server does, rather than
             // finding out it's closed by using it.
@@ -704,6 +952,7 @@ impl Client {
             base: format!("http://{addr}"),
             code: code.trim().to_string(),
             http,
+            line: Arc::default(),
         })
     }
 
@@ -712,26 +961,138 @@ impl Client {
         self.base.trim_start_matches("http://")
     }
 
-    fn get(&self, path: &str) -> Result<reqwest::blocking::Response, String> {
-        let r = self
-            .http
-            .get(format!("{}{path}", self.base))
-            .header("X-Code", &self.code)
+    /// Use another code from now on. Clones made before keep the old one,
+    /// and its pairing.
+    fn set_code(&mut self, code: &str) {
+        self.code = code.trim().to_string();
+        self.line = Arc::default();
+    }
+
+    /// Send it, and take up to `max` bytes of answer. None if the other
+    /// end doesn't know the pairing any more.
+    fn fetch(
+        &self,
+        r: reqwest::blocking::RequestBuilder,
+        max: usize,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let r = r
             .send()
             .map_err(|e| format!("can't reach {}: {}", self.addr(), root_cause(&e)))?;
-        check(r)
+        if r.status() == reqwest::StatusCode::GONE {
+            return Ok(None);
+        }
+        check(r.status().as_u16())?;
+        let body = crate::net::read_body(r, max).map_err(|e| e.to_string())?;
+        Ok(Some(body))
+    }
+
+    /// Who's there. Needs no code.
+    pub fn hello(&self) -> Result<Hello, String> {
+        let r = self.http.get(format!("{}/api/hello", self.base));
+        let body = self.fetch(r, crate::net::BODY_JSON)?.unwrap_or_default();
+        serde_json::from_slice(&body).map_err(|_| format!("{} isn't PatinaPlayer", self.addr()))
+    }
+
+    // ----- Encrypted -----
+
+    /// The pairing in use, or a new one.
+    fn line(&self) -> Result<Arc<Line>, String> {
+        let mut line = self.line.locked();
+        if let Some(l) = &*line {
+            return Ok(l.clone());
+        }
+        let odd = || format!("{} can't be paired with", self.addr());
+        let (half, ours) = Pairing::start(End::Controller, &self.code);
+        let ask = Pair {
+            share: hex::encode(ours),
+            ..Default::default()
+        };
+        let r = self
+            .http
+            .post(format!("{}/api/pair", self.base))
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_vec(&ask).map_err(|e| e.to_string())?);
+        let body = self.fetch(r, STRANGER_MAX)?.ok_or_else(odd)?;
+        let back: Pair = serde_json::from_slice(&body).map_err(|_| odd())?;
+        let theirs = hex::decode(back.share).map_err(|_| odd())?;
+        let l = Arc::new(Line {
+            session: back.session,
+            keys: half.finish(&theirs).ok_or_else(odd)?,
+        });
+        // Whether the codes were the same shows now, to both ends. Until
+        // then this is a stranger, who gets nothing worth having.
+        self.through(&l, "GET /api/hello", &[], PROMPT, STRANGER_MAX)?
+            .ok_or_else(odd)?;
+        *line = Some(l.clone());
+        Ok(l)
+    }
+
+    /// Ask something by way of pairing `l`. None if the other end doesn't
+    /// know that any more, and so did nothing.
+    fn through(
+        &self,
+        l: &Line,
+        what: &str,
+        body: &[u8],
+        patience: Duration,
+        max: usize,
+    ) -> Result<Option<(u16, Vec<u8>)>, String> {
+        let (n, sealed) = l
+            .keys
+            .ask(pack_request(what, body))
+            .ok_or("it can't be encrypted")?;
+        let r = self
+            .http
+            .post(format!("{}/api/sealed", self.base))
+            .header("X-Session", &l.session)
+            .header("Content-Type", SEALED)
+            .timeout(patience)
+            .body(sealed);
+        let Some(sealed) = self.fetch(r, max)? else {
+            return Ok(None);
+        };
+        l.keys
+            .answer(n, sealed)
+            .and_then(unpack_answer)
+            .map(Some)
+            .ok_or_else(|| format!("what {} answered can't be read", self.addr()))
+    }
+
+    /// Ask something: "GET /api/state". The status and the body it gives.
+    fn ask(&self, what: &str, body: &[u8], patience: Duration) -> Result<(u16, Vec<u8>), String> {
+        let l = self.line()?;
+        if let Some(a) = self.through(&l, what, body, patience, ANSWER_MAX)? {
+            return Ok(a);
+        }
+        // It started again, or this end was quiet for long. Or it has a
+        // new code, which pairing again finds out.
+        {
+            let mut line = self.line.locked();
+            if line.as_ref().is_some_and(|now| Arc::ptr_eq(now, &l)) {
+                *line = None;
+            }
+        }
+        let l = self.line()?;
+        self.through(&l, what, body, patience, ANSWER_MAX)?
+            .ok_or_else(|| format!("{} keeps forgetting the pairing", self.addr()))
+    }
+
+    fn get(&self, path: &str) -> Result<Vec<u8>, String> {
+        let (status, body) = self.ask(&format!("GET {path}"), &[], PROMPT)?;
+        check(status).map(|()| body)
+    }
+
+    fn post(&self, path: &str, body: &[u8], patience: Duration) -> Result<Vec<u8>, String> {
+        let (status, body) = self.ask(&format!("POST {path}"), body, patience)?;
+        check(status).map(|()| body)
     }
 
     pub fn state(&self) -> Result<State, String> {
-        let body = crate::net::read_body(self.get("/api/state")?, crate::net::BODY_JSON)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&body).map_err(|e| e.to_string())
+        read(&self.get("/api/state")?)
     }
 
     pub fn queue(&self) -> Result<Queue, String> {
-        let body = crate::net::read_body(self.get("/api/queue")?, crate::net::BODY_JSON)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&body).map_err(|e| e.to_string())
+        read(&self.get("/api/queue")?)
     }
 
     /// The cover of what's playing, if it has one.
@@ -740,67 +1101,28 @@ impl Client {
     }
 
     fn image(&self, path: &str) -> Result<Option<Vec<u8>>, String> {
-        let r = self
-            .http
-            .get(format!("{}{path}", self.base))
-            .header("X-Code", &self.code)
-            // It may have to come from a music server first.
-            .timeout(Duration::from_secs(20))
-            .send()
-            .map_err(|e| e.to_string())?;
-        if r.status() == reqwest::StatusCode::NOT_FOUND {
+        let (status, body) = self.ask(&format!("GET {path}"), &[], PICTURE)?;
+        if status == 404 {
             return Ok(None);
         }
-        let r = check(r)?;
-        crate::net::read_body(r, crate::net::BODY_IMAGE)
-            .map(Some)
-            .map_err(|e| e.to_string())
+        check(status).map(|()| Some(body))
     }
 
     pub fn send(&self, c: &Cmd) -> Result<(), String> {
-        self.post("/api/cmd", c, None).map(|_| ())
-    }
-
-    fn post<T: Serialize>(
-        &self,
-        path: &str,
-        body: &T,
-        patience: Option<Duration>,
-    ) -> Result<reqwest::blocking::Response, String> {
-        let mut r = self
-            .http
-            .post(format!("{}{path}", self.base))
-            .header("X-Code", &self.code)
-            .header("Content-Type", "application/json")
-            .body(serde_json::to_vec(body).map_err(|e| e.to_string())?);
-        if let Some(t) = patience {
-            r = r.timeout(t);
-        }
-        let r = r
-            .send()
-            .map_err(|e| format!("can't reach {}: {}", self.addr(), root_cause(&e)))?;
-        check(r)
-    }
-
-    /// Who's there. Needs no code.
-    pub fn hello(&self) -> Result<Hello, String> {
-        let body = crate::net::read_body(self.get("/api/hello")?, crate::net::BODY_JSON)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&body).map_err(|_| format!("{} isn't PatinaPlayer", self.addr()))
+        self.post("/api/cmd", &say(c)?, PROMPT).map(|_| ())
     }
 
     /// Do `cmd`, if there is one, and hear what's new since `sync`. Waits
     /// up to `patience` for that.
     pub fn sync(&self, cmd: Option<Cmd>, sync: Sync, patience: Duration) -> Result<Reply, String> {
-        let r = match cmd {
+        let body = match cmd {
             Some(cmd) => {
                 let sync = Some(sync);
-                self.post("/api/cmd", &Order { cmd, sync }, Some(patience))
+                self.post("/api/cmd", &say(&Order { cmd, sync })?, patience)
             }
-            None => self.post("/api/state", &sync, Some(patience)),
+            None => self.post("/api/state", &say(&sync)?, patience),
         }?;
-        let body = crate::net::read_body(r, ANSWER_MAX).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&body).map_err(|e| e.to_string())
+        read(&body)
     }
 
     /// Any picture the other player has, `size` pixels square.
@@ -817,35 +1139,32 @@ impl Client {
 
     /// The sound going out there, from sample `from` on.
     pub fn sound(&self, from: u64) -> Result<Sound, String> {
-        let r = self.get(&format!("/api/scope?from={from}"))?;
-        let body = crate::net::read_body(r, crate::net::BODY_JSON).map_err(|e| e.to_string())?;
+        let body = self.get(&format!("/api/scope?from={from}"))?;
         Sound::from_bytes(&body).ok_or_else(|| "that isn't sound".into())
     }
 
     /// Save a picture there, as an album's cover or an artist's picture.
     pub fn save_cover(&self, t: &CoverTarget, bytes: &[u8]) -> Result<crate::cover::Saved, String> {
-        let target = serde_json::to_vec(t).map_err(|e| e.to_string())?;
-        let r = self
-            .http
-            .post(format!(
-                "{}/api/art?target={}",
-                self.base,
-                percent_encode(&target)
-            ))
-            .header("X-Code", &self.code)
-            .timeout(Duration::from_secs(60))
-            .body(bytes.to_vec())
-            .send()
-            .map_err(|e| format!("can't reach {}: {}", self.addr(), root_cause(&e)))?;
-        let body =
-            crate::net::read_body(check(r)?, crate::net::BODY_JSON).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&body).map_err(|e| e.to_string())?
+        let target = percent_encode(&say(t)?);
+        read::<Result<_, String>>(&self.post(
+            &format!("/api/art?target={target}"),
+            bytes,
+            UPLOAD,
+        )?)?
     }
 }
 
-fn check(r: reqwest::blocking::Response) -> Result<reqwest::blocking::Response, String> {
-    match r.status().as_u16() {
-        200..=299 => Ok(r),
+fn say<T: Serialize>(v: &T) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(v).map_err(|e| e.to_string())
+}
+
+fn read<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, String> {
+    serde_json::from_slice(body).map_err(|e| e.to_string())
+}
+
+fn check(status: u16) -> Result<(), String> {
+    match status {
+        200..=299 => Ok(()),
         401 => Err(WRONG_CODE.into()),
         429 => Err("too many wrong codes: wait a minute".into()),
         s => Err(format!("it answered {s}")),
@@ -910,14 +1229,31 @@ mod tests {
     }
 
     #[test]
+    fn what_goes_inside_comes_out() {
+        let r = unpack_request(pack_request("POST /api/art?target=a%20b", b"\n\0\xff\n")).unwrap();
+        assert_eq!((r.method.as_str(), r.path.as_str()), ("POST", "/api/art"));
+        assert_eq!(r.param("target").unwrap(), b"a b");
+        assert_eq!(r.body, b"\n\0\xff\n");
+
+        let long = b"songs ".repeat(SQUEEZE);
+        for (kind, squeezed) in [("application/json", true), ("image/png", false)] {
+            for body in [&b""[..], b"\nx", &long] {
+                let said = pack_answer("404 Not Found", kind, body.to_vec());
+                assert_eq!(said.len() < body.len(), squeezed && body.len() > SQUEEZE);
+                assert_eq!(unpack_answer(said).unwrap(), (404, body.to_vec()));
+            }
+        }
+        for odd in ["", "200", "200 zip\n", "ok\n", "200 gzip\nnot it"] {
+            assert!(unpack_answer(odd.into()).is_none(), "{odd}");
+        }
+    }
+
+    #[test]
     fn codes_are_eight_digits() {
         for _ in 0..20 {
             let c = new_code();
             assert_eq!(c.len(), CODE_DIGITS);
             assert!(c.chars().all(|c| c.is_ascii_digit()));
         }
-        assert!(same("123456", "123456"));
-        assert!(!same("123456", "123457"));
-        assert!(!same("123456", "12345"));
     }
 }

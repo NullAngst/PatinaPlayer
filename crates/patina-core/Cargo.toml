@@ -40,6 +40,9 @@ hex = "0.4"
 # and secure randomness. rustls already builds it for HTTPS, so this adds
 # no crypto library of its own.
 aws-lc-rs = "1"
+# A strong key out of the remote control's short code (SPAKE2). aws-lc-rs,
+# which then does the encrypting, has nothing for that.
+spake2 = "0.4"
 base64 = "0.22"
 toml = "1"
 toml_edit = "0.25"

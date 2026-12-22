@@ -263,10 +263,9 @@ pub fn respond(sock: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
     let _ = write_response(sock, status, kind, "Connection: close\r\n", body);
 }
 
-/// A whole response to one request of a [`Conn`], squeezed if it's worth
-/// it and the client can take that. With `stay`, the connection can be
-/// used again; without, the client is told it can't, or its next request
-/// would go to one that's closed. True if it stays open.
+/// A whole response to one request of a [`Conn`]. With `stay`, the
+/// connection can be used again; without, the client is told it can't, or
+/// its next request would go to one that's closed. True if it stays open.
 pub fn respond_and_stay(
     mut sock: &TcpStream,
     req: &Request,
@@ -276,33 +275,12 @@ pub fn respond_and_stay(
     body: &[u8],
 ) -> bool {
     let stay = stay && !req.last();
-    let mut extra = String::from(if stay {
+    let extra = if stay {
         "Connection: keep-alive\r\n"
     } else {
         "Connection: close\r\n"
-    });
-    let gzip = body.len() >= SQUEEZE
-        && !kind.starts_with("image/")
-        && req
-            .header("accept-encoding")
-            .is_some_and(|e| e.contains("gzip"));
-    let small = gzip.then(|| squeeze(body)).flatten();
-    if small.is_some() {
-        extra.push_str("Content-Encoding: gzip\r\n");
-    }
-    let body = small.as_deref().unwrap_or(body);
-    write_response(&mut sock, status, kind, &extra, body).is_ok() && stay
-}
-
-/// A list of a few hundred songs is worth squeezing; less is a packet or
-/// two either way.
-const SQUEEZE: usize = 16 * 1024;
-
-fn squeeze(body: &[u8]) -> Option<Vec<u8>> {
-    let out = Vec::with_capacity(body.len() / 6);
-    let mut z = flate2::write::GzEncoder::new(out, flate2::Compression::fast());
-    z.write_all(body).ok()?;
-    z.finish().ok()
+    };
+    write_response(&mut sock, status, kind, extra, body).is_ok() && stay
 }
 
 /// In one write: a small body on its own after the head would wait for the

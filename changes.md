@@ -6,14 +6,15 @@
 * The controlled player does all of it. The controller draws it with its own theme, window size and layout, so the window, the terminal app and Android can each control any of the others.
 * "remote" shows in small orange text under PatinaPlayer in the sidebar, and Exit remote control, outlined in orange, is at the very bottom. It brings back this device's own player where it was left. That one keeps playing meanwhile, and keeps the media keys and the tray.
 * The terminal app can control another player too (Ctrl+R, or from Settings; Ctrl+X exits).
-* Same server, port, code, discovery and commands as before, with more of them. An older player can still steer the song, volume and queue of this version. Controlling the whole app needs this version on both.
+* Everything between the two players is encrypted, with a key they work out from the code each time they connect (SPAKE2, then ChaCha20-Poly1305). The code itself is never sent; it used to go along with every request, for anyone on the network to read. A recorded command can't be sent again, and each connection allows one guess at the code.
+* Same server, port, code, discovery and commands as before, with more of them, inside the encryption. Both players need this version: an older one can't control it any more, not even the song and the volume, since it would send the code in the open.
 * Covers and the visualizer come from the controlled player. Saved server passwords and tokens never leave it.
 * Turning remote control off from a controller asks first, since it ends there.
 * The remote control server takes 32 connections (16 before): a controller uses a few at once, and keeps them open.
 * Terminal app: the sidebar scrolls when it's longer than the screen.
 * The cover at the top of an album's page shows as soon as it has loaded. It stayed blank until something else on the page changed.
 
-Reasons for changes: a feature request to control the entire app from another device, not only what's playing.
+Reasons for changes: a feature request to control the entire app from another device, not only what's playing, and one to encrypt the link with the pairing code.
 
 2026.12.10 - Security patches / Backend overhaul (4.4.0)
 

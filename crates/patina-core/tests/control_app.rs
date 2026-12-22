@@ -633,11 +633,11 @@ fn a_closing_connection_says_so() {
     let body = "x".repeat(50_000);
     for _ in 0..3 {
         let no = ask(format!(
-            "POST /api/state HTTP/1.1\r\nX-Code: 0\r\nContent-Length: {}\r\n\r\n{body}",
+            "POST /api/sealed HTTP/1.1\r\nX-Session: 0\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         ));
-        assert!(no.starts_with("HTTP/1.1 401"), "{no}");
+        assert!(no.starts_with("HTTP/1.1 410"), "{no}");
         assert!(no.contains("Connection: close"), "{no}");
-        assert!(no.ends_with(patina_core::control::WRONG_CODE), "{no}");
+        assert!(no.ends_with("pair again"), "{no}");
     }
 }
