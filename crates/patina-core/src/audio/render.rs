@@ -171,8 +171,11 @@ impl Renderer {
             let flushing = shared.flush_req.load(Ordering::Acquire)
                 != shared.flush_ack.load(Ordering::Relaxed);
             if !flushing && (want_sound || self.fade > 0.0) {
+                // In this order, or music that comes in between is taken
+                // for played and thrown away.
+                let ending = shared.end_of_queue.load(Ordering::Acquire);
                 frames = frames.min(self.ring.slots() / ch);
-                if frames == 0 && shared.end_of_queue.load(Ordering::Acquire) {
+                if frames == 0 && ending {
                     shared.drained.store(true, Ordering::Release);
                 }
             }
@@ -229,6 +232,8 @@ impl Renderer {
         } else {
             self.limiter.lookahead() * ch
         };
+        // As above: the end first, then what there is.
+        let ending = shared.end_of_queue.load(Ordering::Acquire);
         let slots = self.ring.slots() / ch * ch;
         let avail = slots.min(n);
         let peek = slots.min(n + look);
@@ -255,10 +260,13 @@ impl Renderer {
             .consumed_frames
             .fetch_add((got / ch) as u64, Ordering::Relaxed);
         if got < n {
-            if shared.end_of_queue.load(Ordering::Acquire) {
+            // Asked again, since a flush may have called the end off.
+            if !shared.end_of_queue.load(Ordering::Acquire) {
+                if want_sound {
+                    shared.underrun.store(true, Ordering::Relaxed);
+                }
+            } else if ending {
                 shared.drained.store(true, Ordering::Release);
-            } else if want_sound {
-                shared.underrun.store(true, Ordering::Relaxed);
             }
         }
 
@@ -353,6 +361,7 @@ mod tests {
     use super::*;
     use crate::audio::Shared;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
 
     fn setup() -> (rtrb::Producer<f64>, Renderer, SharedRef) {
         let fmt = StreamFormat {
@@ -419,5 +428,46 @@ mod tests {
         assert!(out.iter().all(|&s| s == 0.25), "{out:?}");
         // Starved: nothing, and no silence invented.
         assert!(r.render_exact(50).is_empty());
+    }
+
+    /// The decoder adds the last of the music and says it's the last while
+    /// the output is anywhere in a block, over and over.
+    #[test]
+    fn the_end_waits_for_the_last_samples() {
+        const ROUNDS: usize = 20_000;
+        for exact in [false, true] {
+            let (mut p, mut r, shared) = setup();
+            shared.playing.store(true, Ordering::Relaxed);
+            let round = Arc::new(AtomicUsize::new(0));
+            let (shared2, round2) = (shared.clone(), round.clone());
+            let decoder = std::thread::spawn(move || {
+                for i in 1..=ROUNDS {
+                    while round2.load(Ordering::Acquire) < i {
+                        std::thread::yield_now();
+                    }
+                    for _ in 0..i % 64 {
+                        std::hint::spin_loop();
+                    }
+                    let mut last = p.write_chunk(20).unwrap();
+                    last.as_mut_slices().0.fill(0.5);
+                    last.commit_all();
+                    shared2.end_of_queue.store(true, Ordering::Release);
+                }
+            });
+            let mut left = 0;
+            for i in 1..=ROUNDS {
+                round.store(i, Ordering::Release);
+                while !shared.drained.swap(false, Ordering::AcqRel) {
+                    r.render_inner(50, exact);
+                }
+                if r.ring.slots() > 0 {
+                    left += 1;
+                }
+                shared.end_of_queue.store(false, Ordering::Release);
+                r.render_inner(50, exact);
+            }
+            decoder.join().unwrap();
+            assert_eq!(left, 0, "exact {exact}: over with music left to play");
+        }
     }
 }

@@ -401,6 +401,12 @@ struct Core {
     feed_rx: Receiver<FeedMsg>,
     output: Option<Box<dyn Output>>,
     segments: VecDeque<Segment>,
+    /// The song the decoder was sent to, and where in it. That's what
+    /// plays until its segment comes.
+    heading: (EntryId, Duration),
+    /// Seeks the decoder hasn't taken up yet. What it says about the song
+    /// meanwhile is out of date.
+    seeks: usize,
     state: PlayState,
     current: Option<EntryId>,
     volume: f64,
@@ -486,6 +492,8 @@ impl Core {
             feed_rx,
             output: None,
             segments: VecDeque::new(),
+            heading: (0, Duration::ZERO),
+            seeks: 0,
             state: PlayState::Stopped,
             current: None,
             volume,
@@ -712,18 +720,21 @@ impl Core {
         let _ = self.feed_tx.send(cmd);
     }
 
-    fn position(&self) -> Duration {
-        let Some(seg) = self.segments.back() else {
-            return Duration::ZERO;
-        };
+    /// The segment that is actually playing, not the newest.
+    fn playing(&self) -> Option<&Segment> {
         let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
-        // Use the segment that is actually playing, not the newest.
-        let seg = self
-            .segments
+        self.segments
             .iter()
             .rev()
             .find(|s| s.start_frame <= consumed)
-            .unwrap_or(seg);
+            .or(self.segments.back())
+    }
+
+    fn position(&self) -> Duration {
+        let Some(seg) = self.playing() else {
+            return self.heading.1;
+        };
+        let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
         let rate = seg.rate.max(1) as f64;
         // Filtered playback: start from the newest mark already played.
         if seg.marked
@@ -754,16 +765,19 @@ impl Core {
         }
     }
 
-    fn clear_segments(&mut self) {
+    /// The decoder is to go on from `pos` in `entry`: what it said so far
+    /// is over.
+    fn clear_segments(&mut self, entry: EntryId, pos: Duration) {
         self.segments.clear();
         self.marks.clear();
+        self.heading = (entry, pos);
     }
 
     fn start_entry(&mut self, entry: EntryId, pos: Duration) {
         self.blank = false;
         self.fade_out_and_wait();
         self.flush_progress(false);
-        self.clear_segments();
+        self.clear_segments(entry, pos);
         self.live_title = None;
         self.reconnect = None;
         self.resume_on_segment = true;
@@ -791,9 +805,11 @@ impl Core {
         };
         let playing = self.state == PlayState::Playing;
         self.fade_out_and_wait();
-        self.clear_segments();
+        let entry = self.playing().map_or(self.heading.0, |s| s.entry);
+        self.clear_segments(entry, pos);
         self.resume_on_segment = playing;
-        self.send_feed(FeedCmd::Seek(pos));
+        self.seeks += 1;
+        self.send_feed(FeedCmd::Seek { entry, pos });
     }
 
     fn stop(&mut self) {
@@ -801,7 +817,7 @@ impl Core {
         self.flush_progress(false);
         self.resume_on_segment = false;
         self.send_feed(FeedCmd::Stop);
-        self.clear_segments();
+        self.clear_segments(0, Duration::ZERO);
         self.live_title = None;
         self.reconnect = None;
         self.set_state(PlayState::Stopped);
@@ -870,7 +886,7 @@ impl Core {
                     let entry = self.segments.front().unwrap().entry;
                     let playing = self.state == PlayState::Playing;
                     self.fade_out_and_wait();
-                    self.clear_segments();
+                    self.clear_segments(entry, pos);
                     self.resume_on_segment = playing;
                     self.send_feed(FeedCmd::Start { entry, pos });
                 }
@@ -921,7 +937,7 @@ impl Core {
                             let pos = self.position();
                             let playing = self.state == PlayState::Playing;
                             self.fade_out_and_wait();
-                            self.clear_segments();
+                            self.clear_segments(cur, pos);
                             self.resume_on_segment = playing;
                             self.send_feed(FeedCmd::Start { entry: cur, pos });
                         }
@@ -1249,6 +1265,9 @@ impl Core {
                     }
                 }
             }
+            // A live stream doesn't seek, so what it says still holds.
+            FeedMsg::Segment(seg) if self.seeks > 0 && !seg.info.is_live() => {}
+            FeedMsg::Mark { .. } if self.seeks > 0 => {}
             FeedMsg::Segment(seg) => {
                 self.reconnect = None;
                 if self.resume_on_segment && self.state == PlayState::Playing {
@@ -1257,7 +1276,7 @@ impl Core {
                 }
                 self.segments.push_back(seg);
             }
-            FeedMsg::Flushed => {}
+            FeedMsg::Sought => self.seeks -= 1,
             FeedMsg::TrackError { error, .. } => self.report(error),
             FeedMsg::EndOfQueue => {}
             FeedMsg::Title { entry, title } => {
@@ -1381,7 +1400,7 @@ impl Core {
             // output plays out what's left in the device when it sees it.
             self.output = None;
             self.shared.end_of_queue.store(false, Ordering::Release);
-            self.segments.clear();
+            self.clear_segments(0, Duration::ZERO);
             self.set_state(PlayState::Stopped);
             // The last song of a cleared queue: it goes, and nothing shows.
             let ended = {

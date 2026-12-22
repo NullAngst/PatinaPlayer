@@ -1,5 +1,14 @@
 # Changes
 
+2026.12.22 - Bug fixes (the end of the queue, and seeking)
+
+* Seeking in the last couple of seconds of a song stays in that song. By then the decoder is into the next one, and the seek went there instead. Back near the end did the same.
+* The last bit of the last song always plays. If it reached the output at just the wrong moment, up to a few hundredths of a second were thrown away as already played. Most likely with bit-perfect output.
+* Skipping back or forth several times quickly adds up. A skip pressed before the one before it had landed counted from 0:00, or from where an earlier one had got to.
+* The position no longer shows 0:00 for a moment after a seek, a changed output setting, or the output going away (a Bluetooth headset switching off).
+
+Reasons for changes: two tests that failed now and then, found while checking the remote control, and what turned up while looking into them.
+
 2026.12.22 - Remote control of the whole app
 
 * Remote control covers the whole app now. Control another player (Settings, Other devices) puts that player's app in place of this one's window: its library, folders, search, playlists, radio, podcasts, servers, downloads, queue, EQ, amp and settings, all working as they do on the device itself. The small Now Playing panel it used to open is gone.

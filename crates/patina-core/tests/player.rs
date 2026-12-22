@@ -397,18 +397,18 @@ fn a_lost_output_pauses_where_it_was() {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let s = p.snapshot();
+        assert!(
+            s.position >= Duration::from_millis(1200),
+            "it went back to {:?}, not where it was",
+            s.position
+        );
         if s.state == patina_core::PlayState::Paused
             && opened.load(std::sync::atomic::Ordering::Relaxed) >= 2
         {
-            assert!(
-                s.position >= Duration::from_millis(1200),
-                "it went back to {:?}, not where it was",
-                s.position
-            );
             break;
         }
         assert!(Instant::now() < deadline, "it never paused: {:?}", s.state);
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(1));
     }
     // Play goes on from there, on the new output.
     let at = p.snapshot().position;
@@ -417,6 +417,64 @@ fn a_lost_output_pauses_where_it_was() {
     let s = p.snapshot();
     assert_eq!(s.state, patina_core::PlayState::Playing);
     assert!(s.position > at, "{:?} should be past {at:?}", s.position);
+    p.send(Command::Quit);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Until the decoder gets to the new place, that's where the song is: not
+/// at 0:00, and the next skip counts from it.
+#[test]
+fn skips_add_up_and_never_show_the_start() {
+    let dir = std::env::temp_dir().join(format!("patina-skips-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let song = tone(&dir, "long.wav", 60.0);
+    let p = player(Arc::default());
+    p.send(Command::SetQueue {
+        paths: vec![song],
+        start: 0,
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while p.snapshot().position < Duration::from_millis(500) {
+        assert!(Instant::now() < deadline, "it never got going");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut last = p.snapshot().position;
+    for _ in 0..3 {
+        p.send(Command::SeekBy(5.0));
+    }
+    let until = Instant::now() + Duration::from_millis(600);
+    while Instant::now() < until {
+        let at = p.snapshot().position;
+        assert!(at >= last, "from {last:?} back to {at:?}");
+        last = at;
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(last >= Duration::from_secs(15), "only at {last:?}");
+    p.send(Command::Quit);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Near the end of a song the decoder is already into the next one, but a
+/// seek is still in the song that's playing.
+#[test]
+fn seeking_near_the_end_stays_in_the_song() {
+    let dir = std::env::temp_dir().join(format!("patina-near-end-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths = vec![tone(&dir, "a.wav", 6.0), tone(&dir, "b.wav", 30.0)];
+    let p = player(Arc::default());
+    p.send(Command::SetQueue { paths, start: 0 });
+    p.send(Command::Seek(Duration::from_secs(5)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while p.snapshot().position < Duration::from_millis(5300) {
+        assert!(Instant::now() < deadline, "it never got going");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let song = p.snapshot().current;
+    p.send(Command::Seek(Duration::from_secs(2)));
+    std::thread::sleep(Duration::from_millis(500));
+    let s = p.snapshot();
+    assert_eq!(s.current, song, "it went into the next song");
+    assert!(s.position < Duration::from_secs(3), "{:?}", s.position);
     p.send(Command::Quit);
     let _ = std::fs::remove_dir_all(&dir);
 }

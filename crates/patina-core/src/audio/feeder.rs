@@ -46,8 +46,11 @@ pub enum FeedCmd {
         entry: EntryId,
         pos: Duration,
     },
-    /// Seek within the current track.
-    Seek(Duration),
+    /// Go to `pos` in `entry`, the song that's playing.
+    Seek {
+        entry: EntryId,
+        pos: Duration,
+    },
     /// Stop decoding and empty the ring.
     Stop,
     /// Open a new ring (and so a new output) at the next track, even if
@@ -88,8 +91,9 @@ pub enum FeedMsg {
         exclusive: Option<Depth>,
     },
     Segment(Segment),
-    /// The ring was emptied for a Start, Seek or Stop.
-    Flushed,
+    /// A Seek was taken up. What was sent before this is about where the
+    /// song was, not where it's going.
+    Sought,
     TrackError {
         entry: EntryId,
         error: String,
@@ -369,30 +373,26 @@ impl Feeder {
                         self.retry = None;
                         self.flush();
                         self.source = None;
-                        let _ = self.msgs.send(FeedMsg::Flushed);
                     }
                     FeedCmd::Start { entry, pos } => {
                         self.retry = None;
                         self.flush();
                         self.source = None;
-                        let _ = self.msgs.send(FeedMsg::Flushed);
                         self.open_from(entry, pos, false);
                     }
-                    FeedCmd::Seek(pos) => {
-                        if self.source.as_ref().is_some_and(|s| s.is_live()) {
+                    FeedCmd::Seek { entry, pos } => {
+                        let _ = self.msgs.send(FeedMsg::Sought);
+                        // It may be into the next song already.
+                        let here = self.entry == entry;
+                        if here && self.source.as_ref().is_some_and(|s| s.is_live()) {
                             continue;
                         }
                         self.flush();
-                        let _ = self.msgs.send(FeedMsg::Flushed);
-                        let entry = self.entry;
-                        let ok = self.source.as_mut().map(|s| s.seek(pos).is_ok());
-                        match ok {
-                            Some(true) => self.announce(pos),
-                            // Seek failed (or nothing open): reopen there.
-                            _ => {
-                                self.source = None;
-                                self.open_from(entry, pos, false);
-                            }
+                        if here && self.source.as_mut().is_some_and(|s| s.seek(pos).is_ok()) {
+                            self.announce(pos);
+                        } else {
+                            self.source = None;
+                            self.open_from(entry, pos, false);
                         }
                     }
                 }
