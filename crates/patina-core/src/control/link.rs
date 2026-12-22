@@ -20,8 +20,10 @@ use crate::{Command, PlayState};
 /// How soon to ask what's new after something was done, when its effects
 /// come in.
 const SOON: Duration = Duration::from_millis(40);
-/// And after something changed by itself, which seldom comes alone.
+/// At the most for a moment after that, or after something changed by
+/// itself, which seldom comes alone.
 const AGAIN: Duration = Duration::from_millis(200);
+const MOMENT: Duration = Duration::from_secs(1);
 /// And with nothing going on.
 const EVERY: Duration = Duration::from_secs(1);
 /// At the most, if the answers are slow to come.
@@ -62,6 +64,8 @@ struct Health {
 #[derive(Default)]
 struct Pace {
     wait: Duration,
+    /// When something was last done from here.
+    did: Option<Instant>,
     /// What was playing.
     playing: (PlayState, Option<EntryId>),
     /// When that ends: the next song shows on time this way.
@@ -73,19 +77,25 @@ struct Pace {
 }
 
 impl Pace {
-    /// `r` came in after `took`, to a command (`did`) or just to asking.
-    fn heard(&mut self, r: &Reply, did: bool, took: Duration) {
+    /// Something was done from here.
+    fn done(&mut self) {
+        self.did = Some(Instant::now());
+        self.wait = SOON;
+    }
+
+    /// `r` came in, after `took`.
+    fn heard(&mut self, r: &Reply, took: Duration) {
         let s = &r.snap;
         let playing = (s.state, s.current);
-        let wait = if did {
-            SOON
-        } else {
-            let news = r.is_news() || playing != self.playing;
-            (self.wait * 3 / 2).min(if news { AGAIN } else { EVERY })
-        };
+        let news = r.is_news() || playing != self.playing;
+        let lately = self.did.is_some_and(|t| t.elapsed() < MOMENT);
+        let most = if news || lately { AGAIN } else { EVERY };
         // A list that takes a second to come isn't fetched again and
         // again while a scan changes it.
-        self.wait = wait.max(took * 2).clamp(SOON, SELDOM);
+        self.wait = (self.wait * 3 / 2)
+            .min(most)
+            .max(took * 2)
+            .clamp(SOON, SELDOM);
         self.playing = playing;
         self.ends = match s.duration {
             Some(d) if s.state == PlayState::Playing => {
@@ -217,7 +227,9 @@ impl Link {
         match r {
             Ok(r) => {
                 self.well();
-                self.pace.locked().heard(&r, true, Duration::ZERO);
+                let mut p = self.pace.locked();
+                p.heard(&r, Duration::ZERO);
+                p.done();
                 Ok(r)
             }
             Err(e) => {
@@ -330,7 +342,7 @@ impl Link {
             if r.is_ok() && at.is_some() {
                 r = self.ask(&client, last);
             } else if r.is_ok() {
-                self.pace.locked().wait = SOON;
+                self.pace.locked().done();
             }
             match r {
                 Ok(()) => self.well(),
@@ -349,7 +361,12 @@ impl Link {
         let patience = if more { LONG } else { PATIENCE };
         let asked = Instant::now();
         let r = client.sync(cmd, sync, patience)?;
-        self.pace.locked().heard(&r, did, asked.elapsed());
+        let mut p = self.pace.locked();
+        p.heard(&r, asked.elapsed());
+        if did {
+            p.done();
+        }
+        drop(p);
         self.put(r, asked);
         Ok(())
     }
@@ -432,11 +449,16 @@ mod tests {
     #[test]
     fn it_asks_less_and_less_until_something_happens() {
         let mut p = Pace::default();
-        p.heard(&quiet(None), true, Duration::ZERO);
+        p.done();
         assert!(next(&mut p) <= SOON);
+        for _ in 0..8 {
+            p.heard(&quiet(None), Duration::ZERO);
+        }
+        assert_eq!(p.wait, AGAIN, "it could still come");
+        p.did = Instant::now().checked_sub(MOMENT);
         let mut asked = 0;
         while p.wait < EVERY {
-            p.heard(&quiet(None), false, Duration::ZERO);
+            p.heard(&quiet(None), Duration::ZERO);
             asked += 1;
             assert!(asked < 10, "still {:?}", p.wait);
         }
@@ -446,13 +468,13 @@ mod tests {
             ..Reply::default()
         };
         for _ in 0..5 {
-            p.heard(&news, false, Duration::ZERO);
+            p.heard(&news, Duration::ZERO);
             assert_eq!(p.wait, AGAIN);
         }
         // And slow to come.
-        p.heard(&news, false, Duration::from_secs(1));
+        p.heard(&news, Duration::from_secs(1));
         assert_eq!(p.wait, Duration::from_secs(2));
-        p.heard(&news, true, Duration::ZERO);
+        p.done();
         assert_eq!(p.wait, SOON);
     }
 
@@ -463,7 +485,7 @@ mod tests {
             playing: (PlayState::Playing, None),
             ..Pace::default()
         };
-        p.heard(&quiet(Some(EVERY / 2)), false, Duration::ZERO);
+        p.heard(&quiet(Some(EVERY / 2)), Duration::ZERO);
         let t = next(&mut p);
         assert!(t > EVERY / 4 && t < EVERY * 3 / 4, "{t:?}");
         // Once it has ended there's nothing to wait for.
@@ -475,7 +497,7 @@ mod tests {
     fn it_waits_for_the_copy_and_never_spins() {
         let mut p = Pace::default();
         assert!(p.at.is_none());
-        p.heard(&quiet(None), false, Duration::ZERO);
+        p.heard(&quiet(None), Duration::ZERO);
         assert!(p.at.is_none(), "not taken in yet");
         assert!(p.wait >= SOON);
         p.caught_up(true);
