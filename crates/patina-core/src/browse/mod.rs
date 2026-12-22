@@ -30,6 +30,8 @@ pub mod undo;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -257,6 +259,8 @@ pub struct Browser {
         Receiver<crate::control::Ask>,
     ),
     remote_waker: crate::control::Waker,
+    /// This player is controlling another one ([`Self::go_over`]).
+    away: Arc<AtomicBool>,
     /// Players found to control.
     control_found: Vec<crate::control::Found>,
     control_job: Option<Receiver<Vec<crate::control::Found>>>,
@@ -419,6 +423,7 @@ impl Browser {
             remote_server: None,
             remote_asks: unbounded(),
             remote_waker: Default::default(),
+            away: Arc::default(),
             control_found: Vec::new(),
             control_job: None,
             call: None,

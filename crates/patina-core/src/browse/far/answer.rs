@@ -27,7 +27,7 @@ const CHANGED: &str = "That list just changed. Try again.";
 /// The controlled app's side of its controllers.
 pub struct Answering {
     /// Different for every run of the app.
-    boot: u64,
+    pub(super) boot: u64,
     seq: u64,
     notes: VecDeque<(u64, Note)>,
     /// The newest note's number.

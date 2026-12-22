@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, never};
 
-use super::{API, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
+use super::{API, BUSY, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::browse::far::Seen;
@@ -297,6 +297,13 @@ impl Link {
             if asked_by.code == self.client.locked().code {
                 h.lost = Some(format!("{} has a new code", self.name));
             }
+            return;
+        }
+        if e == BUSY {
+            h.lost = Some(format!(
+                "{} went into remote control mode itself",
+                self.name
+            ));
             return;
         }
         let since = *h.failing.get_or_insert_with(Instant::now);

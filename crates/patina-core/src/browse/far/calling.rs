@@ -1,11 +1,13 @@
 //! Getting to another player, and what this device's own app still sees to
 //! while that one is on screen.
 
+use std::sync::atomic::Ordering;
+
 use crossbeam_channel::{Receiver, bounded};
 
 use super::Browser;
-use crate::control::WRONG_CODE;
 use crate::control::link::{Connected, connect};
+use crate::control::{BUSY, WRONG_CODE};
 
 /// A player being called on, off the front end's thread.
 pub(in crate::browse) struct Call {
@@ -17,7 +19,7 @@ pub(in crate::browse) struct Call {
 
 /// What came of calling on a player.
 pub enum Called {
-    /// It answered: its app is [`Browser::controlling`] this.
+    /// It answered: [`Browser::go_over`] to it.
     Ready(Box<Connected>),
     /// That's not its code. Ask the person for it.
     WrongCode { addr: String, name: String },
@@ -50,6 +52,10 @@ impl Browser {
             addr, code, name, ..
         } = self.call.take()?;
         match r {
+            Ok(c) if c.first.boot == self.answering.boot => {
+                self.error("That's this player itself");
+                None
+            }
             Ok(c) => {
                 self.remember_player(&c.link.addr(), &code);
                 Some(Called::Ready(Box::new(c)))
@@ -59,10 +65,29 @@ impl Browser {
                 Some(Called::WrongCode { addr, name })
             }
             Err(e) => {
-                self.error(format!("Can't control {name}: {e}"));
+                let first = if e == BUSY {
+                    ". Exit that there first"
+                } else {
+                    ""
+                };
+                self.error(format!("Can't control {name}: {e}{first}"));
                 None
             }
         }
+    }
+
+    /// Go over to a player that answered. What this gives stands for its
+    /// app, to show in place of this one's until [`Self::come_back`]. In
+    /// the meantime nobody controls this player, and whoever did is told:
+    /// players controlling each other, or a ring of them, can't happen.
+    pub fn go_over(&mut self, to: Connected) -> Browser {
+        self.away.store(true, Ordering::Relaxed);
+        Browser::controlling(to)
+    }
+
+    /// Back from another player.
+    pub fn come_back(&mut self) {
+        self.away.store(false, Ordering::Relaxed);
     }
 
     /// Keep this device's own app going behind `far`, the one it controls,

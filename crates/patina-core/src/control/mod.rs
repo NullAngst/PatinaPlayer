@@ -55,6 +55,10 @@ pub const API: u32 = 3;
 const SERVICE: &str = "_patinaplayer._tcp.local.";
 /// What the server says to the wrong code.
 pub const WRONG_CODE: &str = "wrong code";
+/// What a player says that's controlling another one itself. Nobody
+/// controls it meanwhile: two that controlled each other would go round in
+/// circles, and so would a longer ring.
+pub const BUSY: &str = "it's in remote control mode itself";
 /// The most a player takes from someone who hasn't shown they have its
 /// code, or the other way round: half a key, or the message that shows it.
 const STRANGER_MAX: usize = 1024;

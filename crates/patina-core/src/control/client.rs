@@ -9,8 +9,8 @@ use serde::Serialize;
 
 use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
 use super::sealed::{End, Keys, Pairing};
+use super::{BUSY, WRONG_CODE, machine_name};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
-use super::{WRONG_CODE, machine_name};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
 use crate::http_server::percent_encode;
@@ -311,6 +311,7 @@ fn check(status: u16) -> Result<(), String> {
     match status {
         200..=299 => Ok(()),
         401 => Err(WRONG_CODE.into()),
+        409 => Err(BUSY.into()),
         429 => Err("too many wrong codes: wait a minute".into()),
         s => Err(format!("it answered {s}")),
     }

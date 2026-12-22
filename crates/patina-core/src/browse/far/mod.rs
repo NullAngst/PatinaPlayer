@@ -20,6 +20,10 @@
 //!
 //! There's one app and one view: what's opened from the controller opens
 //! on the controlled player's own screen too.
+//!
+//! A player that's controlling another one can't be controlled itself
+//! ([`Browser::go_over`]), so there are never two that control each other,
+//! nor a ring of them.
 
 use std::collections::BTreeMap;
 

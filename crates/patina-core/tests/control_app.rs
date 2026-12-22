@@ -524,6 +524,70 @@ fn it_says_when_the_other_player_is_gone() {
     assert!(start.elapsed() < Duration::from_secs(10));
 }
 
+/// A player that's controlling another one isn't controlled itself.
+/// Otherwise two could control each other, or more go round in a ring.
+#[test]
+fn a_player_over_at_another_one_isnt_controlled() {
+    let (a, b) = (Host::start(), Host::start());
+    let go = |from: &Host, to: &Host| {
+        let there = connect(&to.addr, CODE).unwrap();
+        from.on(|b| b.go_over(there))
+    };
+    let mut before = a.control();
+    let far = go(&a, &b);
+    // Not by the one it controls, nor anyone else, nor bit by bit.
+    let no = connect(&a.addr, CODE).err().unwrap();
+    assert_eq!(no, patina_core::control::BUSY);
+    let c = Client::new(&a.addr, CODE).unwrap();
+    let skip = c.send(&patina_core::control::Cmd::Next {});
+    assert_eq!(skip.unwrap_err(), patina_core::control::BUSY);
+    assert!(c.sound(0).is_err());
+    // It doesn't say so to a stranger.
+    let wrong = connect(&a.addr, "11111111").err();
+    assert_eq!(wrong.as_deref(), Some(patina_core::control::WRONG_CODE));
+    // Whoever controlled it already is told, and goes back.
+    until(&mut before, "it to notice", |b| b.far_over().is_some());
+    let why = before.far_over().unwrap();
+    assert!(
+        why.contains("went into remote control mode itself"),
+        "{why}"
+    );
+    // The one it controls is as open as ever.
+    assert!(connect(&b.addr, CODE).is_ok());
+    assert!(far.far_over().is_none());
+
+    drop(far);
+    a.on(|b| b.come_back());
+    assert!(connect(&a.addr, CODE).is_ok());
+
+    // Both at the same moment, each let in before the other went over.
+    let (to_a, to_b) = (connect(&a.addr, CODE), connect(&b.addr, CODE));
+    let (to_a, to_b) = (to_a.unwrap(), to_b.unwrap());
+    let mut from_a = a.on(|x| x.go_over(to_b));
+    let mut from_b = b.on(|x| x.go_over(to_a));
+    until(&mut from_a, "one end", |x| x.far_over().is_some());
+    until(&mut from_b, "the other", |x| x.far_over().is_some());
+}
+
+/// Its own address, typed in: that would be the smallest ring of all.
+#[test]
+fn a_player_doesnt_control_itself() {
+    let h = Host::start();
+    let addr = h.addr.clone();
+    h.on(move |b| b.call_player(&addr, CODE, "me"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut said = Vec::new();
+    while !said.iter().any(|n: &String| n.contains("itself")) {
+        assert!(Instant::now() < deadline, "{said:?}");
+        assert!(h.on(|b| b.called().is_none()));
+        said.extend(h.on(notes));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // It isn't kept as the one to offer next time.
+    assert!(h.on(|b| b.config.remote.control.is_none()));
+    assert!(h.control().is_far(), "others still can");
+}
+
 /// A PatinaPlayer from before all of this answers "hello" without saying
 /// what it speaks.
 #[test]

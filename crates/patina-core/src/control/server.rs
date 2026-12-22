@@ -14,7 +14,9 @@ use super::door::Door;
 use super::envelope::{SEALED, pack_answer, unpack_request};
 use super::machine_name;
 use super::sealed::Keys;
-use super::{API, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync, WRONG_CODE};
+use super::{
+    API, BUSY, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync, WRONG_CODE,
+};
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::http_server::{self, Conn, Request};
@@ -56,6 +58,8 @@ pub struct App {
     pub waker: Waker,
     /// The library's file, for artists' pictures.
     pub library: PathBuf,
+    /// This player is controlling another one, so nobody controls it.
+    pub away: Arc<AtomicBool>,
 }
 
 /// Connections at once. A controller keeps up to five open: for commands,
@@ -311,6 +315,10 @@ fn route(req: &Request, ctx: &ServerCtx) -> Answer {
         None => text("503 Service Unavailable", "the app is busy"),
     };
     let bad = |e: serde_json::Error| text("400 Bad Request", e.to_string());
+    // Asked every time, so it goes for whoever was in already too.
+    if ctx.app.away.load(Ordering::Relaxed) && req.path != "/api/hello" {
+        return text("409 Conflict", BUSY);
+    }
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/hello") => json(&hello(ctx)),
         ("POST", "/api/state") => match serde_json::from_slice::<Sync>(&req.body) {

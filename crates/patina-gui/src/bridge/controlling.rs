@@ -91,7 +91,8 @@ impl State {
     fn enter_remote(&mut self, ui: &AppWindow, other: Connected) {
         self.keep_scroll(ui);
         let name = other.link.name().to_string();
-        let b = std::mem::replace(&mut self.b, Browser::controlling(other));
+        let far = self.b.go_over(other);
+        let b = std::mem::replace(&mut self.b, far);
         // The visualizer draws from the other player from here on.
         b.player.scope().set_on(false);
         self.home = Some(Home {
@@ -109,6 +110,7 @@ impl State {
         let Some(h) = self.home.take() else { return };
         let name = self.there().unwrap_or_default();
         self.b = h.b;
+        self.b.come_back();
         self.scroll_mem = h.scroll_mem;
         self.queue_sel = h.queue_sel;
         self.app_changed(ui);

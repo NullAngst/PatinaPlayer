@@ -28,6 +28,7 @@ fn app() -> (App, crossbeam_channel::Receiver<Ask>) {
         asks,
         waker: Default::default(),
         library: Default::default(),
+        away: Default::default(),
     };
     (app, rx)
 }

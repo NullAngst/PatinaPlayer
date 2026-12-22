@@ -157,7 +157,8 @@ impl App {
     /// Put another player's app on this screen.
     fn enter_remote(&mut self, other: Connected) {
         let name = other.link.name().to_string();
-        let b = std::mem::replace(&mut self.b, Browser::controlling(other));
+        let far = self.b.go_over(other);
+        let b = std::mem::replace(&mut self.b, far);
         self.home = Some(Home {
             b,
             queue_sel: self.queue_sel,
@@ -173,6 +174,7 @@ impl App {
             return self.b.note("This is this device's own player already");
         };
         let far = std::mem::replace(&mut self.b, h.b);
+        self.b.come_back();
         self.queue_sel = h.queue_sel;
         self.app_changed();
         let name = far.link().map(|l| l.name().to_string());
@@ -338,6 +340,30 @@ mod tests {
                 assert_eq!(b[(from as u16 + 1, 0)].fg, app.theme.remote);
             }
         }
+    }
+
+    #[test]
+    fn nobody_controls_it_meanwhile() {
+        // Call on `at`, which answers in between.
+        fn call(at: &mut Browser) -> Result<Box<Connected>, String> {
+            let addr = format!("127.0.0.1:{}", at.remote_port().unwrap());
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            std::thread::spawn(move || tx.send(connect(&addr, CODE).map(Box::new)));
+            loop {
+                at.poll();
+                if let Ok(r) = rx.recv_timeout(Duration::from_millis(5)) {
+                    return r;
+                }
+            }
+        }
+        let mut app = App::new(browser(true), ArtView::new(crate::art::Mode::Off));
+        app.enter_remote(*call(&mut browser(true)).unwrap());
+        assert_eq!(
+            call(app.home_mut()).err().as_deref(),
+            Some(patina_core::control::BUSY)
+        );
+        app.exit_remote();
+        assert!(call(app.home_mut()).is_ok());
     }
 
     #[test]

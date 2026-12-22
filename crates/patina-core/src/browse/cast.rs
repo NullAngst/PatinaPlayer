@@ -120,6 +120,7 @@ impl Browser {
                 asks: self.remote_asks.0.clone(),
                 waker: self.remote_waker.clone(),
                 library: self.settings_info.db_path.clone(),
+                away: self.away.clone(),
             },
         ) {
             Ok(s) => self.remote_server = Some(s),
