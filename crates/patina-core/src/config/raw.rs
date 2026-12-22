@@ -51,6 +51,7 @@ pub(super) struct RawRemote {
     pub(super) enabled: Option<bool>,
     pub(super) port: Option<u16>,
     pub(super) code: Option<String>,
+    pub(super) stream_to_controller: Option<bool>,
     pub(super) control: Option<String>,
     pub(super) control_code: Option<String>,
 }

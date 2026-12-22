@@ -195,6 +195,8 @@ pub enum Key {
     RemoteCode,
     /// Find another player to control. The window does it.
     ControlAnother,
+    /// Play on whoever starts controlling this one.
+    RemoteStream,
     /// A PEM file of CAs to trust too.
     CaFile,
     /// Android: trust certificates installed on the phone.

@@ -30,6 +30,8 @@ pub struct RemoteConfig {
     pub port: u16,
     /// What they have to give. Made up when it's first turned on.
     pub code: String,
+    /// Play on the one that controls this one from when it starts to.
+    pub stream_to_controller: bool,
     /// The player this one controlled last, "host:port", and its code.
     pub control: Option<String>,
     pub control_code: String,
@@ -44,6 +46,7 @@ impl Default for RemoteConfig {
             enabled: false,
             port: REMOTE_PORT,
             code: String::new(),
+            stream_to_controller: false,
             control: None,
             control_code: String::new(),
         }

@@ -159,6 +159,7 @@ impl Player {
             snapshot: snapshot.clone(),
             queue: queue.clone(),
             scope: scope.clone(),
+            outlet: Arc::default(),
             guess: Some(guess.clone()),
         };
         let other = StandIn {

@@ -279,6 +279,7 @@ export component NowPlayingPhone inherits Rectangle {
 
     // Playing on another device: the cast button lights up.
     in property <bool> casting;
+    in property <string> cast-name;
     callback cast;
     // A podcast's speed ("1.5x trim"); empty for music.
     in property <string> speed-label;
@@ -761,7 +762,7 @@ export component NowPlayingPhone inherits Rectangle {
                     height: 44px;
                     icon: Icons.cast;
                     icon-size: 20px;
-                    tip: root.casting ? "Playing on another device" : "Play on another device";
+                    tip: root.casting ? "Playing on " + root.cast-name : "Play on another device";
                     active: root.casting;
                     clicked => { root.cast(); }
                 }

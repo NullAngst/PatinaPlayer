@@ -28,19 +28,19 @@ pub enum Action {
 #[cfg(target_os = "android")]
 mod stand_in {
     use super::Action;
-    use patina_core::{Player, Snapshot};
+    use patina_core::browse::far::Heard;
 
     pub struct Desktop;
 
     impl Desktop {
-        pub fn start(_player: Player, _tray: bool) -> Self {
+        pub fn start(_heard: Heard, _tray: bool) -> Self {
             Desktop
         }
         pub fn has_tray(&self) -> bool {
             false
         }
         pub fn set_tray(&mut self, _on: bool) {}
-        pub fn tick(&mut self, _snap: &Snapshot) -> Vec<Action> {
+        pub fn tick(&mut self, _heard: Heard) -> Vec<Action> {
             Vec::new()
         }
     }
@@ -52,8 +52,9 @@ mod linux {
 
     use crossbeam_channel::{Receiver, Sender, unbounded};
     use ksni::blocking::{Handle, TrayMethods};
+    use patina_core::browse::far::Heard;
     use patina_core::mpris::{Abilities, Mpris, Request};
-    use patina_core::{Command, PlayState, Player, Snapshot};
+    use patina_core::{Command, PlayState};
 
     pub struct Desktop {
         mpris: Option<(Mpris, Receiver<Request>)>,
@@ -65,12 +66,12 @@ mod linux {
         tray_tx: Sender<Action>,
         /// What the tray shows now, so it's only touched on a change.
         shown: (PlayState, String),
-        player: Player,
+        heard: Heard,
     }
 
     impl Desktop {
-        pub fn start(player: Player, tray: bool) -> Self {
-            let mpris = match Mpris::start(player.clone(), Abilities { raise: true }) {
+        pub fn start(heard: Heard, tray: bool) -> Self {
+            let mpris = match Mpris::start(heard.clone(), Abilities { raise: true }) {
                 Ok(m) => Some(m),
                 Err(e) => {
                     log::info!("no MPRIS (media keys, panel widget): {e}");
@@ -85,7 +86,7 @@ mod linux {
                 tray_rx,
                 tray_tx,
                 shown: (PlayState::Stopped, String::new()),
-                player,
+                heard,
             };
             if tray {
                 d.start_tray();
@@ -95,7 +96,7 @@ mod linux {
 
         fn start_tray(&mut self) {
             let t = Tray {
-                player: self.player.clone(),
+                heard: self.heard.clone(),
                 actions: self.tray_tx.clone(),
                 state: PlayState::Stopped,
                 title: String::new(),
@@ -126,16 +127,12 @@ mod linux {
             }
         }
 
-        /// Publish the player's state, and collect what was asked of the window.
-        pub fn tick(&mut self, snap: &Snapshot) -> Vec<Action> {
+        /// Publish the state of the player that's `heard`, and collect what
+        /// was asked of the window.
+        pub fn tick(&mut self, heard: Heard) -> Vec<Action> {
             let mut out = Vec::new();
             if let Some((m, rx)) = &mut self.mpris {
-                let (len, next) = {
-                    let q = self.player.queue();
-                    let next = snap.current.is_some_and(|c| q.upcoming(c).is_some());
-                    (q.len(), next)
-                };
-                m.update(snap, len, next);
+                m.update(&heard);
                 for r in rx.try_iter() {
                     out.push(match r {
                         Request::Raise => Action::Show,
@@ -144,7 +141,10 @@ mod linux {
                 }
             }
             out.extend(self.tray_rx.try_iter());
+            let other = !self.heard.player.is(&heard.player);
+            self.heard = heard;
             if let Some(h) = &self.tray {
+                let snap = self.heard.player.snapshot();
                 let title = match &snap.track {
                     Some(t) => match &t.artist {
                         Some(a) => format!("{} · {a}", t.display_title()),
@@ -153,9 +153,10 @@ mod linux {
                     None => String::new(),
                 };
                 let now = (snap.state, title);
-                if now != self.shown {
+                if other || now != self.shown {
                     self.shown = now.clone();
                     h.update(|t| {
+                        t.heard = self.heard.clone();
                         t.state = now.0;
                         t.title = now.1;
                     });
@@ -168,7 +169,7 @@ mod linux {
     /// The tray icon. Play, pause, next and back go straight to the player;
     /// showing the window and quitting go back to the UI thread.
     struct Tray {
-        player: Player,
+        heard: Heard,
         actions: Sender<Action>,
         state: PlayState,
         title: String,
@@ -217,7 +218,7 @@ mod linux {
 
         /// Middle click: play or pause, the way most players do it.
         fn secondary_activate(&mut self, _x: i32, _y: i32) {
-            self.player.send(Command::TogglePause);
+            self.heard.player.send(Command::TogglePause);
         }
 
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -248,10 +249,10 @@ mod linux {
                 } else {
                     "Play"
                 },
-                |t| t.player.send(Command::TogglePause),
+                |t| t.heard.player.send(Command::TogglePause),
             ));
-            v.push(item("Next", |t| t.player.send(Command::Next)));
-            v.push(item("Back", |t| t.player.send(Command::Back)));
+            v.push(item("Next", |t| t.heard.player.send(Command::Next)));
+            v.push(item("Back", |t| t.heard.player.send(Command::Back)));
             v.push(ksni::MenuItem::Separator);
             v.push(item("Show PatinaPlayer", |t| {
                 let _ = t.actions.send(Action::Show);

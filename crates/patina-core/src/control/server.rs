@@ -14,11 +14,10 @@ use super::door::Door;
 use super::envelope::{SEALED, pack_answer, unpack_request};
 use super::machine_name;
 use super::sealed::Keys;
-use super::{
-    API, BUSY, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync, WRONG_CODE,
-};
+use super::{BUSY, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync, WRONG_CODE};
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
+use crate::cast::{Kind, Target};
 use crate::http_server::{self, Conn, Request};
 use crate::locks::LockExt;
 use crate::player::Player;
@@ -62,8 +61,8 @@ pub struct App {
     pub away: Arc<AtomicBool>,
 }
 
-/// Connections at once. A controller keeps up to five open: for commands,
-/// for news, for the visualizer and two for covers.
+/// Connections at once. A controller keeps up to six open: for commands,
+/// for news, for the sound, for the visualizer and two for covers.
 const MAX_CONNS: usize = 16;
 /// The biggest body: a cover someone picked, or a long list of songs for
 /// a playlist. Only taken from whoever has the code.
@@ -154,6 +153,24 @@ impl Server {
     pub fn set_code(&self, code: &str) {
         self.ctx.door.set_code(code);
     }
+
+    /// Who's controlling this player now, as devices to play on.
+    pub fn controllers(&self) -> Vec<Target> {
+        if self.ctx.app.away.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        let all = self.ctx.door.controllers().into_iter();
+        all.map(|(id, name)| controller(id, name)).collect()
+    }
+}
+
+/// The controller called `name`, as a device to play on.
+pub(super) fn controller(id: String, name: String) -> Target {
+    Target {
+        kind: Kind::Controller,
+        name,
+        addr: id,
+    }
 }
 
 fn advertise(name: &str, port: u16) -> Option<(mdns_sd::ServiceDaemon, String)> {
@@ -219,7 +236,7 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
         let Some(mut req) = conn.head() else { return };
         let answer = match req.path.as_str() {
             // Who's there: no code needed, so a list can show the name.
-            "/api/hello" => Err(json(&hello(ctx))),
+            "/api/hello" => Err(json(&Hello::from(&ctx.name, ""))),
             "/api/pair" => {
                 if conn.body(&mut req, STRANGER_MAX).is_none() {
                     return;
@@ -253,14 +270,6 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
         if !http_server::respond_and_stay(&sock, &req, stay, status, kind, &body) {
             return http_server::part(&sock);
         }
-    }
-}
-
-fn hello(ctx: &ServerCtx) -> Hello {
-    Hello {
-        app: "PatinaPlayer".into(),
-        name: ctx.name.clone(),
-        api: API,
     }
 }
 
@@ -300,7 +309,7 @@ fn unseal(
     };
     ctx.door.proved(id);
     let (status, kind, body) = match unpack_request(said) {
-        Some(req) => route(&req, ctx),
+        Some(req) => route(&req, id, ctx),
         None => text("400 Bad Request", ""),
     };
     match keys.reply(n, pack_answer(status, kind, body)) {
@@ -309,7 +318,8 @@ fn unseal(
     }
 }
 
-fn route(req: &Request, ctx: &ServerCtx) -> Answer {
+/// Do what someone with the code asks, by way of pairing `id`.
+fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
     let reply = |r: Option<Reply>| match r {
         Some(r) => json(&r),
         None => text("503 Service Unavailable", "the app is busy"),
@@ -320,7 +330,19 @@ fn route(req: &Request, ctx: &ServerCtx) -> Answer {
         return text("409 Conflict", BUSY);
     }
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/api/hello") => json(&hello(ctx)),
+        ("POST", "/api/hello") => match serde_json::from_slice::<Hello>(&req.body) {
+            Ok(who) => {
+                ctx.door.introduce(id, &who.id, &who.name);
+                json(&Hello::from(&ctx.name, ""))
+            }
+            Err(e) => bad(e),
+        },
+        ("POST", "/api/bye") => {
+            ctx.door.leave(id);
+            // The app may be playing on it.
+            ctx.app.waker.wake();
+            json(&serde_json::json!({ "ok": true }))
+        }
         ("POST", "/api/state") => match serde_json::from_slice::<Sync>(&req.body) {
             Ok(sync) => reply(ctx.ask(None, sync)),
             Err(e) => bad(e),
@@ -359,6 +381,17 @@ fn route(req: &Request, ctx: &ServerCtx) -> Answer {
             }
         }
         ("GET", "/api/scope") => ("200 OK", SEALED, sound(req, ctx.player.scope())),
+        ("GET", "/api/stream") => {
+            let (from, frames) = (number(req, "from"), number(req, "frames"));
+            let piece = ctx.door.who(id).and_then(|who| {
+                let outlet = ctx.player.outlet();
+                outlet.take(&who, from, frames as usize, &ctx.stop)
+            });
+            match piece {
+                Some(p) => ("200 OK", "audio/pcm", p.to_bytes()),
+                None => text("404 Not Found", "it doesn't play there"),
+            }
+        }
         _ => text("404 Not Found", ""),
     }
 }
@@ -393,10 +426,13 @@ fn art_file(req: &Request, ctx: &ServerCtx) -> Option<(Vec<u8>, &'static str)> {
 /// The sound that went out since the sample the other side has up to, for
 /// its visualizer.
 fn sound(req: &Request, scope: &Scope) -> Vec<u8> {
-    let from = req
-        .param("from")
-        .and_then(|s| String::from_utf8(s).ok()?.parse::<u64>().ok())
-        .unwrap_or(0);
     scope.watch(Duration::from_secs(2));
-    scope.since(from).to_bytes()
+    scope.since(number(req, "from")).to_bytes()
+}
+
+/// A number from the query string, 0 without one.
+fn number(req: &Request, name: &str) -> u64 {
+    req.param(name)
+        .and_then(|s| String::from_utf8(s).ok()?.parse().ok())
+        .unwrap_or(0)
 }

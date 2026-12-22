@@ -13,9 +13,10 @@ use crossbeam_channel::Sender;
 use patina_core::browse::{
     Activated, Browser, Change, Control, Item, Key, Note, Section, SettingsInfo, SideEntry, Startup,
 };
+use patina_core::cast::Kind;
 use patina_core::config::{Config, LibraryConfig, Station};
 use patina_core::control::link::connect;
-use patina_core::control::{Client, Picture};
+use patina_core::control::{Client, Cmd, Picture};
 use patina_core::library::Library;
 use patina_core::scrobble::{LastFmSetup, ScrobbleService};
 use patina_core::secrets::Secrets;
@@ -685,4 +686,205 @@ fn a_closing_connection_says_so() {
         assert!(no.contains("Connection: close"), "{no}");
         assert!(no.ends_with("pair again"), "{no}");
     }
+}
+
+/// Queue the album on `h` and press play.
+fn start_album(h: &Host) {
+    let root = h.root.clone();
+    h.on(move |b| {
+        let song = |n| root.join(format!("Nirvana/Bleach/0{n}.flac"));
+        b.player.send(Command::SetQueue {
+            paths: (1..=3).map(song).collect(),
+            start: 0,
+        });
+    });
+}
+
+/// The same, and wait for it to play.
+fn play_album(h: &Host) {
+    start_album(h);
+    wait(h, "it to play", |b| {
+        let s = b.player.snapshot();
+        s.state == PlayState::Playing && s.position > Duration::ZERO
+    });
+}
+
+/// Until `f` holds on the controlled player.
+fn wait(h: &Host, what: &str, f: impl Fn(&Browser) -> bool + Copy + Send + 'static) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !h.on(move |b| f(b)) {
+        assert!(Instant::now() < deadline, "waited too long for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn state(h: &Host) -> PlayState {
+    h.on(|b| b.player.snapshot().state)
+}
+
+/// The controllers in the list of devices to play on, as they're called
+/// there.
+fn controllers(b: &Browser) -> Vec<String> {
+    let all = b.cast_targets().into_iter();
+    all.filter(|t| t.kind == Kind::Controller)
+        .map(|t| b.cast_label(&t))
+        .collect()
+}
+
+/// Every frame gets across, once and in order, and is what was played.
+#[test]
+fn the_sound_comes_across_whole() {
+    let h = Host::start();
+    let c = Client::new(&h.addr, CODE).unwrap();
+    let me = c.me();
+    let cast = |t| c.send(&Cmd::CastTo { t }).unwrap();
+    assert_eq!(c.stream(0, 100), Ok(None), "it plays there");
+    cast(Some(me.clone()));
+    wait(&h, "the move", |b| b.casting().is_some());
+    start_album(&h);
+
+    let (mut pcm, mut from) = (Vec::new(), 0);
+    while pcm.len() < 48_000 * 2 {
+        let p = c.stream(from, 9_600).unwrap().expect("it plays here");
+        assert!(p.start == from || pcm.is_empty(), "nothing's missing");
+        from = p.end();
+        let samples = p.pcm.chunks_exact(2);
+        pcm.extend(samples.map(|b| i16::from_le_bytes([b[0], b[1]])));
+    }
+    // A 440 Hz tone. With each sample and the one before it, the next one
+    // of a sine can only be one thing.
+    let left: Vec<f64> = pcm.iter().step_by(2).map(|&s| f64::from(s)).collect();
+    let turn = 2.0 * (std::f64::consts::TAU * 440.0 / 48_000.0).cos();
+    let off = |w: &[f64]| (w[2] - (turn * w[1] - w[0])).abs();
+    let after_the_start = left[4_800..].windows(3);
+    let worst = after_the_start.map(off).fold(0.0, f64::max);
+    assert!(worst < 8.0, "off by {worst}");
+    assert!(left.iter().any(|&s| s > 1_000.0), "it's silent");
+
+    // Paused, there's nothing to wait for but the next thing to play.
+    c.send(&Cmd::Pause {}).unwrap();
+    let mut last = c.stream(from, 9_600).unwrap().unwrap();
+    while !last.pcm.is_empty() {
+        last = c.stream(last.end(), 9_600).unwrap().unwrap();
+    }
+    c.send(&Cmd::Play {}).unwrap();
+    let on = c.stream(last.end(), 9_600).unwrap().unwrap();
+    assert!(on.rested && on.start == last.end() && !on.pcm.is_empty());
+
+    // Someone else doesn't get it, and neither does this one after.
+    let other = Client::new(&h.addr, CODE).unwrap();
+    assert_eq!(other.stream(0, 100), Ok(None));
+    cast(None);
+    wait(&h, "the way back", |b| b.casting().is_none());
+    assert_eq!(c.stream(on.end(), 100), Ok(None));
+
+    // It's not a device to play on for a player that isn't there.
+    c.bye();
+    assert!(c.stream(0, 100).is_err(), "it's done");
+    h.on(move |b| b.cast_to(Some(me)));
+    assert!(h.on(|b| b.casting().is_none()));
+    assert!(h.on(notes).iter().any(|n| n.contains("isn't controlling")));
+}
+
+/// The choice is there while there's a controller, on both ends, and the
+/// sound comes back when it leaves.
+#[test]
+fn it_plays_on_the_controller_while_thats_there() {
+    let (h, me) = (Host::start(), Host::start());
+    assert!(h.on(|b| controllers(b)).is_empty());
+    play_album(&h);
+    let go = || {
+        let there = connect(&h.addr, CODE).unwrap();
+        let mut far = me.on(|b| b.go_over(there));
+        until(&mut far, "the choice", |b| !controllers(b).is_empty());
+        far
+    };
+    let mut far = go();
+    let (here, there) = (controllers(&far), h.on(|b| controllers(b)));
+    assert!(here.len() == 1 && here[0].starts_with("This device"));
+    assert!(there.len() == 1 && there[0].ends_with("Remote control"));
+
+    let target = far.cast_targets().remove(0);
+    far.cast_to(Some(target.clone()));
+    until(&mut far, "the sound", |b| b.plays_here());
+    assert_eq!(far.casting(), Some(target));
+    let at = h.on(|b| b.player.snapshot().position);
+    std::thread::sleep(Duration::from_millis(600));
+    let gone = h.on(|b| b.player.snapshot().position) - at;
+    assert!(
+        gone > Duration::from_millis(300) && gone < Duration::from_millis(1_200),
+        "it isn't played at its own pace: {gone:?}"
+    );
+    // What it had playing goes on, back there.
+    drop(far);
+    wait(&h, "the way back", |b| b.casting().is_none());
+    assert_eq!(state(&h), PlayState::Playing);
+    assert!(h.on(|b| controllers(b)).is_empty());
+
+    // What was only ever heard here doesn't start playing there.
+    me.on(|b| b.come_back());
+    h.on(|b| b.player.send(Command::Pause));
+    wait(&h, "the pause", |b| {
+        b.player.snapshot().state == PlayState::Paused
+    });
+    let mut far = go();
+    let target = far.cast_targets().remove(0);
+    far.cast_to(Some(target));
+    far.player.send(Command::Play);
+    until(&mut far, "the sound", |b| {
+        b.plays_here() && h.on(|b| b.player.snapshot().state) == PlayState::Playing
+    });
+    drop(far);
+    wait(&h, "the way back", |b| b.casting().is_none());
+    wait(&h, "the pause", |b| {
+        b.player.snapshot().state == PlayState::Paused
+    });
+}
+
+/// Set to, it plays on whoever starts controlling it. What that one was
+/// playing itself waits.
+#[test]
+fn it_can_play_on_the_controller_from_the_start() {
+    let (h, me) = (Host::start(), Host::start());
+    play_album(&h);
+    play_album(&me);
+    let there = connect(&h.addr, CODE).unwrap();
+    let mut far = me.on(|b| b.go_over(there));
+    until(&mut far, "the choice", |b| !controllers(b).is_empty());
+    assert!(far.casting().is_none(), "off unless it's turned on");
+    open(&mut far, Section::Settings);
+    far.change_setting(&Key::RemoteStream, Change::Step(1));
+    assert!(h.on(|b| b.config.remote.stream_to_controller));
+    let file = std::fs::read_to_string(&h.config).unwrap();
+    assert!(file.contains("stream_to_controller = true"), "{file}");
+    // It's the last of the ones about other devices.
+    far.set_settings_groups(true);
+    until(&mut far, "the rows", |b| {
+        let mut rows = b.level().into_iter().flat_map(|l| &l.items);
+        let last = rows.find(|i| matches!(i, Item::Setting(s) if s.key == Key::RemoteStream));
+        last.is_some() && !matches!(rows.next(), Some(Item::Setting(_)))
+    });
+    drop(far);
+    me.on(|b| b.come_back());
+    assert_eq!(state(&me), PlayState::Playing);
+
+    // The front end polls both, from the one that stays behind.
+    let there = connect(&h.addr, CODE).unwrap();
+    let far = me.on(|b| {
+        let mut far = b.go_over(there);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !far.plays_here() || b.player.snapshot().state != PlayState::Paused {
+            assert!(Instant::now() < deadline, "its own should wait");
+            assert_eq!(b.poll_behind(&mut far), None);
+            far.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        far
+    });
+    assert_eq!(state(&h), PlayState::Playing);
+    drop(far);
+    me.on(|b| b.come_back());
+    wait(&me, "its own to go on", |b| {
+        b.player.snapshot().state == PlayState::Playing
+    });
 }

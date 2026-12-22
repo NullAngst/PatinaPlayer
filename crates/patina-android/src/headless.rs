@@ -140,6 +140,6 @@ fn run(calls: mpsc::Receiver<Call>, asked: mpsc::Sender<Call>) {
         if jni_glue::take_newly_granted() {
             b.rescan();
         }
-        media.report(&b.player);
+        media.report(&b.heard());
     }
 }

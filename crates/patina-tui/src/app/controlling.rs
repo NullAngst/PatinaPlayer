@@ -5,11 +5,10 @@
 //! Drawing and keys don't know which of the two is showing. They ask
 //! [`App::b`], which is either this device's own browser or one standing
 //! for the other player's (see `patina_core::browse::far`). What belongs
-//! to this device either way (its colours, media keys) goes through
-//! [`App::home`].
+//! to this device either way (its colours) goes through [`App::home`].
 
 use super::*;
-use patina_core::browse::far::Called;
+use patina_core::browse::far::{Called, Heard};
 use patina_core::control::Found as Player;
 use patina_core::control::link::Connected;
 
@@ -74,6 +73,16 @@ impl App {
 
     pub fn home_mut(&mut self) -> &mut Browser {
         self.home.as_mut().map_or(&mut self.b, |h| &mut h.b)
+    }
+
+    /// The player that's heard on this device, for the media keys: its
+    /// own, or the one it controls while that plays here.
+    pub(super) fn heard(&self) -> Heard {
+        if self.b.plays_here() {
+            self.b.heard()
+        } else {
+            self.home().heard()
+        }
     }
 
     /// Players on this network, to pick one.

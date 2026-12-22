@@ -26,6 +26,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use patina_core::browse::far::Heard;
 use patina_core::session::{Options, Session};
 use patina_core::track::MediaKind;
 use patina_core::{PlayState, Player};
@@ -111,16 +112,23 @@ fn android_main(app: AndroidApp) {
     // Back with nowhere to go back to leaves the music playing.
     bridge.on_back_out(jni_glue::move_to_back);
 
-    // The media session and notification follow the player.
+    // The media session and notification follow the player that's heard:
+    // another device's, while that plays on this one.
     let media = slint::Timer::default();
     let mut m = Media::new();
-    let p = player.clone();
+    let mut last = player;
     let b = bridge.clone();
     media.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(250),
         move || {
-            m.report(&p);
+            let heard = b.heard();
+            if !heard.player.is(&last) {
+                last = heard.player.clone();
+                jni_glue::set_player(last.clone());
+                m = Media::new();
+            }
+            m.report(&heard);
             // The permission to read music just came in: look again.
             if jni_glue::take_newly_granted() {
                 b.rescan();
@@ -316,7 +324,8 @@ impl Media {
         jni_glue::on_queue(&items, current);
     }
 
-    pub(crate) fn report(&mut self, p: &Player) {
+    pub(crate) fn report(&mut self, heard: &Heard) {
+        let p = &heard.player;
         let snap = p.snapshot();
         let state = match snap.state {
             PlayState::Stopped => jni_glue::STOPPED,
@@ -347,9 +356,9 @@ impl Media {
             if let (Some(id), Some(t)) = (id, snap.track.clone())
                 && !t.path.as_os_str().is_empty()
             {
-                let tx = self.art_tx.clone();
+                let (tx, heard) = (self.art_tx.clone(), heard.clone());
                 std::thread::spawn(move || {
-                    if let Some(f) = patina_core::art::cached_file(&t.path, 512) {
+                    if let Some(f) = heard.art_file(&t.path, 512) {
                         let _ = tx.send((id, f));
                     }
                 });

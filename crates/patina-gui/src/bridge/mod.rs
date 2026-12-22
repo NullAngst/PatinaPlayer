@@ -476,7 +476,7 @@ fn date(ts: i64) -> String {
 
 impl State {
     fn new(b: Browser, hide_on_close: Rc<std::cell::Cell<bool>>) -> Self {
-        let desktop = crate::desktop::Desktop::start(b.player.clone(), b.config.desktop.tray);
+        let desktop = crate::desktop::Desktop::start(b.heard(), b.config.desktop.tray);
         Self {
             b,
             home: None,
@@ -635,10 +635,10 @@ impl Bridge {
         self._state.borrow_mut().back_out = Some(Box::new(f));
     }
 
-    /// The player, for the platform glue around the window (Android's media
-    /// session).
-    pub fn player(&self) -> patina_core::Player {
-        self._state.borrow().home().player.clone()
+    /// The player heard on this device, for the platform glue around the
+    /// window (Android's media session).
+    pub fn heard(&self) -> patina_core::browse::far::Heard {
+        self._state.borrow().heard().heard()
     }
 
     /// Look through the library folders and feeds again, as the Rescan
@@ -650,7 +650,9 @@ impl Bridge {
     /// Save the queue to its server if it's a server's, then stop the
     /// player with a fade.
     pub fn shutdown(&self, fade_ms: u32) {
-        patina_core::session::shutdown(self._state.borrow_mut().home_mut(), fade_ms);
+        let mut s = self._state.borrow_mut();
+        s.b.let_go();
+        patina_core::session::shutdown(s.home_mut(), fade_ms);
     }
 }
 

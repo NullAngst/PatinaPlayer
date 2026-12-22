@@ -88,6 +88,9 @@ port = 7373
 # The code the other player asks for, and what encrypts all they say to
 # each other. Made up when you first turn this on.
 code = ""
+# When another player starts controlling this one, play on that one instead
+# of here. "Play on" in the app changes it at any time.
+stream_to_controller = false
 # The player this one last controlled, and its code. Set from the app.
 control = ""
 control_code = ""

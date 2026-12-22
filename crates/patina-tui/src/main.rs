@@ -146,6 +146,7 @@ fn main() -> Result<()> {
         ratatui::crossterm::event::DisableMouseCapture
     );
     ratatui::restore();
+    app.b.let_go();
     patina_core::session::shutdown(app.home_mut(), fade_ms);
     result
 }

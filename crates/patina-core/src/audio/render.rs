@@ -11,11 +11,13 @@
 //! it takes, so it adds no delay and the stream's timing is untouched.
 
 use crate::locks::LockExt;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use rtrb::Consumer;
 
 use super::{SharedRef, StreamFormat};
+use crate::cast::controller::Outlet;
 use crate::dsp::EqRt;
 use crate::dsp::amp::AmpRt;
 use crate::dsp::channel::ChannelRt;
@@ -100,6 +102,28 @@ impl Renderer {
     /// The block the last [`render`](Self::render) call produced.
     pub fn last_block(&self) -> &[f64] {
         &self.buf[..self.last_len]
+    }
+
+    /// There's something to render whether or not anyone wants the sound
+    /// yet: the rest of a fade, or a seek the decoder waits to see done.
+    pub fn is_urgent(&self) -> bool {
+        let s = &*self.shared;
+        s.flush_req.load(Ordering::Acquire) != s.flush_ack.load(Ordering::Relaxed)
+            || (self.fade > 0.0 && !s.playing.load(Ordering::Relaxed))
+    }
+
+    /// The decoder has `frames` frames ready, or no more to come: a block
+    /// of that isn't padded. For an output that takes them faster than
+    /// they play.
+    pub fn has(&self, frames: usize) -> bool {
+        let ready = self.ring.slots() / self.format.channels as usize;
+        ready >= frames + self.limiter.lookahead()
+            || self.shared.end_of_queue.load(Ordering::Acquire)
+    }
+
+    /// Where the sound leaves for a player controlling this one.
+    pub fn outlet(&self) -> Arc<Outlet> {
+        self.shared.outlet.clone()
     }
 
     /// Frames the last [`render`](Self::render) call took from the ring.
@@ -360,7 +384,6 @@ impl Renderer {
 mod tests {
     use super::*;
     use crate::audio::Shared;
-    use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
 
     fn setup() -> (rtrb::Producer<f64>, Renderer, SharedRef) {

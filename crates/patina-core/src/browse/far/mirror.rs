@@ -45,6 +45,8 @@ pub struct Far {
     kept: Vec<(u64, Level)>,
     undo: Option<String>,
     looking: bool,
+    /// It just started answering, here or at its end.
+    pub(super) arrived: bool,
     /// Answers to questions, until something changes over there.
     answers: RefCell<HashMap<String, Value>>,
     side: Side,
@@ -106,6 +108,7 @@ impl Browser {
             kept: Vec::new(),
             undo: None,
             looking: false,
+            arrived: false,
             answers: RefCell::default(),
             side: Side::default(),
             dlna: None,
@@ -329,6 +332,7 @@ impl Browser {
             }
             self.caught_up();
         }
+        self.take_sound();
         let mut moved = false;
         let events: Vec<Event> = self.player.events().try_iter().collect();
         for e in &events {
@@ -376,6 +380,7 @@ impl Browser {
                 boot: r.boot,
                 ..Seen::default()
             };
+            f.arrived = true;
             f.kept.clear();
             f.answers.borrow_mut().clear();
             self.avail = Availability::default();
@@ -385,6 +390,7 @@ impl Browser {
         if let Some(q) = r.queue {
             f.seen.queue = f.other.heard_queue(q, fresh);
         }
+        f.link.plays_on(r.snap.cast.as_ref());
         f.other.heard(r.snap, asked);
         for (n, note) in r.notes {
             if n > f.seen.note {
@@ -448,7 +454,7 @@ impl Browser {
         f.seen.main = v;
         f.has = m.has;
         f.undo = m.undo;
-        f.looking = m.cast.2;
+        f.looking = m.cast.looking;
         *f.answers.borrow_mut() = m
             .facts
             .into_iter()
@@ -497,7 +503,10 @@ impl Browser {
         (self.config.limiter.on, self.config.limiter.ceiling_db) = m.limiter;
         self.config.cast.snapcast = m.snapcast;
         self.stations = m.stations;
-        (self.cast_generation, self.cast_found) = (m.cast.0, m.cast.1);
+        self.config.remote.stream_to_controller = m.stream_to_controller;
+        self.cast_generation = m.cast.generation;
+        self.controllers = m.cast.controllers;
+        self.cast_found = m.cast.found;
         self.show_plex(m.plex.0, m.plex.1);
         self.touch();
     }

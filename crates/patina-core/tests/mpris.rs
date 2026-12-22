@@ -79,13 +79,7 @@ fn tone(dir: &Path, name: &str, secs: f32) -> PathBuf {
 fn pump(m: &mut Mpris, p: &Player, secs: u64, mut done: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < end {
-        let snap = p.snapshot();
-        let (len, next) = {
-            let q = p.queue();
-            let next = snap.current.and_then(|c| q.upcoming(c)).is_some();
-            (q.len(), next)
-        };
-        m.update(&snap, len, next);
+        m.update(&p.clone().into());
         if done() {
             return;
         }
@@ -120,8 +114,13 @@ fn desktop_controls_and_signals() {
         fade_ms: 0,
         ..Default::default()
     });
-    let (mut m, requests) =
-        Mpris::start_on(connect(&bus), NAME, p.clone(), Abilities { raise: true }).unwrap();
+    let (mut m, requests) = Mpris::start_on(
+        connect(&bus),
+        NAME,
+        p.clone().into(),
+        Abilities { raise: true },
+    )
+    .unwrap();
 
     let client = connect(&bus);
     // Listen for property changes before anything happens.
@@ -278,5 +277,30 @@ fn desktop_controls_and_signals() {
     ] {
         assert!(seen.contains(k), "no change signal for {k}: {seen:?}");
     }
+
+    // Another player is heard on this device: the same service goes over
+    // to that one, and leaves the first alone.
+    let other = Player::spawn(PlayerConfig {
+        output: OutputConfig {
+            backend: Backend::Null,
+            ..Default::default()
+        },
+        fade_ms: 0,
+        ..Default::default()
+    });
+    other.send(Command::SetQueue {
+        paths: vec![a],
+        start: 0,
+    });
+    pump(&mut m, &other, 10, || other.snapshot().track.is_some());
+    pump(&mut m, &other, 1, || true);
+    assert_eq!(prop::<String>(&player, "PlaybackStatus"), "Playing");
+    let first = p.snapshot().state;
+    let _: () = player.call("Pause", &()).unwrap();
+    pump(&mut m, &other, 5, || {
+        other.snapshot().state == PlayState::Paused
+    });
+    assert_eq!(p.snapshot().state, first);
     p.send(Command::Quit);
+    other.send(Command::Quit);
 }

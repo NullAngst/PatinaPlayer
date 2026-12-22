@@ -2,16 +2,20 @@
 //! and waiting for what they give, and asking what's new in between, from
 //! a thread of its own so a slow network never holds a window up.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, never};
 
-use super::{API, BUSY, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
+use super::speaker::Speaker;
+use super::{API, APP, BUSY, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
+use crate::audio::output::OutputConfig;
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::browse::far::Seen;
+use crate::cast::Target;
 use crate::cover::Saved;
 use crate::locks::LockExt;
 use crate::queue::EntryId;
@@ -128,6 +132,15 @@ pub struct Link {
     /// The pace has changed.
     kick: (Sender<()>, Receiver<()>),
     health: Mutex<Health>,
+    /// This one, as a device for the other player to play on.
+    me: Target,
+    /// The output here, for playing on it.
+    output: Mutex<Option<OutputConfig>>,
+    scope: Mutex<Option<Arc<Scope>>>,
+    /// The other player plays here.
+    sounding: AtomicBool,
+    /// What went wrong with that, waiting to be said.
+    mute: Mutex<Option<String>>,
     stop: AtomicBool,
 }
 
@@ -135,7 +148,7 @@ pub struct Link {
 pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
     let client = Client::new(addr, code)?;
     let hello = client.hello()?;
-    if hello.app != "PatinaPlayer" {
+    if hello.app != APP {
         return Err(format!("{} isn't PatinaPlayer", client.addr()));
     }
     let name = hello.name;
@@ -150,6 +163,7 @@ pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
         ));
     }
     let first = client.sync(None, Sync::default(), LONG)?;
+    let me = client.me();
     Ok(Connected {
         link: Arc::new(Link {
             client: Mutex::new(client),
@@ -160,6 +174,11 @@ pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
             pace: Mutex::default(),
             kick: bounded(1),
             health: Mutex::default(),
+            me,
+            output: Mutex::default(),
+            scope: Mutex::default(),
+            sounding: AtomicBool::new(false),
+            mute: Mutex::default(),
             stop: AtomicBool::new(false),
         }),
         first,
@@ -192,6 +211,7 @@ impl Link {
     /// filling `scope` while something draws from it.
     pub fn start(self: &Arc<Self>, commands: Receiver<Command>, scope: Arc<Scope>) {
         *self.commands.locked() = Some(commands.clone());
+        *self.scope.locked() = Some(scope.clone());
         let spawn = |name: &str, f: Box<dyn FnOnce() + Send>| {
             std::thread::Builder::new()
                 .name(name.into())
@@ -199,7 +219,11 @@ impl Link {
                 .map(|_| ())
         };
         let (a, b) = (self.clone(), self.clone());
-        let started = spawn("patina-link", Box::new(move || a.run(&commands)))
+        let ask = move || {
+            a.run(&commands);
+            a.leave();
+        };
+        let started = spawn("patina-link", Box::new(ask))
             .and_then(|()| spawn("patina-link-scope", Box::new(move || b.listen(&scope))));
         if let Err(e) = started {
             self.health.locked().lost = Some(format!("can't keep in touch: {e}"));
@@ -210,6 +234,12 @@ impl Link {
     pub fn close(&self) {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.kick.0.try_send(());
+    }
+
+    /// Tell the other player this one is done with it. [`Self::close`] has
+    /// it done, once the link was [started](Self::start).
+    pub fn leave(&self) {
+        self.client().bye();
     }
 
     /// Do `cmd`, and wait for what it gives.
@@ -278,7 +308,8 @@ impl Link {
 
     /// Something to tell the person, once.
     pub fn trouble(&self) -> Option<String> {
-        self.health.locked().trouble.take()
+        let mute = self.mute.locked().take();
+        mute.or_else(|| self.health.locked().trouble.take())
     }
 
     /// Why there's no point going on, once there isn't.
@@ -378,13 +409,98 @@ impl Link {
         Ok(())
     }
 
+    // ----- Playing here -----
+
+    /// This one, as a device for the other player to play on.
+    pub fn me(&self) -> &Target {
+        &self.me
+    }
+
+    /// The output to use when the other player plays here.
+    pub fn set_output(&self, cfg: OutputConfig) {
+        *self.output.locked() = Some(cfg);
+    }
+
+    /// It could.
+    pub fn can_play(&self) -> bool {
+        self.output.locked().is_some()
+    }
+
+    /// The other player plays here.
+    pub fn is_sounding(&self) -> bool {
+        self.sounding.load(Ordering::Relaxed)
+    }
+
+    /// The other player plays on `t` now. Its sound comes out here if
+    /// that's this one, until it says otherwise.
+    pub fn plays_on(self: &Arc<Self>, t: Option<&Target>) {
+        if t != Some(&self.me) || self.stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let (Some(cfg), Some(scope)) = (self.output.locked().clone(), self.scope.locked().clone())
+        else {
+            return;
+        };
+        if self.sounding.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let link = self.clone();
+        let started = std::thread::Builder::new()
+            .name("patina-link-sound".into())
+            .spawn(move || {
+                let r = link.sound_out(Speaker::new(cfg, scope));
+                if let Err(e) = r {
+                    link.cant_play(&e);
+                }
+                link.sounding.store(false, Ordering::Relaxed);
+            });
+        if let Err(e) = started {
+            self.sounding.store(false, Ordering::Relaxed);
+            self.cant_play(&e.to_string());
+        }
+    }
+
+    fn cant_play(&self, why: &str) {
+        *self.mute.locked() = Some(format!("Can't play here: {why}"));
+        // Rather than have it play to nobody.
+        let _ = self.client().send(&Cmd::CastTo { t: None });
+    }
+
+    /// Play what the other player sends for as long as it does.
+    fn sound_out(&self, mut out: Speaker) -> Result<(), String> {
+        // Nowhere in particular: from what's playing now.
+        let mut from = u64::MAX;
+        while !self.stop.load(Ordering::Relaxed) && self.lost().is_none() {
+            let frames = match out.room() {
+                Ok(frames) => frames,
+                Err(wait) => {
+                    std::thread::sleep(wait);
+                    continue;
+                }
+            };
+            match self.client().stream(from, frames) {
+                Ok(Some(p)) => {
+                    from = p.end();
+                    out.play(&p)?;
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    log::info!("remote control: no sound: {e}");
+                    std::thread::sleep(AGAIN);
+                }
+            }
+        }
+        Ok(())
+    }
+
     // ----- Pictures and sound -----
 
     /// Fetch the sound going out over there, for the visualizer here.
     fn listen(&self, scope: &Scope) {
         let mut from = 0;
         while !self.stop.load(Ordering::Relaxed) && self.lost().is_none() {
-            if !scope.is_on() {
+            // What plays here is drawn from as it's played.
+            if !scope.is_on() || self.is_sounding() {
                 std::thread::sleep(LOOK);
                 continue;
             }
@@ -413,6 +529,11 @@ impl Link {
         };
         let img = image::load_from_memory(&b).map_err(|e| e.to_string())?;
         Ok(Some(img.to_rgba8()))
+    }
+
+    /// The same as a file on this device, for things outside the app.
+    pub fn picture_file(&self, p: &Picture, size: u32) -> Option<PathBuf> {
+        crate::art::keep(&self.client().picture(p, size).ok()??)
     }
 
     /// Save a picture on the other player.

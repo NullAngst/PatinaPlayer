@@ -31,7 +31,7 @@ impl State {
         }
         for a in platform::take_outside_actions() {
             match a.as_str() {
-                "love" => self.home_mut().toggle_love(),
+                "love" => self.heard_mut().toggle_love(),
                 // Android's Back, from its callback: it goes through the
                 // window as the Back key, so a dialog, the drawer or a
                 // panel closes first, as with the key.
@@ -56,7 +56,7 @@ impl State {
                 _ => {}
             }
         }
-        platform::set_now_loved(self.home().loved_now);
+        platform::set_now_loved(self.heard().loved_now);
         if let Some(found) = self.b.take_dlna_found() {
             self.open_dlna(ui, found);
         }

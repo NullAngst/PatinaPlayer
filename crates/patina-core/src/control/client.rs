@@ -2,6 +2,7 @@
 //! encrypted message each.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,10 +10,13 @@ use serde::Serialize;
 
 use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
 use super::sealed::{End, Keys, Pairing};
+use super::server::controller;
 use super::{BUSY, WRONG_CODE, machine_name};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
+use crate::cast::Target;
+use crate::cast::controller::{HOLD, Piece};
 use crate::http_server::percent_encode;
 use crate::locks::LockExt;
 
@@ -70,14 +74,20 @@ const PROMPT: Duration = Duration::from_secs(4);
 const PICTURE: Duration = Duration::from_secs(20);
 /// For sending one.
 const UPLOAD: Duration = Duration::from_secs(60);
+/// For sound, which takes a while to come when there's none.
+const SOUND: Duration = HOLD.saturating_add(PROMPT);
 
 /// Talks to a [`Server`]. Clones share one pairing.
 #[derive(Clone)]
 pub struct Client {
     base: String,
+    /// What the player at the other end knows this one by.
+    id: String,
     pub(super) code: String,
     http: reqwest::blocking::Client,
     line: Arc<Mutex<Option<Arc<Line>>>>,
+    /// Said goodbye: no pairing again.
+    gone: Arc<AtomicBool>,
 }
 
 /// A pairing, from the controller's end.
@@ -108,15 +118,22 @@ impl Client {
             .map_err(|e| e.to_string())?;
         Ok(Client {
             base: format!("http://{addr}"),
+            id: crate::random::hex::<8>(),
             code: code.trim().to_string(),
             http,
             line: Arc::default(),
+            gone: Arc::default(),
         })
     }
 
     /// "host:port", as given to [`Client::new`].
     pub fn addr(&self) -> &str {
         self.base.trim_start_matches("http://")
+    }
+
+    /// This end, as a device for the player at the other end to play on.
+    pub fn me(&self) -> Target {
+        controller(self.id.clone(), machine_name())
     }
 
     /// Use another code from now on. Clones made before keep the old one,
@@ -159,6 +176,9 @@ impl Client {
         if let Some(l) = &*line {
             return Ok(l.clone());
         }
+        if self.gone.load(Ordering::Relaxed) {
+            return Err(format!("done with {}", self.addr()));
+        }
         let odd = || format!("{} can't be paired with", self.addr());
         let (half, ours) = Pairing::start(End::Controller, &self.code);
         let ask = Pair {
@@ -179,7 +199,8 @@ impl Client {
         });
         // Whether the codes were the same shows now, to both ends. Until
         // then this is a stranger, who gets nothing worth having.
-        self.through(&l, "GET /api/hello", &[], PROMPT, STRANGER_MAX)?
+        let me = say(&Hello::from(&machine_name(), &self.id))?;
+        self.through(&l, "POST /api/hello", &me, PROMPT, STRANGER_MAX)?
             .ok_or_else(odd)?;
         *line = Some(l.clone());
         Ok(l)
@@ -286,6 +307,32 @@ impl Client {
     pub fn sound(&self, from: u64) -> Result<Sound, String> {
         let body = self.get(&format!("/api/scope?from={from}"))?;
         Sound::from_bytes(&body).ok_or_else(|| "that isn't sound".into())
+    }
+
+    /// The next `frames` frames of what the player plays here, from `from`
+    /// on. None if it doesn't play here. Waits for the sound to come.
+    pub fn stream(&self, from: u64, frames: usize) -> Result<Option<Piece>, String> {
+        let what = format!("GET /api/stream?from={from}&frames={frames}");
+        let (status, body) = self.ask(&what, &[], SOUND)?;
+        if status == 404 {
+            return Ok(None);
+        }
+        check(status)?;
+        let p = Piece::from_bytes(&body);
+        p.map(Some).ok_or_else(|| "that isn't sound".into())
+    }
+
+    /// Say this one is done controlling it, and ask nothing more. It would
+    /// find out, but not at once.
+    pub fn bye(&self) {
+        let l = {
+            let mut line = self.line.locked();
+            self.gone.store(true, Ordering::Relaxed);
+            line.take()
+        };
+        if let Some(l) = l {
+            let _ = self.through(&l, "POST /api/bye", &[], PROMPT, STRANGER_MAX);
+        }
     }
 
     /// Save a picture there, as an album's cover or an artist's picture.

@@ -23,6 +23,10 @@
 //! - `GET /api/art`: a cover or an artist's picture, by `kind`, `path` and
 //!   `size`. `POST /api/art` saves one.
 //! - `GET /api/scope`: the sound going out, for a visualizer.
+//! - `GET /api/stream`: the sound itself, while this player plays on the
+//!   one controlling it ([`crate::cast::controller`]).
+//! - `POST /api/hello`: who's controlling it. The body is a [`Hello`].
+//! - `POST /api/bye`: it's done.
 //!
 //! What the messages mean to the app is in [`crate::browse::far`].
 //!
@@ -35,6 +39,7 @@ mod envelope;
 pub mod link;
 mod sealed;
 mod server;
+mod speaker;
 pub mod wire;
 
 use std::path::PathBuf;
@@ -49,9 +54,12 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// The version of the commands and answers. It goes up whenever one
 /// changes shape, and controlling a whole app takes the same one at both
 /// ends: two that don't match say so, rather than half work. 1, which
-/// didn't say, had only play, pause and the like. 3 is encrypted.
-pub const API: u32 = 3;
+/// didn't say, had only play, pause and the like. 3 is encrypted. 4 can
+/// play on the controller.
+pub const API: u32 = 4;
 
+/// What PatinaPlayer calls itself in a [`Hello`].
+const APP: &str = "PatinaPlayer";
 const SERVICE: &str = "_patinaplayer._tcp.local.";
 /// What the server says to the wrong code.
 pub const WRONG_CODE: &str = "wrong code";
@@ -72,6 +80,22 @@ pub struct Hello {
     pub name: String,
     #[serde(default)]
     pub api: u32,
+    /// A controller's own, the same for as long as it controls the player,
+    /// to tell two with the same name apart.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+}
+
+impl Hello {
+    /// This player, said to another one.
+    fn from(name: &str, id: &str) -> Self {
+        Self {
+            app: APP.into(),
+            name: name.into(),
+            api: API,
+            id: id.into(),
+        }
+    }
 }
 
 /// Both ends of `POST /api/pair`: half a key each, as hex, and with the

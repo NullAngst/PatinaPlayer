@@ -114,7 +114,7 @@ impl State {
         ui.set_cast_name(ss(s
             .cast
             .as_ref()
-            .map(|t| t.name.clone())
+            .map(|t| self.b.cast_name(t))
             .unwrap_or_default()));
         ui.set_resample_label(ss(s
             .resample

@@ -6,7 +6,8 @@ use std::io::{Read, Write};
 use crate::http_server::Request;
 
 /// Answers at least this big are squeezed: a list of a few hundred songs.
-/// Less is a packet or two either way.
+/// Less is a packet or two either way. Pictures and sound aren't: it's
+/// work, and they don't get much smaller.
 const SQUEEZE: usize = 16 * 1024;
 /// The biggest answer: a queue and a list of 100,000 songs each, with room
 /// to spare.
@@ -37,7 +38,8 @@ pub fn unpack_request(said: Vec<u8>) -> Option<Request> {
 /// after.
 pub fn pack_answer(status: &str, kind: &str, body: Vec<u8>) -> Vec<u8> {
     let status = status.split(' ').next().unwrap_or_default();
-    let small = (body.len() >= SQUEEZE && !kind.starts_with("image/"))
+    let dense = kind.starts_with("image/") || kind.starts_with("audio/");
+    let small = (body.len() >= SQUEEZE && !dense)
         .then(|| squeeze(&body))
         .flatten();
     match small {

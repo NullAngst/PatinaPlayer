@@ -34,8 +34,10 @@ impl State {
             ss(match r {
                 CastRow::Here if on.is_none() => format!("{here}   (playing)"),
                 CastRow::Here => here.clone(),
-                CastRow::To(t) if on.as_ref() == Some(t) => format!("{}   (playing)", t.label()),
-                CastRow::To(t) => t.label(),
+                CastRow::To(t) if on.as_ref() == Some(t) => {
+                    format!("{}   (playing)", self.b.cast_label(t))
+                }
+                CastRow::To(t) => self.b.cast_label(t),
                 CastRow::Looking => "Looking for devices…".to_string(),
                 CastRow::Snapcast => "A Snapcast server, by address…".to_string(),
             })

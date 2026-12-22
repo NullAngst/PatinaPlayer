@@ -1677,6 +1677,7 @@ export component AppWindow inherits Window {
             speed-set(v) => { root.speed-set(v); }
             trim-toggle => { root.trim-toggle(); }
             casting: root.casting;
+            cast-name: root.cast-name;
             cast => { root.cast-clicked(); keys.focus(); }
             close => { root.np-open = false; keys.focus(); }
             act(a) => { root.np-act(a); keys.focus(); }

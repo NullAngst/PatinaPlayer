@@ -12,9 +12,10 @@
 //! If there's no session bus (a TTY, a minimal system), [`Mpris::start`]
 //! returns an error and the app carries on without it.
 
+use crate::browse::far::Heard;
 use crate::locks::LockExt;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use zbus::blocking::Connection;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
-use crate::player::{Command, PlayState, Player, Snapshot};
+use crate::player::{Command, PlayState, Snapshot};
 use crate::queue::Repeat;
 use crate::track::{MediaKind, TrackInfo};
 
@@ -216,6 +217,8 @@ struct Shared {
     published: Mutex<Published>,
     /// The latest snapshot, for setters that need the current state.
     snap: Mutex<Snapshot>,
+    /// Which player the keys are for.
+    heard: Mutex<Heard>,
 }
 
 struct Root {
@@ -286,11 +289,14 @@ impl Root {
 }
 
 struct PlayerIface {
-    player: Player,
     shared: Arc<Shared>,
 }
 
 impl PlayerIface {
+    fn send(&self, c: Command) {
+        self.shared.heard.locked().player.send(c);
+    }
+
     fn published(&self) -> Published {
         self.shared.published.locked().clone()
     }
@@ -299,33 +305,33 @@ impl PlayerIface {
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
 impl PlayerIface {
     fn next(&self) {
-        self.player.send(Command::Next);
+        self.send(Command::Next);
     }
 
     fn previous(&self) {
-        self.player.send(Command::Back);
+        self.send(Command::Back);
     }
 
     fn pause(&self) {
-        self.player.send(Command::Pause);
+        self.send(Command::Pause);
     }
 
     fn play_pause(&self) {
-        self.player.send(Command::TogglePause);
+        self.send(Command::TogglePause);
     }
 
     fn stop(&self) {
-        self.player.send(Command::Stop);
+        self.send(Command::Stop);
     }
 
     fn play(&self) {
-        self.player.send(Command::Play);
+        self.send(Command::Play);
     }
 
     /// Relative, in microseconds.
     fn seek(&self, offset: i64) {
         if self.published().can_seek {
-            self.player.send(Command::SeekBy(offset as f64 / 1e6));
+            self.send(Command::SeekBy(offset as f64 / 1e6));
         }
     }
 
@@ -339,8 +345,7 @@ impl PlayerIface {
         if p.meta.length_us.is_some_and(|l| position > l) {
             return;
         }
-        self.player
-            .send(Command::Seek(Duration::from_micros(position as u64)));
+        self.send(Command::Seek(Duration::from_micros(position as u64)));
     }
 
     fn open_uri(&self, uri: String) -> zbus::fdo::Result<()> {
@@ -349,7 +354,7 @@ impl PlayerIface {
             .filter(|u| u.scheme() == "file")
             .and_then(|u| u.to_file_path().ok())
             .ok_or_else(|| zbus::fdo::Error::NotSupported("only file:// URIs".into()))?;
-        self.player.send(Command::SetQueue {
+        self.send(Command::SetQueue {
             paths: vec![path],
             start: 0,
         });
@@ -378,7 +383,7 @@ impl PlayerIface {
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no loop status {value}")))?;
         let from = self.shared.snap.locked().repeat;
         for _ in 0..repeat_steps(from, to) {
-            self.player.send(Command::CycleRepeat);
+            self.send(Command::CycleRepeat);
         }
         Ok(())
     }
@@ -409,7 +414,7 @@ impl PlayerIface {
     #[zbus(property)]
     fn set_shuffle(&self, value: bool) {
         if self.shared.snap.locked().shuffle != value {
-            self.player.send(Command::ToggleShuffle);
+            self.send(Command::ToggleShuffle);
         }
     }
 
@@ -426,7 +431,7 @@ impl PlayerIface {
     #[zbus(property)]
     fn set_volume(&self, value: f64) {
         if !self.shared.snap.locked().volume_locked {
-            self.player.send(Command::SetVolume(value.clamp(0.0, 1.0)));
+            self.send(Command::SetVolume(value.clamp(0.0, 1.0)));
         }
     }
 
@@ -486,19 +491,16 @@ pub struct Mpris {
 impl Mpris {
     /// Connect to the session bus and take the name. The queue is read
     /// through `player` for the can-go-next/previous flags.
-    pub fn start(
-        player: Player,
-        abilities: Abilities,
-    ) -> Result<(Self, Receiver<Request>), String> {
+    pub fn start(heard: Heard, abilities: Abilities) -> Result<(Self, Receiver<Request>), String> {
         let conn = Connection::session().map_err(|e| e.to_string())?;
-        Self::start_on(conn, BUS_NAME, player, abilities)
+        Self::start_on(conn, BUS_NAME, heard, abilities)
     }
 
     /// [`Mpris::start`] on a given connection and name. Split out for tests.
     pub fn start_on(
         conn: Connection,
         name: &str,
-        player: Player,
+        heard: Heard,
         abilities: Abilities,
     ) -> Result<(Self, Receiver<Request>), String> {
         let (req_tx, req_rx) = unbounded();
@@ -510,6 +512,7 @@ impl Mpris {
                 ..Default::default()
             }),
             snap: Mutex::new(Snapshot::default()),
+            heard: Mutex::new(heard),
         });
         let e = |e: zbus::Error| e.to_string();
         conn.object_server()
@@ -525,7 +528,6 @@ impl Mpris {
             .at(
                 PATH,
                 PlayerIface {
-                    player,
                     shared: shared.clone(),
                 },
             )
@@ -553,8 +555,21 @@ impl Mpris {
     }
 
     /// Publish the player's state. Cheap when nothing changed; call it from
-    /// the frontend's loop, a few times a second or more.
-    pub fn update(&mut self, snap: &Snapshot, queue_len: usize, has_next: bool) {
+    /// the frontend's loop, a few times a second or more. The keys go to
+    /// `heard` from here on: another player can play on this device.
+    pub fn update(&mut self, heard: &Heard) {
+        let snap = &heard.player.snapshot();
+        let (queue_len, has_next) = {
+            let q = heard.player.queue();
+            let next = snap.current.is_some_and(|c| q.upcoming(c).is_some());
+            (q.len(), next)
+        };
+        let was = std::mem::replace(&mut *self.shared.heard.locked(), heard.clone());
+        if !was.player.is(&heard.player) {
+            // Its songs can have the same numbers.
+            (self.art_tx, self.art_rx) = unbounded();
+            (self.art_for, self.last_track, self.expect) = (None, None, None);
+        }
         let track = match (snap.current, &snap.track) {
             (Some(id), Some(t)) => {
                 self.last_track = Some((id, t.clone()));
@@ -576,12 +591,11 @@ impl Mpris {
                 && !t.path.as_os_str().is_empty()
             {
                 let tx = self.art_tx.clone();
-                let path = t.path.clone();
+                let (heard, path) = (heard.clone(), t.path.clone());
                 std::thread::Builder::new()
                     .name("mpris-art".into())
                     .spawn(move || {
-                        let url = crate::art::cached_file(&path, ART_SIZE)
-                            .and_then(|p: PathBuf| file_url(&p));
+                        let url = heard.art_file(&path, ART_SIZE).and_then(|p| file_url(&p));
                         let _ = tx.send((id, url));
                     })
                     .ok();

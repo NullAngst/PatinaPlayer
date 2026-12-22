@@ -1,5 +1,5 @@
-//! Playing to another device: a Chromecast, a DLNA renderer, or a
-//! Snapcast server.
+//! Playing to another device: a Chromecast, a DLNA renderer, a Snapcast
+//! server, or the player that's controlling this one.
 //!
 //! The sound still comes out of this app's own player, after the EQ, the
 //! amp and the leveling, so everything keeps working as it does on the
@@ -13,16 +13,18 @@
 //! - Snapcast takes it over TCP: a snapserver with a TCP source in server
 //!   mode (`source = tcp://0.0.0.0:4953?name=Patina&mode=server`), the
 //!   format left at its default 48000:16:2.
+//! - A controller gets it by way of the remote control ([`controller`]).
 //!
 //! Chromecasts and DLNA renderers buffer a few seconds before they play,
 //! so pause and skip take that long to be heard. Snapcast's delay is its
 //! own buffer setting, a second by default.
 //!
-//! The network side, a [`Session`], outlives any one output: the player
+//! The network side of the first three, a [`Session`], outlives any one output: the player
 //! reopens its output when a song at a different channel count comes up,
 //! and the device mustn't have to reconnect every time.
 
 pub mod chromecast;
+pub mod controller;
 pub mod dlna;
 pub mod snapcast;
 mod stream;
@@ -49,6 +51,8 @@ pub enum Kind {
     Chromecast,
     Dlna,
     Snapcast,
+    /// A player controlling this one.
+    Controller,
 }
 
 impl Kind {
@@ -57,6 +61,7 @@ impl Kind {
             Kind::Chromecast => "Chromecast",
             Kind::Dlna => "DLNA",
             Kind::Snapcast => "Snapcast",
+            Kind::Controller => "Remote control",
         }
     }
 }
@@ -67,7 +72,7 @@ pub struct Target {
     pub kind: Kind,
     pub name: String,
     /// "host:port" for a Chromecast or a snapserver; the device
-    /// description URL for a DLNA renderer.
+    /// description URL for a DLNA renderer; a controller's id.
     pub addr: String,
 }
 
@@ -96,6 +101,11 @@ impl Target {
     /// One line for a picker.
     pub fn label(&self) -> String {
         format!("{}  ·  {}", self.name, self.kind.label())
+    }
+
+    /// For the status line: "Kitchen (Chromecast)".
+    fn describe(&self) -> String {
+        format!("{} ({})", self.name, self.kind.label())
     }
 
     /// The host part, to reach it and to find our own address toward it.
@@ -286,6 +296,8 @@ impl Session {
                 );
                 Sink::Http(bc)
             }
+            // Has an output of its own: nothing to connect to.
+            Kind::Controller => return Err(format!("{} isn't there", target.name)),
         };
         let s = Arc::new(Session {
             target: target.clone(),
@@ -392,6 +404,38 @@ pub fn end() {
 
 // ----- The output -----
 
+/// What the renderer makes, as it goes out: 16-bit little-endian stereo.
+#[derive(Default)]
+struct Pcm {
+    dither: Dither,
+    bytes: Vec<u8>,
+}
+
+impl Pcm {
+    fn pack(&mut self, block: &[f64], channels: u16) -> &[u8] {
+        let ch = channels.max(1) as usize;
+        self.bytes.clear();
+        for f in block.chunks_exact(ch) {
+            // Mono to both sides; past two channels, the front left and
+            // right.
+            let (l, r) = (f[0], if ch > 1 { f[1] } else { f[0] });
+            for s in [l, r] {
+                let v = self.dither.to_int(s, 16) as i16;
+                self.bytes.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        &self.bytes
+    }
+}
+
+/// `t`, for an EQ of its own.
+fn output_device(t: &Target) -> crate::eq::OutputDevice {
+    crate::eq::OutputDevice {
+        key: format!("cast:{}:{}", t.kind.label().to_lowercase(), t.name),
+        name: t.name.clone(),
+    }
+}
+
 /// The player's output while it plays on another device.
 pub struct CastOutput {
     stop: Arc<AtomicBool>,
@@ -421,24 +465,11 @@ impl CastOutput {
         let thread = std::thread::Builder::new()
             .name("patina-cast-out".into())
             .spawn(move || {
-                let ch = fmt.channels.max(1) as usize;
                 let block_time = Duration::from_secs_f64(BLOCK as f64 / RATE as f64);
-                let mut dither = Dither::default();
-                let mut bytes = Vec::with_capacity(BLOCK * 4);
+                let mut pcm = Pcm::default();
                 let mut next = Instant::now();
                 while !stop2.load(Ordering::Relaxed) {
-                    let block = renderer.render(BLOCK);
-                    bytes.clear();
-                    for f in block.chunks_exact(ch) {
-                        // Mono to both sides; past two channels, the
-                        // front left and right.
-                        let (l, r) = (f[0], if ch > 1 { f[1] } else { f[0] });
-                        for s in [l, r] {
-                            let v = dither.to_int(s, 16) as i16;
-                            bytes.extend_from_slice(&v.to_le_bytes());
-                        }
-                    }
-                    sess.push(&bytes);
+                    sess.push(pcm.pack(renderer.render(BLOCK), fmt.channels));
                     next += block_time;
                     let now = Instant::now();
                     if next > now {
@@ -461,21 +492,13 @@ impl CastOutput {
 
 impl Output for CastOutput {
     fn describe(&self) -> String {
-        format!(
-            "{} ({})",
-            self.session.target.name,
-            self.session.target.kind.label()
-        )
+        self.session.target.describe()
     }
     fn error(&self) -> Option<String> {
         self.session.error()
     }
     fn device(&self) -> Option<crate::eq::OutputDevice> {
-        let t = &self.session.target;
-        Some(crate::eq::OutputDevice {
-            key: format!("cast:{}:{}", t.kind.label().to_lowercase(), t.name),
-            name: t.name.clone(),
-        })
+        Some(output_device(&self.session.target))
     }
 }
 

@@ -249,7 +249,11 @@ pub struct Browser {
     cast_job: Option<Receiver<Vec<crate::cast::Target>>>,
     /// A snapserver just picked, being checked and set up.
     cast_check: Option<Receiver<Result<String, String>>>,
-    /// Bumped when `cast_found` changes or a search starts or ends.
+    /// Who's controlling this player, to play on, and the one that has the
+    /// sound.
+    controllers: Vec<crate::cast::Target>,
+    lent: Option<cast::Lent>,
+    /// Bumped when either list changes or a search starts or ends.
     pub cast_generation: u64,
     /// Other players controlling this one: the server, what it asks the
     /// browser to do, and the heart it reports.
@@ -261,6 +265,8 @@ pub struct Browser {
     remote_waker: crate::control::Waker,
     /// This player is controlling another one ([`Self::go_over`]).
     away: Arc<AtomicBool>,
+    /// Paused while that one plays on this device.
+    hushed: bool,
     /// Players found to control.
     control_found: Vec<crate::control::Found>,
     control_job: Option<Receiver<Vec<crate::control::Found>>>,
@@ -419,11 +425,14 @@ impl Browser {
             cast_found: Vec::new(),
             cast_job: None,
             cast_check: None,
+            controllers: Vec::new(),
+            lent: None,
             cast_generation: 0,
             remote_server: None,
             remote_asks: unbounded(),
             remote_waker: Default::default(),
             away: Arc::default(),
+            hushed: false,
             control_found: Vec::new(),
             control_job: None,
             call: None,

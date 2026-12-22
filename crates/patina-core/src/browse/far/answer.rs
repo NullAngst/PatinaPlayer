@@ -329,11 +329,13 @@ impl Browser {
             channel_on: self.config.channel.on,
             limiter: (self.config.limiter.on, self.config.limiter.ceiling_db),
             snapcast: self.config.cast.snapcast.clone(),
-            cast: (
-                self.cast_generation,
-                self.cast_found.clone(),
-                self.cast_looking(),
-            ),
+            stream_to_controller: self.config.remote.stream_to_controller,
+            cast: CastState {
+                generation: self.cast_generation,
+                controllers: self.controllers.clone(),
+                found: self.cast_found.clone(),
+                looking: self.cast_looking(),
+            },
             plex: (self.plex_generation(), self.plex_sign_in_state().cloned()),
             facts,
         }

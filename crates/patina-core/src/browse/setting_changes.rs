@@ -281,7 +281,11 @@ impl Browser {
                 ) => self.change_lastfm_setting(key, &new)?,
                 (Key::IpodFormat, _) => self.change_ipod_setting(&new)?,
                 (
-                    Key::CastSnapcast | Key::RemoteEnabled | Key::RemoteCode | Key::ControlAnother,
+                    Key::CastSnapcast
+                    | Key::RemoteEnabled
+                    | Key::RemoteCode
+                    | Key::ControlAnother
+                    | Key::RemoteStream,
                     _,
                 ) => self.change_cast_setting(key, &new)?,
                 (Key::CaFile | Key::TrustPhoneCerts, _) => {

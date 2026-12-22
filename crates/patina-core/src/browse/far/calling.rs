@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crossbeam_channel::{Receiver, bounded};
+use crossbeam_channel::{Receiver, SendError, bounded};
 
 use super::Browser;
 use crate::control::link::{Connected, connect};
@@ -35,7 +35,10 @@ impl Browser {
         let (addr, code) = (addr.to_string(), code.to_string());
         let (a, c) = (addr.clone(), code.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(connect(&a, &c));
+            if let Err(SendError(Ok(c))) = tx.send(connect(&a, &c)) {
+                // Another one was called on in the meantime.
+                c.link.leave();
+            }
         });
         self.call = Some(Call {
             addr,
@@ -54,6 +57,7 @@ impl Browser {
         match r {
             Ok(c) if c.first.boot == self.answering.boot => {
                 self.error("That's this player itself");
+                std::thread::spawn(move || c.link.leave());
                 None
             }
             Ok(c) => {
@@ -82,12 +86,16 @@ impl Browser {
     /// players controlling each other, or a ring of them, can't happen.
     pub fn go_over(&mut self, to: Connected) -> Browser {
         self.away.store(true, Ordering::Relaxed);
+        if let Some(cfg) = self.player.output_config() {
+            to.link.set_output(cfg);
+        }
         Browser::controlling(to)
     }
 
     /// Back from another player.
     pub fn come_back(&mut self) {
         self.away.store(false, Ordering::Relaxed);
+        self.unhush();
     }
 
     /// Keep this device's own app going behind `far`, the one it controls,
@@ -95,6 +103,7 @@ impl Browser {
     /// Says why controlling it is over, once it is.
     pub fn poll_behind(&mut self, far: &mut Browser) -> Option<String> {
         self.poll();
+        self.make_way(far);
         if let Some(code) = far.take_far_code()
             && let Some(l) = far.link()
         {

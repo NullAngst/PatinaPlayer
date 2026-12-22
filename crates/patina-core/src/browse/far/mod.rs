@@ -15,6 +15,7 @@
 //! - [`answer`]: the controlled player doing it, and saying what changed.
 //! - [`mirror`]: the controller's copy, and sending the calls.
 //! - [`calling`]: connecting to a player in the first place.
+//! - [`heard`]: the other player playing on this device.
 //! - [`crate::control`]: getting it across the network, as commands to
 //!   the same small HTTP server that takes play, pause and skip.
 //!
@@ -72,12 +73,14 @@ macro_rules! far_look {
 pub(super) mod answer;
 mod calling;
 mod calls;
+mod heard;
 pub(super) mod mirror;
 
 pub use answer::Answering;
 pub(super) use calling::Call;
 pub use calling::Called;
 pub use calls::{Cmd, Need};
+pub use heard::Heard;
 pub use mirror::Far;
 
 /// A list longer than this doesn't come with the answer to a command, which
@@ -255,11 +258,21 @@ pub struct Main {
     pub channel_on: bool,
     pub limiter: (bool, f64),
     pub snapcast: Option<String>,
+    pub stream_to_controller: bool,
     // Pickers.
-    pub cast: (u64, Vec<Target>, bool),
+    pub cast: CastState,
     pub plex: (u64, Option<PlexSignIn>),
     /// Answers the front end is about to ask for, to save it the trips.
     pub facts: Vec<(Cmd, Value)>,
+}
+
+/// Devices to play on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CastState {
+    pub generation: u64,
+    pub controllers: Vec<Target>,
+    pub found: Vec<Target>,
+    pub looking: bool,
 }
 
 /// The EQ or the amp: what plays, the preset it's from, whose it is.

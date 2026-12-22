@@ -44,4 +44,14 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             control: Control::Action("Find players"),
         },
     );
+    push(
+        "Other devices",
+        Setting {
+            disabled: (!cfg.remote.enabled).then_some("Needs remote control on"),
+            key: Key::RemoteStream,
+            label: "Stream to the controlling device".into(),
+            help: "When another player starts controlling this one, the sound comes out there instead of here, until it exits. \"Play on\" changes it any time while it's controlled.",
+            control: Control::Toggle(cfg.remote.stream_to_controller),
+        },
+    );
 }

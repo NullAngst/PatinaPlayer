@@ -435,6 +435,7 @@ impl Config {
                     enabled: r.enabled.unwrap_or(false),
                     port: r.port.filter(|&p| p != 0).unwrap_or(REMOTE_PORT),
                     code: r.code.unwrap_or_default().trim().to_string(),
+                    stream_to_controller: r.stream_to_controller.unwrap_or(false),
                     control: r
                         .control
                         .map(|s| s.trim().to_string())

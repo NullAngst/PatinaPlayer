@@ -1,5 +1,17 @@
 # Changes
 
+2026.12.22 - Playing on the device that controls this one
+
+* Play on has a new entry while a player is being remotely controlled: the device that's controlling it. On the controller it says This device. The controlled player still does everything, with its EQ, amp, leveling and volume, and the sound comes out where you are, about a third of a second behind. The entry isn't there when nobody is controlling the player.
+* Stream to the controlling device, at the bottom of Settings, Other devices, does that by itself whenever another player starts controlling this one. Off unless you turn it on (`stream_to_controller` under `[remote]`).
+* When the controller exits or can't be reached any more, the sound goes back to the controlled player. It plays on there if it was playing there before, and pauses if it wasn't.
+* The controller's own music pauses while the other player's comes out of the same speakers, and goes on after. Meanwhile the media keys, the tray and Android's lock screen show and control the player you hear, which also keeps it playing on a phone with its screen off.
+* The sound goes through the encrypted remote control connection, as 48 kHz 16-bit stereo, about 1.5 Mbit/s. The controller asks for more as its sound card plays it, so the two don't drift apart, and a slow network makes the music wait instead of skipping ahead. After a gap it keeps more in hand, up to two seconds.
+* A radio station that's playing moves when you pick another device in Play on. It stayed where it was until you started it again. A paused one stops, since what it was saying is over.
+* Terminal app: the status bar names the device it's playing on once, not twice, which leaves room for the song.
+
+Reasons for changes: a feature request to hear a remotely controlled player on the device you control it from.
+
 2026.12.22 - Remote control: clearer about which device it's on, and bug fixes
 
 * Exiting remote control with nothing playing on this device brings its own colors back. The other player's blurred cover and cover accent stayed, since the backdrop was only made again for a song. The same went for controlling a player with nothing playing while this one had a song.

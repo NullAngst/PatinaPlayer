@@ -17,6 +17,7 @@ use crate::audio::output::exclusive::{self, ExclusiveInfo, ExclusiveOutput};
 use crate::audio::output::{self, Backend, BitPerfect, Output, OutputConfig};
 use crate::audio::render::Renderer;
 use crate::audio::{Shared, SharedRef, gain_to_db, volume_to_gain};
+use crate::cast::controller::Outlet;
 use crate::queue::{EntryId, Queue, Repeat};
 use crate::track::TrackInfo;
 
@@ -113,6 +114,8 @@ pub enum Command {
     /// Play on another device, or back on this one (None). The output
     /// reopens at once, from where it was.
     SetCast(Option<crate::cast::Target>),
+    /// Say how the output is set now.
+    TellOutput(Sender<OutputConfig>),
     /// Podcast speed (0.5 to 3, pitch kept) and silence trimming. Takes
     /// effect at once on a playing episode.
     SetPodcastPlayback {
@@ -317,6 +320,7 @@ pub struct Player {
     snapshot: Arc<Mutex<Snapshot>>,
     queue: Arc<Mutex<Queue>>,
     scope: Arc<crate::audio::scope::Scope>,
+    outlet: Arc<Outlet>,
     /// Set when this handle stands for a player on another device.
     guess: Option<Arc<Mutex<stand_in::Guess>>>,
 }
@@ -333,6 +337,7 @@ impl Player {
         let queue = Arc::new(Mutex::new(Queue::new()));
         let core = Core::new(cfg, hooks, cmd_rx, ev_tx, snapshot.clone(), queue.clone());
         let scope = core.shared.scope.clone();
+        let outlet = core.shared.outlet.clone();
         std::thread::Builder::new()
             .name("patina-core".into())
             .spawn(move || core.run())
@@ -343,6 +348,7 @@ impl Player {
             snapshot,
             queue,
             scope,
+            outlet,
             guess: None,
         }
     }
@@ -350,6 +356,24 @@ impl Player {
     /// What's going out, for a visualizer. Turn it on while one shows.
     pub fn scope(&self) -> &crate::audio::scope::Scope {
         &self.scope
+    }
+
+    /// What goes out, for a player controlling this one.
+    pub(crate) fn outlet(&self) -> &Outlet {
+        &self.outlet
+    }
+
+    /// The output as it's set now, command line and all. None from a player
+    /// that's on another device, or stuck.
+    pub(crate) fn output_config(&self) -> Option<OutputConfig> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.cmds.send(Command::TellOutput(tx)).ok()?;
+        rx.recv_timeout(Duration::from_secs(1)).ok()
+    }
+
+    /// Both are handles to one player.
+    pub fn is(&self, other: &Player) -> bool {
+        Arc::ptr_eq(&self.snapshot, &other.snapshot)
     }
 
     pub fn send(&self, cmd: Command) {
@@ -650,11 +674,21 @@ impl Core {
     /// play isn't sent there again.
     fn drop_cast(&mut self) {
         if self.cfg.output.cast.take().is_some() {
-            crate::cast::end();
+            self.set_out_cast();
             self.store_bit_perfect();
             self.store_device_rate();
             self.send_feed(FeedCmd::NewRing);
         }
+    }
+
+    /// Tell the ways out which of them is used now.
+    fn set_out_cast(&self) {
+        let cast = self.cfg.output.cast.as_ref();
+        let controller = cast.filter(|t| t.kind == crate::cast::Kind::Controller);
+        if cast.is_none() || controller.is_some() {
+            crate::cast::end();
+        }
+        self.shared.outlet.give(controller.map(|t| t.addr.clone()));
     }
 
     /// The output stopped under us. Most often the device changed: a
@@ -1048,15 +1082,23 @@ impl Core {
             Command::SetCast(target) => {
                 if self.cfg.output.cast != target {
                     self.cfg.output.cast = target;
-                    if self.cfg.output.cast.is_none() {
-                        crate::cast::end();
-                    }
+                    self.set_out_cast();
                     self.store_bit_perfect();
                     self.exclusive_refused = None;
                     self.store_device_rate();
                     self.send_feed(FeedCmd::NewRing);
-                    self.restart_here();
+                    match (self.current, self.state) {
+                        // Live, so there's no place in it to go on from.
+                        (Some(id), PlayState::Playing) if self.current_is_live() => {
+                            self.start_entry(id, Duration::ZERO);
+                        }
+                        (Some(_), PlayState::Paused) if self.current_is_live() => self.stop(),
+                        _ => self.restart_here(),
+                    }
                 }
+            }
+            Command::TellOutput(to) => {
+                let _ = to.send(self.cfg.output.clone());
             }
             Command::SetLeveling(c) => {
                 let was_off = self.shared.level.mode() == crate::level::LevelMode::Off;

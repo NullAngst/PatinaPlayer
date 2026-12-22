@@ -203,7 +203,7 @@ pub struct OutputConfig {
     /// Crossfade between songs, 0 to 12000 ms.
     pub crossfade_ms: u32,
     /// Playing on another device instead (a Chromecast, a DLNA renderer,
-    /// a snapserver). Not saved: each launch starts on this one.
+    /// a snapserver, a player controlling this one). Not saved: each launch starts on this one.
     pub cast: Option<crate::cast::Target>,
 }
 
@@ -344,6 +344,12 @@ fn alsa_outputs() -> Vec<OutDevice> {
 
 /// Open an output for this renderer's format.
 pub fn open(cfg: &OutputConfig, renderer: Renderer) -> Result<Box<dyn Output>, OutputError> {
+    if let Some(t) = &cfg.cast
+        && t.kind == crate::cast::Kind::Controller
+    {
+        let out = crate::cast::controller::ControllerOutput::start(t, renderer)?;
+        return Ok(Box::new(out));
+    }
     if let Some(t) = &cfg.cast {
         return Ok(Box::new(crate::cast::CastOutput::start(
             t,

@@ -302,7 +302,7 @@ impl App {
         let mpris = (!cfg!(test))
             .then(|| {
                 patina_core::mpris::Mpris::start(
-                    b.player.clone(),
+                    b.heard(),
                     patina_core::mpris::Abilities { raise: false },
                 )
                 .map_err(|e| log::info!("no MPRIS: {e}"))
@@ -375,17 +375,10 @@ impl App {
                 self.modal = Modal::PickDlna { found, selected: 0 };
             }
             self.snap = self.b.player.snapshot();
-            // The media keys stay with this device's own player.
-            let own = self.home.is_some().then(|| self.home().player.snapshot());
-            let own_player = self.home().player.clone();
+            // The media keys go with what's heard on this device.
+            let heard = self.heard();
             if let Some((m, rx)) = &mut self.mpris {
-                let snap = own.as_ref().unwrap_or(&self.snap);
-                let (len, next) = {
-                    let q = own_player.queue();
-                    let next = snap.current.is_some_and(|c| q.upcoming(c).is_some());
-                    (q.len(), next)
-                };
-                m.update(snap, len, next);
+                m.update(&heard);
                 if rx
                     .try_iter()
                     .any(|r| r == patina_core::mpris::Request::Quit)
@@ -393,7 +386,7 @@ impl App {
                     self.quit = true;
                 }
             }
-            // And so do the colours.
+            // The colours stay this device's own.
             let theme = self.home().config.appearance.theme;
             if self.theme.kind != theme {
                 self.theme = Theme::new(theme);

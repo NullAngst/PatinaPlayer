@@ -108,7 +108,7 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
     // Playing on another device (Ctrl+T).
     if let Some(to) = app.b.casting() {
         right.push(Span::styled(
-            format!(" → {} ", to.label()),
+            format!(" → {} ", app.b.cast_name(&to)),
             Style::default().fg(t.verdigris).bg(t.raised),
         ));
         right.push(Span::raw(" "));
@@ -208,7 +208,10 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
         ));
         right.push(Span::raw(" "));
     }
-    if let Some(out) = &s.output {
+    // Playing on another device, that's said already.
+    if let Some(out) = &s.output
+        && s.cast.is_none()
+    {
         right.push(Span::styled(
             format!(" {out} "),
             Style::default().fg(t.muted),

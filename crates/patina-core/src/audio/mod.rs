@@ -129,6 +129,9 @@ pub struct Shared {
     pub channel_gen: AtomicU64,
     /// What goes out, for a visualizer.
     pub scope: Arc<scope::Scope>,
+    /// What goes out, for a player controlling this one, while it plays on
+    /// that.
+    pub outlet: Arc<crate::cast::controller::Outlet>,
 }
 
 impl Default for Shared {
@@ -163,6 +166,7 @@ impl Default for Shared {
             channel: std::sync::Mutex::new(crate::dsp::channel::ChannelParams::default()),
             channel_gen: AtomicU64::new(0),
             scope: Arc::default(),
+            outlet: Arc::default(),
         }
     }
 }

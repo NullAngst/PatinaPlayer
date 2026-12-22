@@ -6,8 +6,9 @@
 //! asks [`State::b`] for everything, and that's either this device's own
 //! browser or one standing for the other player's (see
 //! `patina_core::browse::far`). What belongs to this device whatever the
-//! window shows (its theme, the sidebar's width, the tray, media keys)
-//! goes through [`State::home`].
+//! window shows (its theme, the sidebar's width) goes through
+//! [`State::home`], and what goes with the sound (media keys, the tray)
+//! through [`State::heard`].
 
 use super::*;
 use patina_core::browse::far::Called;
@@ -30,6 +31,24 @@ impl State {
 
     pub(super) fn home_mut(&mut self) -> &mut Browser {
         self.home.as_mut().map_or(&mut self.b, |h| &mut h.b)
+    }
+
+    /// The app that's heard on this device, for the media keys: its own, or
+    /// the one it controls while that plays here.
+    pub(super) fn heard(&self) -> &Browser {
+        if self.b.plays_here() {
+            &self.b
+        } else {
+            self.home()
+        }
+    }
+
+    pub(super) fn heard_mut(&mut self) -> &mut Browser {
+        if self.b.plays_here() {
+            &mut self.b
+        } else {
+            self.home_mut()
+        }
     }
 
     /// How this window looks, which is up to this device.

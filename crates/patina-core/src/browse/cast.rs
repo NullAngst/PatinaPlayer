@@ -6,12 +6,20 @@ use std::time::Duration;
 
 use super::Browser;
 use super::settings::{Control, Key};
-use crate::cast::Target;
+use crate::cast::{Kind, Target};
 use crate::config;
-use crate::player::Command;
+use crate::player::{Command, PlayState};
 
 /// How long a search of the network takes.
 const LOOK: Duration = Duration::from_secs(3);
+
+/// The sound went to a controller, and comes back when that's gone.
+pub(super) struct Lent {
+    to: Target,
+    /// It was playing here before, so it goes on here then. Otherwise it
+    /// waits: nobody may be here to hear it.
+    aloud: bool,
+}
 
 impl Browser {
     // ----- Playing on another device -----
@@ -36,10 +44,12 @@ impl Browser {
         self.far_looking().unwrap_or(self.cast_job.is_some())
     }
 
-    /// Devices to play on: those found, the snapserver typed in Settings,
-    /// and the one playing now, if it's gone quiet on the network.
+    /// Devices to play on: whoever is controlling this player, those
+    /// found, the snapserver typed in Settings, and the one playing now, if
+    /// it's gone quiet on the network.
     pub fn cast_targets(&self) -> Vec<Target> {
-        let mut v = self.cast_found.clone();
+        let mut v = self.controllers.clone();
+        v.extend_from_slice(&self.cast_found);
         let typed = self
             .config
             .cast
@@ -54,6 +64,29 @@ impl Browser {
         v
     }
 
+    /// What to call `t` in a list: a controller is "this device" to whoever
+    /// sits at it.
+    pub fn cast_label(&self, t: &Target) -> String {
+        if self.is_me(t) {
+            format!("This device  ·  {}", t.name)
+        } else {
+            t.label()
+        }
+    }
+
+    /// And after "Playing on".
+    pub fn cast_name(&self, t: &Target) -> String {
+        if self.is_me(t) {
+            "this device".into()
+        } else {
+            t.name.clone()
+        }
+    }
+
+    fn is_me(&self, t: &Target) -> bool {
+        self.link().is_some_and(|l| l.me() == t)
+    }
+
     /// The device playing now, when it isn't this one.
     pub fn casting(&self) -> Option<Target> {
         self.player.snapshot().cast
@@ -62,18 +95,32 @@ impl Browser {
     /// Play on `t`, or back here with None.
     pub fn cast_to(&mut self, t: Option<Target>) {
         far!(self, CastTo { t });
-        if self.casting() == t {
+        let now = self.casting();
+        if now == t {
             return;
         }
+        let was = self.lent.take();
         match &t {
+            Some(t) if t.kind == Kind::Controller => {
+                if !self.controllers.contains(t) {
+                    return self.error(format!("{} isn't controlling this player now", t.name));
+                }
+                let playing = self.player.snapshot().state == PlayState::Playing;
+                self.lent = Some(Lent {
+                    to: t.clone(),
+                    // Or it was, before it went to another controller.
+                    aloud: was.map_or(now.is_none() && playing, |l| l.aloud),
+                });
+                self.note(format!("Playing on {}", t.name));
+            }
             // A snapserver is checked (and given a source if it has none)
             // straight away, so a wrong address or a closed port shows now
             // rather than at the next play.
             // Not while playing: the player connects straight away then,
             // and a second connection would knock its own off.
             Some(t)
-                if t.kind == crate::cast::Kind::Snapcast
-                    && self.player.snapshot().state != crate::PlayState::Playing =>
+                if t.kind == Kind::Snapcast
+                    && self.player.snapshot().state != PlayState::Playing =>
             {
                 self.note(format!("Setting up {}…", t.name));
                 let (tx, rx) = crossbeam_channel::bounded(1);
@@ -83,9 +130,7 @@ impl Browser {
                 });
                 self.cast_check = Some(rx);
             }
-            Some(t) if t.kind == crate::cast::Kind::Snapcast => {
-                self.note(format!("Playing on {}", t.name))
-            }
+            Some(t) if t.kind == Kind::Snapcast => self.note(format!("Playing on {}", t.name)),
             Some(t) => self.note(format!(
                 "Playing on {}. It starts a few seconds behind, and pause takes as long.",
                 t.name
@@ -158,6 +203,15 @@ impl Browser {
                 w(config::set_value(&path, "cast", "snapcast", v))?;
                 self.config.cast.snapcast = (!v.is_empty()).then(|| v.to_string());
                 self.cast_generation += 1;
+            }
+            (Key::RemoteStream, Control::Toggle(on)) => {
+                w(config::set_value(
+                    &path,
+                    "remote",
+                    "stream_to_controller",
+                    *on,
+                ))?;
+                self.config.remote.stream_to_controller = *on;
             }
             (Key::RemoteEnabled, Control::Toggle(on)) => {
                 if *on && self.config.remote.code.is_empty() {
@@ -275,6 +329,7 @@ impl Browser {
     /// Do what other players ask. Also for a front end to call when it's
     /// woken for that ([`Self::set_waker`]), without the rest of a poll.
     pub fn answer_controllers(&mut self) {
+        self.see_controllers();
         let asks: Vec<_> = self.remote_asks.1.try_iter().collect();
         for a in asks {
             let (sync, to) = a.sync.unzip();
@@ -283,6 +338,31 @@ impl Browser {
                 let _ = to.send(r);
             }
         }
+    }
+
+    /// See who's controlling this player. If it played on one that's gone,
+    /// the sound comes back here.
+    fn see_controllers(&mut self) {
+        let server = self.remote_server.as_ref();
+        let here = server.map(|s| s.controllers()).unwrap_or_default();
+        if here != self.controllers {
+            self.controllers = here;
+            self.cast_generation += 1;
+        }
+        let gone = |l: &mut Lent| !self.controllers.contains(&l.to);
+        let Some(l) = self.lent.take_if(gone) else {
+            return;
+        };
+        if self.casting().as_ref() != Some(&l.to) {
+            return;
+        }
+        if !l.aloud {
+            self.player.send(Command::Pause);
+        }
+        self.player.send(Command::SetCast(None));
+        self.note(format!("{} is gone: the sound is back here", l.to.name));
+        self.cast_generation += 1;
+        self.touch();
     }
 
     /// Have `f` called, on another thread, whenever another player asks
