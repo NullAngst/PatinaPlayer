@@ -55,14 +55,16 @@ pub(super) struct Shared {
 }
 
 /// What can be downloaded.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum JobKey {
     Song(SongKey),
     Episode(i64),
 }
 
 /// Why something is downloading. The order is the priority.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum JobKind {
     /// Playing right now.
     Play,
@@ -105,7 +107,7 @@ pub struct QueueRow {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PinRow {
     pub pin: Pin,
     /// Server songs it stands for. Local files need no keeping.
@@ -115,7 +117,7 @@ pub struct PinRow {
     pub bytes: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EpisodeState {
     Queued,
     Downloading { done: u64, total: Option<u64> },

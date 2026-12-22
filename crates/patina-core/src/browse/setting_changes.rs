@@ -7,6 +7,13 @@ impl Browser {
     /// Apply a change from the Settings view: write it to config.toml
     /// (comments kept) and put it into effect now where that's possible.
     pub fn change_setting(&mut self, key: &Key, change: Change) {
+        far!(
+            self,
+            ChangeSetting {
+                key: key.clone(),
+                change
+            }
+        );
         if key.is_eq() {
             return self.change_eq(key, change);
         }

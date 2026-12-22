@@ -7,7 +7,7 @@ use super::{Library, Result, TrackRow, now_secs};
 
 /// A mix you saved: what it was made from, and what was found similar
 /// when it was saved, so it still plays offline.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedMixRow {
     pub id: i64,
     /// "genre", "artist" or "track".

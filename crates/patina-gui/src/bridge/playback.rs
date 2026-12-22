@@ -155,10 +155,11 @@ impl State {
 
     /// The system's media volume, where the app's volume is that one (a
     /// phone): read a few times a second, so the volume buttons show on
-    /// the slider. None on the desktop, while casting (the slider is the
-    /// other device's), and with bit-perfect's fixed volume.
+    /// the slider. None on the desktop, while casting or controlling
+    /// another player (the slider is the other device's), and with
+    /// bit-perfect's fixed volume.
     pub(super) fn system_volume(&mut self) -> Option<f32> {
-        if self.snap.volume_locked || self.snap.cast.is_some() {
+        if self.snap.volume_locked || self.snap.cast.is_some() || self.b.is_far() {
             return None;
         }
         let now = Instant::now();

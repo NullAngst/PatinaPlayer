@@ -44,6 +44,7 @@ mod actions;
 mod amp_panel;
 mod backdrop;
 mod chrome;
+mod controlling;
 mod cover_choice;
 mod cover_color;
 mod desktop_panels;
@@ -78,6 +79,7 @@ mod tick;
 mod view;
 mod visualizer;
 
+use controlling::{Calling, Home};
 use cover_color::*;
 use file_pickers::*;
 pub use install::install;
@@ -157,8 +159,6 @@ enum Dlg {
     PlayerCode(String, String),
     /// Typing a player's address and code.
     PlayerAddr,
-    /// The controlled player's queue, by entry id.
-    RemoteQueue(Vec<u64>),
 }
 
 /// A row of the Play on picker.
@@ -190,7 +190,13 @@ enum Confirm {
 }
 
 pub struct State {
+    /// The app the window shows: this device's own, or the one of the
+    /// player being controlled.
     b: Browser,
+    /// This device's own, while `b` is another one's.
+    home: Option<Home>,
+    /// A player that was asked to be controlled and hasn't answered yet.
+    calling: Option<Calling>,
     art: ArtCache,
     snap: Snapshot,
     rows: Rc<VecModel<Row>>,
@@ -279,6 +285,8 @@ pub struct State {
     queue_art: Vec<Option<Req>>,
     /// Row ranges that have art set right now.
     row_shown: Vec<Range<usize>>,
+    /// The song whose cover the album page is waiting for.
+    hero_wait: Option<PathBuf>,
     queue_shown: Vec<Range<usize>>,
     /// A native folder picker running on its own thread, and when it was
     /// opened.
@@ -364,8 +372,6 @@ pub struct State {
     /// finishes while they're open.
     cast_shown: u64,
     players_shown: u64,
-    /// Another player being steered from here.
-    remote: Option<crate::remote_view::RemoteView>,
     /// The smart playlist editor, while it's open as rows.
     smart_edit: Option<SmartEdit>,
     /// Now Playing's visualizer: the analyzer and its bars' model.
@@ -474,7 +480,9 @@ impl State {
         let desktop = crate::desktop::Desktop::start(b.player.clone(), b.config.desktop.tray);
         Self {
             b,
-            art: ArtCache::new(),
+            home: None,
+            calling: None,
+            art: ArtCache::new(None),
             snap: Snapshot::default(),
             rows: Rc::new(VecModel::default()),
             eq_bands: Rc::new(VecModel::default()),
@@ -523,6 +531,7 @@ impl State {
             row_art: Vec::new(),
             queue_art: Vec::new(),
             row_shown: Vec::new(),
+            hero_wait: None,
             queue_shown: Vec::new(),
             folder_pick: None,
             eq_pick: None,
@@ -562,7 +571,6 @@ impl State {
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,
-            remote: None,
             smart_edit: None,
             vis: patina_core::visual::Analyzer::new(VIS_BARS),
             vis_bars: Rc::new(VecModel::default()),
@@ -632,19 +640,19 @@ impl Bridge {
     /// The player, for the platform glue around the window (Android's media
     /// session).
     pub fn player(&self) -> patina_core::Player {
-        self._state.borrow().b.player.clone()
+        self._state.borrow().home().player.clone()
     }
 
     /// Look through the library folders and feeds again, as the Rescan
     /// action does (Android, once the app may read music).
     pub fn rescan(&self) {
-        self._state.borrow_mut().b.rescan();
+        self._state.borrow_mut().home_mut().rescan();
     }
 
     /// Save the queue to its server if it's a server's, then stop the
     /// player with a fade.
     pub fn shutdown(&self, fade_ms: u32) {
-        patina_core::session::shutdown(&mut self._state.borrow_mut().b, fade_ms);
+        patina_core::session::shutdown(self._state.borrow_mut().home_mut(), fade_ms);
     }
 }
 

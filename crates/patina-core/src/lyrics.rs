@@ -19,7 +19,7 @@ use lofty::tag::ItemKey;
 
 use crate::track::TrackInfo;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Origin {
     Tags,
     LrcFile,
@@ -38,7 +38,7 @@ impl Origin {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Lyrics {
     /// Lines in order; a time on each when synced.
     pub lines: Vec<(Option<Duration>, String)>,

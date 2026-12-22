@@ -14,12 +14,7 @@ impl State {
                 let Some(t) = self.snap.track.clone() else {
                     return;
                 };
-                let row = self
-                    .b
-                    .lib
-                    .as_ref()
-                    .and_then(|l| l.track_by_path(&t.path).ok().flatten());
-                match row {
+                match self.b.song_at(&t.path) {
                     Some(r) => {
                         self.b.go_to_track(&r, a == "go-artist");
                         ui.set_np_open(false);

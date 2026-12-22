@@ -13,7 +13,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             disabled: None,
             key: Key::RemoteEnabled,
             label: "Remote control".into(),
-            help: "Let PatinaPlayer on a phone or another computer on this network control this one: what's playing, volume, the queue. It has to give the code below.",
+            help: "Let PatinaPlayer on a phone or another computer on this network control this one: the whole app, settings too. It has to give the code below.",
             control: Control::Toggle(cfg.remote.enabled),
         },
     );
@@ -40,7 +40,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             disabled: None,
             key: Key::ControlAnother,
             label: "Control another player".into(),
-            help: "Steer PatinaPlayer on another computer or phone on this network from here. It needs remote control on, and you'll need its code.",
+            help: "Use PatinaPlayer on another device from here. Its app takes this one's place until you exit. It needs remote control on, and its code.",
             control: Control::Action("Find players"),
         },
     );

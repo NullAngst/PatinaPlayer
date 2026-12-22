@@ -5,6 +5,7 @@ use super::*;
 
 impl Browser {
     pub fn cycle_sort(&mut self) {
+        far!(self, CycleSort {});
         match self.section {
             Section::Albums => self.prefs.album_sort = self.prefs.album_sort.next(),
             Section::Songs => self.prefs.song_sort = self.prefs.song_sort.next(),
@@ -21,6 +22,7 @@ impl Browser {
     }
 
     pub fn reverse_songs(&mut self) {
+        far!(self, ReverseSongs {});
         if self.section == Section::Songs {
             self.prefs.song_desc = !self.prefs.song_desc;
             self.refresh_current();
@@ -29,6 +31,7 @@ impl Browser {
 
     /// Artists: album or track artist. Genre: albums or songs.
     pub fn toggle_mode(&mut self) {
+        far!(self, ToggleMode {});
         match self.level().map(|l| l.source.clone()) {
             Some(Source::Section(Section::Artists)) => {
                 self.prefs.artist_mode = match self.prefs.artist_mode {

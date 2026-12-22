@@ -38,7 +38,8 @@ export { Palette, P, Ui, Tint, Icons } from "theme.slint";
 export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero } from "types.slint";
 
 export component AppWindow inherits Window {
-    title: "PatinaPlayer";
+    in property <string> app-title: "PatinaPlayer";
+    title: root.app-title;
     icon: @image-url("../../../assets/patinaplayer.png");
     preferred-width: 1360px;
     preferred-height: 860px;
@@ -461,29 +462,11 @@ export component AppWindow inherits Window {
     in property <bool> casting;
     in property <string> cast-name;
     callback cast-clicked;
-    // Steering another player: its Now Playing over everything.
-    in property <bool> rm-open;
-    in property <string> rm-name;
-    in property <bool> rm-has-track;
-    in property <string> rm-title;
-    in property <string> rm-artist;
-    in property <image> rm-art;
-    in property <bool> rm-has-art;
-    in property <bool> rm-playing;
-    in property <bool> rm-live;
-    in property <float> rm-position;
-    in property <string> rm-elapsed;
-    in property <string> rm-remaining;
-    in property <bool> rm-shuffle;
-    in property <int> rm-repeat;
-    in property <float> rm-volume;
-    in property <bool> rm-muted;
-    in property <int> rm-love-state;
-    callback rm-cmd(string);
-    callback rm-seek(float);
-    callback rm-set-volume(float);
-    callback rm-close;
-    callback rm-queue;
+    // Another player's app shows here, controlled from this one.
+    in property <bool> remote;
+    callback exit-remote;
+    // Another player asked this one for something.
+    callback woken;
     // Click the output chip to pick a device.
     callback output-clicked;
     // "44.1→48k" while the song is resampled.
@@ -1609,6 +1592,8 @@ export component AppWindow inherits Window {
             side-clicked(a0) => { root.side-clicked(a0); }
             side-fold(a0, a1) => { root.side-fold(a0, a1); }
             side-folded: root.side-folded;
+            remote: root.remote;
+            exit-remote => { root.exit-remote(); }
             side-tip <=> root.side-tip;
             side-tip-y <=> root.side-tip-y;
             refocus => { keys.focus(); }
@@ -2089,7 +2074,7 @@ export component AppWindow inherits Window {
         }
 
         // ----- Driving -----
-        if root.drive && !root.drive-hidden && !root.rm-open: DriveView {
+        if root.drive && !root.drive-hidden: DriveView {
             x: 0;
             y: 0;
             width: keys.width;
@@ -2116,7 +2101,7 @@ export component AppWindow inherits Window {
             leave => { root.drive-hidden = true; keys.focus(); }
         }
         // Back to the Drive screen from the whole app, while driving.
-        if root.drive && root.drive-hidden && !root.rm-open: Rectangle {
+        if root.drive && root.drive-hidden: Rectangle {
             x: parent.width - self.width - 14px;
             y: 10px;
             width: 112px;
@@ -2135,42 +2120,6 @@ export component AppWindow inherits Window {
                 color: P.on-accent;
             }
             dra := TouchArea { clicked => { root.drive-hidden = false; } }
-        }
-
-        // ----- Steering another player -----
-        if root.rm-open: NowPlayingPhone {
-            x: 0;
-            y: 0;
-            width: keys.width;
-            height: keys.height;
-            remote: true;
-            heading: "On " + root.rm-name;
-            has-track: root.rm-has-track;
-            title: root.rm-title;
-            artist: root.rm-artist;
-            art: root.rm-art;
-            has-art: root.rm-has-art;
-            playing: root.rm-playing;
-            live: root.rm-live;
-            position: root.rm-position;
-            elapsed: root.rm-elapsed;
-            remaining: root.rm-remaining;
-            shuffle: root.rm-shuffle;
-            repeat: root.rm-repeat;
-            volume: root.rm-volume;
-            muted: root.rm-muted;
-            love-state: root.rm-love-state;
-            close => { root.rm-close(); keys.focus(); }
-            play-pause => { root.rm-cmd("toggle"); }
-            prev => { root.rm-cmd("prev"); }
-            next => { root.rm-cmd("next"); }
-            toggle-shuffle => { root.rm-cmd("shuffle"); }
-            cycle-repeat => { root.rm-cmd("repeat"); }
-            toggle-mute => { root.rm-cmd("mute"); }
-            love => { root.rm-cmd("love"); }
-            seek(v) => { root.rm-seek(v); }
-            set-volume(v) => { root.rm-set-volume(v); }
-            queue => { root.rm-queue(); }
         }
 
         // ----- Dialogs -----

@@ -73,6 +73,7 @@ impl Browser {
     /// The Device row, for a picker on the bottom bar. Looks the devices
     /// up again first, since they come and go.
     pub fn device_setting(&mut self) -> Option<Setting> {
+        far!(self, DeviceSetting {});
         self.refresh_outputs();
         self.settings_row(&Key::Device)
     }

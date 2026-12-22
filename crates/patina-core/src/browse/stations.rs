@@ -13,6 +13,18 @@ impl Browser {
 
     /// Add a station, or replace station `edit`. Tests it straight away.
     pub fn save_station(&mut self, edit: Option<usize>, name: &str, url: &str) {
+        if self.far.is_some() {
+            let was = edit
+                .and_then(|i| self.stations.get(i))
+                .map(|s| s.url.clone());
+            let (name, url) = (name.to_string(), url.to_string());
+            return self.ask(far::Cmd::SaveStation {
+                edit,
+                was,
+                name,
+                url,
+            });
+        }
         let (name, url) = (name.trim(), url.trim());
         if name.is_empty() || url.is_empty() {
             return self.error("A station needs a name and a URL");
@@ -30,6 +42,10 @@ impl Browser {
     }
 
     pub fn delete_station(&mut self, i: usize) {
+        if self.far.is_some() {
+            let was = self.stations.get(i).map(|s| s.url.clone());
+            return self.ask(far::Cmd::DeleteStation { i, was });
+        }
         if i < self.stations.len() {
             let station = self.stations.remove(i);
             self.save_stations();
@@ -42,6 +58,7 @@ impl Browser {
 
     /// Move station `i` by `delta`. Returns its new index.
     pub fn move_station(&mut self, i: usize, delta: isize) -> usize {
+        far!(self, MoveStation { i, delta });
         let to = i as isize + delta;
         if to < 0 || to as usize >= self.stations.len() || i >= self.stations.len() {
             return i;
@@ -57,6 +74,7 @@ impl Browser {
     /// Resolve and open a station in the background; the result arrives
     /// through [`poll`](Self::poll) as a note and in `checks`.
     pub fn test_station(&mut self, url: String) {
+        far!(self, TestStation { url });
         self.note(format!("Testing {url}"));
         let tx = self.check_tx.clone();
         std::thread::spawn(move || {

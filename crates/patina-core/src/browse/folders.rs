@@ -6,6 +6,12 @@ impl Browser {
     /// Add a music folder to the library: the config, then a scan.
     /// Accepts `~/Music` as well as full paths.
     pub fn add_folder(&mut self, text: &str) -> bool {
+        far!(
+            self,
+            AddFolder {
+                text: text.to_string()
+            }
+        );
         let text = text.trim();
         if text.is_empty() {
             return false;
@@ -42,6 +48,7 @@ impl Browser {
 
     /// Take a folder out of the library. The files stay where they are.
     pub fn remove_folder(&mut self, dir: &std::path::Path) {
+        far!(self, RemoveFolder { dir: dir.into() });
         match config::edit_library_folder(&self.config_path, dir, false) {
             Ok(_) => {
                 self.config.library.folders.retain(|f| f != dir);

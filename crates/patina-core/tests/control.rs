@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use patina_core::audio::output::{Backend, OutputConfig};
-use patina_core::control::{Ask, Client, Cmd, Server};
+use patina_core::control::{App, Client, Cmd, Server};
 use patina_core::{Command, Player, PlayerConfig};
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
@@ -17,6 +17,18 @@ fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
         assert!(Instant::now() < deadline, "waited too long for {what}");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// What the browser gives the server, and the end it reads.
+fn app(loved: Option<bool>) -> (App, crossbeam_channel::Receiver<patina_core::control::Ask>) {
+    let (asks, rx) = crossbeam_channel::unbounded();
+    let app = App {
+        asks,
+        waker: Default::default(),
+        loved: Arc::new(Mutex::new(loved)),
+        library: Default::default(),
+    };
+    (app, rx)
 }
 
 #[test]
@@ -56,9 +68,8 @@ fn another_player_sees_and_steers_this_one() {
         paths: songs,
         start: 0,
     });
-    let (tx, rx) = crossbeam_channel::unbounded();
-    let loved = Arc::new(Mutex::new(Some(false)));
-    let server = Server::start(player.clone(), 0, "424242", tx, loved).unwrap();
+    let (app, rx) = app(Some(false));
+    let server = Server::start(player.clone(), 0, "424242", app).unwrap();
     let addr = format!("127.0.0.1:{}", server.port());
 
     // The wrong code gets nowhere.
@@ -73,9 +84,9 @@ fn another_player_sees_and_steers_this_one() {
     assert_eq!(s.loved, Some(false));
     assert!(!s.art.is_empty());
 
-    c.send(&Cmd::Toggle).unwrap();
+    c.send(&Cmd::Toggle {}).unwrap();
     wait_for("pause", || c.state().unwrap().state == "paused");
-    c.send(&Cmd::Next).unwrap();
+    c.send(&Cmd::Next {}).unwrap();
     wait_for("the next song", || c.state().unwrap().title == "Tone 550");
 
     let q = c.queue().unwrap();
@@ -92,8 +103,10 @@ fn another_player_sees_and_steers_this_one() {
     });
 
     // The heart is the browser's to do.
-    c.send(&Cmd::Love).unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ask::Love);
+    c.send(&Cmd::Love {}).unwrap();
+    let ask = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(matches!(ask.cmd, Some(Cmd::Love {})));
+    assert!(ask.sync.is_none());
 
     drop(server);
     player.send(Command::Quit);
@@ -112,9 +125,8 @@ fn a_new_code_and_a_restart_take_effect_at_once() {
         },
         ..Default::default()
     });
-    let (tx, _rx) = crossbeam_channel::unbounded();
-    let loved = Arc::new(Mutex::new(None));
-    let server = Server::start(player.clone(), 0, "111111", tx.clone(), loved.clone()).unwrap();
+    let (app, _rx) = app(None);
+    let server = Server::start(player.clone(), 0, "111111", app.clone()).unwrap();
     let port = server.port();
     let addr = format!("127.0.0.1:{port}");
     assert!(Client::new(&addr, "111111").unwrap().state().is_ok());
@@ -127,7 +139,7 @@ fn a_new_code_and_a_restart_take_effect_at_once() {
     assert!(Client::new(&addr, "222222").unwrap().state().is_ok());
 
     drop(server);
-    let again = Server::start(player, port, "333333", tx, loved)
+    let again = Server::start(player, port, "333333", app)
         .expect("the port should be free as soon as the old server is dropped");
     assert!(Client::new(&addr, "333333").unwrap().state().is_ok());
     drop(again);

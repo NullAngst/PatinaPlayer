@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Table};
 
-use crate::app::{App, CastRow, Focus, InputPurpose, Modal};
+use crate::app::{App, CastRow, Focus, InputPurpose, Modal, PlayerRow};
 use patina_core::browse::SideEntry;
 use patina_core::browse::{Control, Item, Section, Source, fmt_duration, fmt_length};
 use patina_core::remote::ServerState;
@@ -129,6 +129,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 InputPurpose::CastSnapcast => {
                     "Snapcast server: host or host:port (its TCP source, 4953 unless changed)"
                 }
+                InputPurpose::PlayerAddr => "Player to control: host or host:port",
+                InputPurpose::PlayerCode { .. } => {
+                    "Its code (Settings, Other devices, on that one)"
+                }
                 InputPurpose::Sleep if app.snap.sleep.is_some() => {
                     "Sleep timer (empty turns it off)"
                 }
@@ -226,11 +230,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         } => draw_pick(f, app, area, title, options, *selected, false),
         Modal::PickCast { rows, selected, .. } => {
             let on = app.b.casting();
+            let here = match app.b.link() {
+                Some(l) => l.name().to_string(),
+                None => "This device".into(),
+            };
             let names: Vec<String> = rows
                 .iter()
                 .map(|r| match r {
-                    CastRow::Here if on.is_none() => "This device   (playing)".to_string(),
-                    CastRow::Here => "This device".to_string(),
+                    CastRow::Here if on.is_none() => format!("{here}   (playing)"),
+                    CastRow::Here => here.clone(),
                     CastRow::To(t) if on.as_ref() == Some(t) => {
                         format!("{}   (playing)", t.label())
                     }
@@ -248,6 +256,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 *selected,
                 false,
             );
+        }
+        Modal::PickPlayer { rows, selected, .. } => {
+            let names: Vec<String> = rows
+                .iter()
+                .map(|r| match r {
+                    PlayerRow::Found(p) => format!("{}  ·  {}", p.name, p.addr),
+                    PlayerRow::Looking => "Looking for players…".to_string(),
+                    PlayerRow::Type => "By address…".to_string(),
+                })
+                .collect();
+            let title = "Control another player. Enter picks";
+            draw_pick(f, app, area, title, &names, *selected, false);
         }
         Modal::PickRate {
             title, selected, ..

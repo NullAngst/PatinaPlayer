@@ -55,10 +55,17 @@ impl State {
     /// first and the system's save dialog takes it from there; elsewhere
     /// it's saved to the path typed, Downloads to start with.
     pub(super) fn start_backup(&mut self, ui: &AppWindow) {
+        let name = patina_core::library::backup_name();
+        if self.b.is_far() && self.b.has_library() {
+            let label = self.on_there("Save a copy to");
+            let dest = format!("~/{name}");
+            open_text(ui, "Back up the library", &label, &dest, None, "Save");
+            self.dlg = Dlg::Backup;
+            return;
+        }
         let Some(db) = self.b.library_db() else {
             return self.b.error("There's no library to back up");
         };
-        let name = patina_core::library::backup_name();
         let Some(hooks) = platform::hooks() else {
             let dest = patina_core::library::backup_dest();
             open_text(

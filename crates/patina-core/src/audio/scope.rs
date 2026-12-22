@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Samples kept: two blocks of the biggest buffer (a third of a second
 /// each at 192 kHz) and a 2048-point FFT, with room to spare.
@@ -42,6 +42,8 @@ pub struct Clock {
 
 pub struct Scope {
     on: AtomicBool,
+    /// A remote control is watching until then, by [`now_nanos`].
+    watched: AtomicU64,
     rate: AtomicU32,
     /// Samples ever written; the newest is at `(pos - 1) % LEN`.
     pos: AtomicUsize,
@@ -60,6 +62,7 @@ impl Default for Scope {
     fn default() -> Self {
         Self {
             on: AtomicBool::new(false),
+            watched: AtomicU64::new(0),
             rate: AtomicU32::new(0),
             pos: AtomicUsize::new(0),
             block: AtomicUsize::new(0),
@@ -76,7 +79,32 @@ impl Scope {
     }
 
     pub fn is_on(&self) -> bool {
-        self.on.load(Ordering::Relaxed)
+        self.on.load(Ordering::Relaxed) || {
+            let until = self.watched.load(Ordering::Relaxed);
+            until != 0 && now_nanos() < until
+        }
+    }
+
+    /// Collect for a remote control for the next `t`, whatever the screen
+    /// here shows.
+    pub(crate) fn watch(&self, t: Duration) {
+        let until = now_nanos() + t.as_nanos() as u64;
+        self.watched.store(until, Ordering::Relaxed);
+    }
+
+    /// What was written from sample `from` on, or the newest of it if
+    /// that's a lot.
+    pub(crate) fn since(&self, from: u64) -> Sound {
+        let c = self.clock();
+        // Past the end is from another run of the player.
+        let new = c.pos.checked_sub(from as usize).unwrap_or(MOST).min(MOST);
+        let mut samples = vec![0f32; new.min(c.pos)];
+        self.read_to(c.pos, &mut samples);
+        Sound {
+            end: c.pos as u64,
+            rate: c.rate,
+            samples,
+        }
     }
 
     /// From the renderer: an interleaved block at `rate`.
@@ -137,6 +165,46 @@ impl Scope {
     }
 }
 
+/// The most sent at once: a third of a second, however far behind the
+/// other side is.
+const MOST: usize = 1 << 14;
+
+/// A stretch of sound on its way to a remote control's visualizer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sound {
+    /// The sample after the last one, counted as in [`Clock::pos`].
+    pub end: u64,
+    pub rate: u32,
+    pub samples: Vec<f32>,
+}
+
+impl Sound {
+    /// 16 bits is plenty for a picture.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(12 + self.samples.len() * 2);
+        out.extend_from_slice(&self.end.to_le_bytes());
+        out.extend_from_slice(&self.rate.to_le_bytes());
+        for s in &self.samples {
+            let v = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Option<Sound> {
+        let (end, b) = b.split_first_chunk::<8>()?;
+        let (rate, b) = b.split_first_chunk::<4>()?;
+        Some(Sound {
+            end: u64::from_le_bytes(*end),
+            rate: u32::from_le_bytes(*rate),
+            samples: b
+                .chunks_exact(2)
+                .map(|s| f32::from(i16::from_le_bytes([s[0], s[1]])) / f32::from(i16::MAX))
+                .collect(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +234,23 @@ mod tests {
         assert_eq!(out, [0.0, 0.0, 0.0, 1.0]);
         s.read_to(12, &mut out);
         assert_eq!(out, [8.0, 9.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_remote_control_hears_each_sample_once() {
+        let s = Scope::default();
+        assert!(!s.is_on());
+        s.watch(Duration::from_secs(5));
+        assert!(s.is_on());
+        s.push(&[0.0, 0.5, -0.5], 1, 48_000);
+        let a = s.since(0);
+        assert_eq!((a.end, a.rate, a.samples.len()), (3, 48_000, 3));
+        s.push(&[1.0], 1, 48_000);
+        let b = Sound::from_bytes(&s.since(a.end).to_bytes()).unwrap();
+        assert_eq!((b.end, b.samples.as_slice()), (4, &[1.0f32][..]));
+        assert!(s.since(4).samples.is_empty());
+        // Counted by a player that has been started again since.
+        assert_eq!(s.since(900).samples.len(), 4);
     }
 
     #[test]

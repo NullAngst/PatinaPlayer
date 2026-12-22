@@ -1,4 +1,4 @@
-//! Putting the browser's current view on screen, and looking again.
+//! Putting the browser's current view on screen.
 
 use super::*;
 
@@ -26,7 +26,7 @@ impl State {
         ui.set_can_back(self.b.depth() > 1);
         ui.set_can_forward(self.b.can_go_forward());
         let mut empty = self.empty_text(is_touch(ui));
-        if self.b.config.appearance.theme.is_kawaii() {
+        if self.look().theme.is_kawaii() {
             empty.push_str("  (´・ω・`)");
         }
         ui.set_empty_text(ss(empty));
@@ -48,16 +48,8 @@ impl State {
             self.b.level().map(|l| &l.source)
         );
         let level_changed = key != self.level_key;
-        // Leaving a view: keep where it was scrolled to. Not a search's,
-        // whose key changes with every letter typed.
-        if level_changed && !self.level_key.is_empty() && self.search_q.is_none() {
-            if self.scroll_mem.len() >= 64 {
-                self.scroll_mem.clear();
-            }
-            self.scroll_mem.insert(
-                self.level_key.clone(),
-                [ui.get_list_y(), ui.get_grid_y(), ui.get_body_y()],
-            );
+        if level_changed {
+            self.keep_scroll(ui);
         }
         self.level_key = key;
         // Leaving a search (for one of its results, or back out of it)
@@ -307,7 +299,10 @@ impl State {
         };
         ui.set_view_sub(ss(match self.b.level().map(|l| &l.source) {
             Some(Source::Section(Section::Settings)) => {
-                "Changes are saved to config.toml as you make them".to_string()
+                match self.there() {
+                    Some(n) => format!("The settings of {n}. Changes are saved there as you make them"),
+                    None => "Changes are saved to config.toml as you make them".to_string(),
+                }
             }
             Some(Source::Section(Section::Plex)) => {
                 "Your Plex servers. Their songs are in Artists, Albums and the rest.".to_string()
@@ -358,49 +353,48 @@ impl State {
         ui.set_selected(if sel_ok { selected } else { -1 });
 
         // Album header.
+        self.hero_wait = None;
         let hero = match self.b.level().map(|l| l.source.clone()) {
-            Some(Source::Album { key }) => self
-                .b
-                .lib
-                .as_ref()
-                .and_then(|l| l.album(&key).ok().flatten())
-                .map(|a| {
-                    let mut meta = Vec::new();
-                    if let Some(y) = a.year {
-                        meta.push(y.to_string());
-                    }
-                    if let Some(g) = &a.genre {
-                        meta.push(g.clone());
-                    }
-                    meta.push(format!("{} track{}", a.track_count, s_(a.track_count)));
-                    meta.push(fmt_length(a.duration));
-                    if a.lossless {
-                        meta.push("lossless".into());
-                    }
-                    let art = a
-                        .cover_track
-                        .clone()
-                        .and_then(|p| self.art.get(Req::Track(p), LARGE));
-                    Hero {
-                        show: true,
-                        rating: self.b.level_rating().map(i32::from).unwrap_or(-1),
-                        fav: self
-                            .b
-                            .level_fav_target()
-                            .map(|t| i32::from(self.b.is_favorite(&t)))
-                            .unwrap_or(-1),
-                        kicker: ss(if self.b.config.appearance.theme.is_kawaii() {
-                            "ALBUM · アルバム"
-                        } else {
-                            "ALBUM"
-                        }),
-                        title: ss(&a.name),
-                        sub: ss(a.artist_line()),
-                        meta: ss(meta.join(" · ")),
-                        has_art: art.is_some(),
-                        art: art.unwrap_or_default(),
-                    }
-                }),
+            Some(Source::Album { key }) => self.b.album(&key).map(|a| {
+                let mut meta = Vec::new();
+                if let Some(y) = a.year {
+                    meta.push(y.to_string());
+                }
+                if let Some(g) = &a.genre {
+                    meta.push(g.clone());
+                }
+                meta.push(format!("{} track{}", a.track_count, s_(a.track_count)));
+                meta.push(fmt_length(a.duration));
+                if a.lossless {
+                    meta.push("lossless".into());
+                }
+                let art = a
+                    .cover_track
+                    .clone()
+                    .and_then(|p| self.art.get(Req::Track(p), LARGE));
+                if art.is_none() {
+                    self.hero_wait = a.cover_track.clone();
+                }
+                Hero {
+                    show: true,
+                    rating: self.b.level_rating().map(i32::from).unwrap_or(-1),
+                    fav: self
+                        .b
+                        .level_fav_target()
+                        .map(|t| i32::from(self.b.is_favorite(&t)))
+                        .unwrap_or(-1),
+                    kicker: ss(if self.look().theme.is_kawaii() {
+                        "ALBUM · アルバム"
+                    } else {
+                        "ALBUM"
+                    }),
+                    title: ss(&a.name),
+                    sub: ss(a.artist_line()),
+                    meta: ss(meta.join(" · ")),
+                    has_art: art.is_some(),
+                    art: art.unwrap_or_default(),
+                }
+            }),
             _ => None,
         };
         ui.set_hero(hero.unwrap_or_default());
@@ -422,42 +416,18 @@ impl State {
         }
     }
 
-    /// Refresh, in a view's buttons: look again. Server views and
-    /// playlists sync the server (the one picked in the sidebar, or all of
-    /// them), library views check the local folders too, and Podcasts
-    /// fetches the feeds.
-    pub(super) fn refresh_view(&mut self) {
-        use patina_core::library::scope::Pick;
-        let server = match &self.b.config.library.scope {
-            Pick::Server(n) => Some(n.clone()),
-            _ => None,
-        };
-        let servers = !self.b.config.servers.is_empty();
-        let local = !matches!(self.b.config.library.scope, Pick::Server(_));
-        match self.b.section {
-            Section::Podcasts => {
-                if let Some(p) = &self.b.pod {
-                    p.refresh();
-                }
-                self.b.note("Checking the feeds for new episodes");
-            }
-            Section::Plex | Section::MusicServers | Section::Playlists => {
-                if servers {
-                    self.b.sync_server(server.as_deref());
-                }
-            }
-            _ => {
-                if local && let Some(svc) = &self.b.service {
-                    svc.rescan();
-                }
-                if servers && self.b.remote.is_some() {
-                    // Says which servers it's syncing.
-                    self.b.sync_server(server.as_deref());
-                } else if local {
-                    self.b.note("Checking your folders for changes");
-                }
-            }
+    /// Where the open view is scrolled to, for coming back to it. Not a
+    /// search's, whose key changes with every letter typed.
+    pub(super) fn keep_scroll(&mut self, ui: &AppWindow) {
+        if self.level_key.is_empty() || self.search_q.is_some() {
+            return;
         }
-        self.b.refresh_current();
+        if self.scroll_mem.len() >= 64 {
+            self.scroll_mem.clear();
+        }
+        self.scroll_mem.insert(
+            self.level_key.clone(),
+            [ui.get_list_y(), ui.get_grid_y(), ui.get_body_y()],
+        );
     }
 }

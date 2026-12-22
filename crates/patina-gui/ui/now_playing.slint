@@ -269,10 +269,6 @@ export component NowPlayingPhone inherits Rectangle {
     in property <string> vis-ring;
     callback vis-next;
 
-    // Steering another player: no sleep timer, menu, lyrics or casting
-    // here, and the heading names it.
-    in property <bool> remote;
-    in property <string> heading: P.kawaii ? "いま きいてる" : "Now Playing";
     // Playing on another device: the cast button lights up.
     in property <bool> casting;
     callback cast;
@@ -349,7 +345,7 @@ export component NowPlayingPhone inherits Rectangle {
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: root.heading;
+                    text: P.kawaii ? "いま きいてる" : "Now Playing";
                     overflow: elide;
                     font-size: 14px;
                     font-weight: 600;
@@ -357,15 +353,14 @@ export component NowPlayingPhone inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                if root.remote: Rectangle { width: 44px; }
-                if !root.remote: SleepButton {
+                SleepButton {
                     y: (parent.height - self.height) / 2;
                     active: root.sleep-on;
                     label: root.sleep-label;
                     live: root.live;
                     act(a) => { root.sleep(a); }
                 }
-                if !root.remote: Rectangle {
+                Rectangle {
                     width: 44px;
                     more := ContextMenuArea {
                         Menu {
@@ -430,7 +425,7 @@ export component NowPlayingPhone inherits Rectangle {
                         drop-shadow-blur: 24px;
                         drop-shadow-offset-y: 6px;
                         drop-shadow-color: P.shadow;
-                        if !root.remote && root.has-track && root.vis-style > 0: Visualizer {
+                        if root.has-track && root.vis-style > 0: Visualizer {
                             width: parent.width;
                             height: parent.height;
                             radius: 14px;
@@ -439,7 +434,7 @@ export component NowPlayingPhone inherits Rectangle {
                             wave: root.vis-wave;
                             ring: root.vis-ring;
                         }
-                        if !root.remote: CoverMenu {
+                        CoverMenu {
                             width: parent.width;
                             height: parent.height;
                             act(a) => { root.act(a); }
@@ -729,7 +724,7 @@ export component NowPlayingPhone inherits Rectangle {
             // Lyrics, playing on another device, and the queue.
             HorizontalLayout {
                 height: 44px;
-                if !root.remote: IconButton {
+                IconButton {
                     tint: Tint.accent;
                     width: 44px;
                     height: 44px;
@@ -739,8 +734,8 @@ export component NowPlayingPhone inherits Rectangle {
                     active: root.lyrics-open;
                     clicked => { root.lyrics(); }
                 }
-                if !root.remote && !root.live: Rectangle { horizontal-stretch: 1; }
-                if !root.remote && !root.live: IconButton {
+                if !root.live: Rectangle { horizontal-stretch: 1; }
+                if !root.live: IconButton {
                     tint: Tint.accent;
                     width: 44px;
                     height: 44px;
@@ -751,7 +746,7 @@ export component NowPlayingPhone inherits Rectangle {
                     clicked => { root.info(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.remote: IconButton {
+                IconButton {
                     tint: Tint.accent;
                     width: 44px;
                     height: 44px;
@@ -761,7 +756,7 @@ export component NowPlayingPhone inherits Rectangle {
                     active: root.casting;
                     clicked => { root.cast(); }
                 }
-                if !root.remote: Rectangle { horizontal-stretch: 1; }
+                Rectangle { horizontal-stretch: 1; }
                 IconButton {
                     tint: Tint.accent;
                     width: 44px;

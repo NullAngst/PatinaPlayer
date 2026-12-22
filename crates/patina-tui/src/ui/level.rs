@@ -218,6 +218,8 @@ pub(super) fn draw_level(f: &mut Frame, app: &mut App, area: Rect) {
     };
     if level.items.is_empty() {
         let msg = match &level.source {
+            // Another player's, on its way.
+            _ if app.b.loading() => "Loading…".to_string(),
             Source::Search(q) if q.is_empty() => "Type to search the library".to_string(),
             Source::Search(_) => "No matches".to_string(),
             Source::Section(Section::Playlists) => {
@@ -241,14 +243,14 @@ pub(super) fn draw_level(f: &mut Frame, app: &mut App, area: Rect) {
                     .to_string()
             }
             Source::Podcast { .. } => {
-                if app.b.pod.as_ref().is_some_and(|p| p.status().refreshing) {
+                if app.b.podcast_status().is_some_and(|p| p.refreshing) {
                     "Fetching the feed…".to_string()
                 } else {
                     "No episodes with audio in this feed.".to_string()
                 }
             }
             _ => {
-                let scanning = app.b.service.as_ref().is_some_and(|s| !s.status().ready);
+                let scanning = app.b.library_status().is_some_and(|s| !s.ready);
                 if scanning {
                     "Scanning your folders…".into()
                 } else {

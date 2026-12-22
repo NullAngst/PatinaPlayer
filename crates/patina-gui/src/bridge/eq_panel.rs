@@ -121,7 +121,22 @@ impl State {
         open_text(ui, "Save the EQ as a preset", "Name", &name, None, "Save");
     }
 
-    pub(super) fn pick_eq_file(&mut self) {
+    fn eq_path_dialog(&mut self, ui: &AppWindow) {
+        self.dlg = Dlg::EqImportPath;
+        open_text(
+            ui,
+            "Import an AutoEq or APO file",
+            &self.on_there("Path to ParametricEQ.txt or GraphicEQ.txt"),
+            "~/",
+            None,
+            "Import",
+        );
+    }
+
+    pub(super) fn pick_eq_file(&mut self, ui: &AppWindow) {
+        if self.b.is_far() {
+            return self.eq_path_dialog(ui);
+        }
         if self.eq_pick.is_some() {
             return;
         }
@@ -147,28 +162,10 @@ impl State {
             Picked::Path(p) => self.b.eq_import(&p),
             Picked::Unavailable(why) => {
                 self.b.note(why);
-                self.dlg = Dlg::EqImportPath;
-                open_text(
-                    ui,
-                    "Import an AutoEq or APO file",
-                    "Path to ParametricEQ.txt or GraphicEQ.txt",
-                    "~/",
-                    None,
-                    "Import",
-                );
+                self.eq_path_dialog(ui);
             }
             // No picker showed up: type the path.
-            Picked::Cancelled if quick => {
-                self.dlg = Dlg::EqImportPath;
-                open_text(
-                    ui,
-                    "Import an AutoEq or APO file",
-                    "Path to ParametricEQ.txt or GraphicEQ.txt",
-                    "~/",
-                    None,
-                    "Import",
-                );
-            }
+            Picked::Cancelled if quick => self.eq_path_dialog(ui),
             Picked::Cancelled => {}
         }
     }

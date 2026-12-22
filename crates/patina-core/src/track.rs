@@ -11,7 +11,7 @@ use crate::audio::decoder::{DecodeError, init_ffmpeg};
 
 /// What kind of thing a queue entry is. Decides how it's opened and which
 /// processing applies (tempo and silence trimming only touch podcasts).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MediaKind {
     #[default]
     File,
@@ -20,9 +20,10 @@ pub enum MediaKind {
     Podcast,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrackInfo {
     /// Local file. Empty for something only reachable by `url`.
+    #[serde(with = "crate::control::wire::path")]
     pub path: PathBuf,
     pub kind: MediaKind,
     /// Network location for radio stations and streamed podcast episodes.

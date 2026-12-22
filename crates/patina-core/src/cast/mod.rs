@@ -44,7 +44,7 @@ const BLOCK: usize = 960;
 /// Where a snapserver's TCP source listens unless told otherwise.
 pub const SNAPCAST_PORT: u16 = 4953;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Chromecast,
     Dlna,
@@ -62,7 +62,7 @@ impl Kind {
 }
 
 /// A device to play on.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Target {
     pub kind: Kind,
     pub name: String,

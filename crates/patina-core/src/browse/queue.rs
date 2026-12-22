@@ -32,6 +32,7 @@ impl Browser {
     }
 
     pub fn clear_queue(&mut self) {
+        far!(self, ClearQueue {});
         let upcoming = self.queue_upcoming();
         self.end_mix();
         self.player.send(Command::ClearQueue);
@@ -51,6 +52,9 @@ impl Browser {
 
     /// Everything the open view stands for, for adding to a playlist.
     pub fn view_playlist_paths(&self) -> Vec<PathBuf> {
+        if self.far.is_some() {
+            return wire::unpaths(self.look(far::Cmd::ViewPlaylistPaths {}));
+        }
         self.view_tracks().into_iter().map(|t| t.path).collect()
     }
 

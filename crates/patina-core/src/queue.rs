@@ -14,7 +14,7 @@ use crate::track::{MediaKind, TrackInfo};
 
 pub type EntryId = u64;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Repeat {
     #[default]
     Off,
@@ -32,7 +32,7 @@ impl Repeat {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     pub id: EntryId,
     pub info: TrackInfo,
@@ -43,6 +43,18 @@ pub struct Entry {
     /// Changes whenever `info` or `failed` does, so a frontend can keep
     /// what it drew for an entry until then.
     pub rev: u64,
+}
+
+/// What a copy of the queue on another device needs to catch up: the
+/// order, and only the entries it hasn't got as they are now.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct QueueNews {
+    pub version: u64,
+    /// Every entry, in play order.
+    pub order: Vec<EntryId>,
+    pub current: Option<EntryId>,
+    pub shuffle: bool,
+    pub changed: Vec<Entry>,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +91,53 @@ impl Queue {
             next_id: 1,
             ..Default::default()
         }
+    }
+
+    /// The news for a copy that has the queue as of `version`, when its
+    /// newest entry was `top`. Ids only go up, so a higher one is new.
+    pub fn news(&self, version: u64, top: EntryId) -> QueueNews {
+        QueueNews {
+            version: self.version,
+            order: self.order.clone(),
+            current: self.current,
+            shuffle: self.shuffle,
+            changed: self
+                .entries
+                .iter()
+                .filter(|e| e.id > top || e.rev > version)
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// How many entries that is.
+    pub fn changed_since(&self, version: u64, top: EntryId) -> usize {
+        self.entries
+            .iter()
+            .filter(|e| e.id > top || e.rev > version)
+            .count()
+    }
+
+    /// The newest entry's id, for [`Self::news`].
+    pub fn top(&self) -> EntryId {
+        self.entries.iter().map(|e| e.id).max().unwrap_or(0)
+    }
+
+    /// Bring this copy up to date. It keeps the entries in play order,
+    /// whatever the shuffle: the order they were queued in only matters
+    /// to the queue itself, on the other device.
+    pub fn catch_up(&mut self, news: QueueNews) {
+        let mut have: HashMap<EntryId, Entry> = std::mem::take(&mut self.entries)
+            .into_iter()
+            .chain(news.changed)
+            .map(|e| (e.id, e))
+            .collect();
+        self.entries = news.order.iter().filter_map(|id| have.remove(id)).collect();
+        self.order = self.entries.iter().map(|e| e.id).collect();
+        self.reindex();
+        self.current = news.current;
+        self.shuffle = news.shuffle;
+        self.version = news.version;
     }
 
     fn reindex(&mut self) {
@@ -449,6 +508,40 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_catches_up_with_only_what_changed() {
+        let mut q = Queue::new();
+        let ids: Vec<_> = q
+            .append(vec!["/a".into(), "/b".into(), "/c".into()])
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        q.set_current(Some(ids[0]));
+        let mut copy = Queue::new();
+        let first = q.news(0, 0);
+        assert_eq!(first.changed.len(), 3);
+        copy.catch_up(first);
+        assert_eq!(copy.play_order(), q.play_order());
+
+        q.move_to(ids[2], 0);
+        q.remove(ids[1]);
+        q.mark_failed(ids[0]);
+        let new = q.append(vec!["/d".into()])[0].0;
+        let news = q.news(copy.version, copy.top());
+        let changed: Vec<_> = news.changed.iter().map(|e| e.id).collect();
+        assert_eq!(
+            changed,
+            [ids[0], new],
+            "the one that failed, and the new one"
+        );
+        copy.catch_up(news);
+        assert_eq!(copy.play_order(), q.play_order());
+        assert_eq!(copy.current(), Some(ids[0]));
+        assert!(copy.get(ids[0]).unwrap().failed);
+        assert_eq!(copy.version, q.version);
+        assert_eq!(copy.position(new), q.position(new));
+    }
 
     fn q(n: usize) -> (Queue, Vec<EntryId>) {
         let mut q = Queue::new();

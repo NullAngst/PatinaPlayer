@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{Browser, Item, Section, Source, count};
+use super::{Browser, Item, Section, Source, count, far};
+use crate::control::wire::WirePath;
 use crate::library::TrackRow;
 use crate::library::playlist_io;
 use crate::library::smart;
@@ -13,7 +14,7 @@ use crate::library::smart_io;
 use crate::{Command, Snapshot, TrackInfo};
 
 /// What a smart playlist's query would do, for the box it's typed in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SmartCheck {
     pub ok: bool,
     /// "Matches 132 songs", or why the query doesn't work.
@@ -21,7 +22,7 @@ pub struct SmartCheck {
 }
 
 /// What an export writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExportKind {
     /// The selected playlist, or the open list of songs, as M3U8.
     List,
@@ -33,8 +34,9 @@ pub enum ExportKind {
 }
 
 /// An export written where a save dialog can take it from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExportFile {
+    #[serde(with = "crate::control::wire::path")]
     pub path: PathBuf,
     /// The name to offer it under: `Mix.m3u8`, `Blues.smart.toml`.
     pub file_name: String,
@@ -196,6 +198,7 @@ impl Browser {
     /// Move the selected row of the open playlist to `to`, the way a drag
     /// drops it. Marked rows don't move with it: a drag is one row.
     pub fn move_playlist_item(&mut self, from: usize, to: usize) {
+        far!(self, MovePlaylistItem { from, to });
         let Some(id) = self.in_playlist() else { return };
         if id == crate::library::HEARTED {
             return self.note("Hearted songs is in the order you hearted them");
@@ -307,6 +310,15 @@ impl Browser {
 
     /// Take the marked entries out of the queue, or the one at `pos`.
     pub fn remove_queue_selection(&mut self, pos: usize) {
+        if self.far.is_some() {
+            let id = self.player.queue().at(pos).map(|e| e.id);
+            let marks = std::mem::take(&mut self.queue_marks);
+            self.queue_anchor = None;
+            if let Some(id) = id.or(marks.first().copied()) {
+                self.ask::<()>(far::Cmd::RemoveFromQueue { id, marks });
+            }
+            return;
+        }
         let ids: Vec<u64> = self
             .queue_targets(pos)
             .into_iter()
@@ -360,6 +372,7 @@ impl Browser {
     // ----- Recently played -----
 
     pub fn clear_history(&mut self) {
+        far!(self, ClearHistory {});
         let Some(lib) = &self.lib else { return };
         match lib.clear_history() {
             Ok(n) => self.note(format!(
@@ -377,6 +390,13 @@ impl Browser {
     /// many the leave-out box takes away, so a leave-out rule that misses
     /// (a misspelled artist) shows as 0 left out.
     pub fn check_smart(&self, query: &str, exclude: &str) -> SmartCheck {
+        far_look!(
+            self,
+            CheckSmart {
+                query: query.to_string(),
+                exclude: exclude.to_string()
+            }
+        );
         match smart::parse_with(query, exclude) {
             Err(e) => SmartCheck {
                 ok: false,
@@ -418,6 +438,14 @@ impl Browser {
     /// Save a new smart playlist. False if the query didn't work, with a
     /// note saying why, so the frontend keeps the box open.
     pub fn create_smart(&mut self, name: &str, query: &str, exclude: &str) -> bool {
+        far!(
+            self,
+            CreateSmart {
+                name: name.to_string(),
+                query: query.to_string(),
+                exclude: exclude.to_string()
+            }
+        );
         let name = name.trim();
         if name.is_empty() {
             self.note("A smart playlist needs a name");
@@ -443,6 +471,15 @@ impl Browser {
 
     /// Change a smart playlist's name and both sets of rules.
     pub fn update_smart(&mut self, id: i64, name: &str, query: &str, exclude: &str) -> bool {
+        far!(
+            self,
+            UpdateSmart {
+                id,
+                name: name.to_string(),
+                query: query.to_string(),
+                exclude: exclude.to_string()
+            }
+        );
         let name = name.trim();
         if name.is_empty() {
             self.note("A smart playlist needs a name");
@@ -472,6 +509,7 @@ impl Browser {
     }
 
     pub fn delete_smart(&mut self, id: i64) {
+        far!(self, DeleteSmart { id });
         let Some(lib) = &self.lib else { return };
         let was = lib.smart_playlist(id).ok().flatten();
         if let Err(e) = lib.delete_smart(id) {
@@ -496,6 +534,13 @@ impl Browser {
 
     /// The smart playlist open or selected, for Edit.
     pub fn smart_target(&self) -> Option<smart::SmartRow> {
+        if self.far.is_some() && !matches!(self.level()?.source, Source::Smart { .. }) {
+            return match self.selected_item()? {
+                Item::Smart(s) => Some(s),
+                _ => None,
+            };
+        }
+        far_look!(self, SmartTarget {});
         let lib = self.lib.as_ref()?;
         if let Some(Source::Smart { id, .. }) = self.level().map(|l| &l.source) {
             return lib.smart_playlist(*id).ok().flatten();
@@ -530,9 +575,20 @@ impl Browser {
         (!tracks.is_empty()).then(|| (level.title.clone(), tracks))
     }
 
+    /// Just the name of what Export would write.
+    pub fn export_name(&self) -> Option<String> {
+        far_look!(self, ExportName {});
+        self.export_subject().map(|(name, _)| name)
+    }
+
     /// Where an export goes unless asked otherwise: a Playlists folder in
     /// your first music folder, or in your home folder.
     pub fn default_export_path(&self, name: &str) -> PathBuf {
+        if self.far.is_some() {
+            let name = name.to_string();
+            let p: Option<WirePath> = self.look(far::Cmd::DefaultExportPath { name });
+            return p.map(|p| p.0).unwrap_or_default();
+        }
         let base = self
             .config
             .library
@@ -547,6 +603,7 @@ impl Browser {
 
     /// Write what [`Self::export_subject`] names to `path`, as M3U8.
     pub fn export_to(&mut self, path: &Path) {
+        far!(self, ExportTo { path: path.into() });
         let Some((name, tracks)) = self.export_subject() else {
             return self.note("Pick a playlist, or open a list of songs, to export");
         };
@@ -555,6 +612,7 @@ impl Browser {
 
     /// Write the queue's songs to `path`, as M3U8.
     pub fn export_queue_to(&mut self, path: &Path) {
+        far!(self, ExportQueueTo { path: path.into() });
         let tracks = self.queue_tracks();
         self.write_export("Queue", &tracks, path);
     }
@@ -576,6 +634,11 @@ impl Browser {
     /// Where a smart playlist's rules go unless asked otherwise: beside
     /// the M3U8 exports.
     pub fn default_smart_export_path(&self, name: &str) -> PathBuf {
+        if self.far.is_some() {
+            let name = name.to_string();
+            let p: Option<WirePath> = self.look(far::Cmd::DefaultSmartExportPath { name });
+            return p.map(|p| p.0).unwrap_or_default();
+        }
         let m3u = self.default_export_path(name);
         m3u.with_file_name(format!(
             "{}{}",
@@ -587,6 +650,7 @@ impl Browser {
     /// Write the rules of the smart playlist open or selected to `path`,
     /// to import on another device.
     pub fn export_smart_to(&mut self, path: &Path) {
+        far!(self, ExportSmartTo { path: path.into() });
         let Some(s) = self.smart_target() else {
             return self.note("Pick a smart playlist to export its rules");
         };
@@ -675,6 +739,7 @@ impl Browser {
     /// Read an M3U, M3U8 or PLS file into a new playlist, or a smart
     /// playlist file into new smart playlists.
     pub fn import_playlist_file(&mut self, path: &Path) {
+        far!(self, ImportPlaylistFile { path: path.into() });
         let path = expand(path);
         if !path.is_file() {
             return self.error(format!("There's no file at {}", path.display()));

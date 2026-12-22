@@ -6,6 +6,7 @@ use super::*;
 
 impl Browser {
     pub fn switch(&mut self, s: Section) {
+        far!(self, Switch { s });
         self.open_section(s, false);
     }
 
@@ -26,11 +27,15 @@ impl Browser {
     /// library, a server) for `finish_pending`. The window draws
     /// placeholder rows in between, so the click shows at once.
     pub fn switch_soon(&mut self, s: Section) {
+        far!(self, Switch { s });
         self.open_section(s, true);
     }
 
     /// The open section is waiting on its first build.
     pub fn loading(&self) -> bool {
+        if let Some(there) = self.far_loading() {
+            return there;
+        }
         self.pending == Some(self.section) && !self.stacks.contains_key(&self.section)
     }
 
@@ -99,7 +104,7 @@ impl Browser {
                 lastfm: self.scrobble.as_ref().map(|s| s.status()),
                 listenbrainz: self.listenbrainz.as_ref().map(|l| l.status()),
                 outputs: &self.outputs,
-                remote_port: self.remote_server.as_ref().map(|s| s.port()),
+                remote_port: self.remote_port(),
                 snap: self.snap.live.clone(),
                 open_groups: &self.settings_open,
                 filter: &self.settings_filter,
@@ -186,6 +191,7 @@ impl Browser {
 
     /// Back up one level. False if already at the top.
     pub fn pop(&mut self) -> bool {
+        far!(self, Pop {});
         if let Some(stack) = self.stacks.get_mut(&self.section)
             && stack.len() > 1
         {
@@ -209,6 +215,7 @@ impl Browser {
 
     /// Re-open the level last backed out of.
     pub fn go_forward(&mut self) -> bool {
+        far!(self, GoForward {});
         let Some(src) = self.forward.get_mut(&self.section).and_then(|f| f.pop()) else {
             return false;
         };
@@ -225,6 +232,7 @@ impl Browser {
 
     /// Back up to a breadcrumb.
     pub fn pop_to(&mut self, depth: usize) {
+        far!(self, PopTo { depth });
         if let Some(stack) = self.stacks.get_mut(&self.section)
             && depth >= 1
         {
@@ -237,12 +245,14 @@ impl Browser {
     /// Re-run the query behind one level, keeping the selection on the
     /// same row if it's still there.
     pub(super) fn rebuild_level(&mut self, section: Section, idx: usize) {
+        if self.far.is_some() {
+            // The rows come from the other device, as they change there.
+            return;
+        }
         let Some(level) = self.stacks.get(&section).and_then(|s| s.get(idx)) else {
             return;
         };
         let src = level.source.clone();
-        let key = level.selected_item().map(Item::key);
-        let (old_sel, old_off) = (level.selected, level.offset);
         let built = build(&self.ctx(), &src);
         let Some(level) = self.stacks.get_mut(&section).and_then(|s| s.get_mut(idx)) else {
             return;
@@ -250,18 +260,7 @@ impl Browser {
         match built {
             Ok((title, items)) => {
                 level.title = title;
-                level.items = items;
-                level.rev = next_rev();
-                if !level.marked.is_empty() {
-                    let keys: std::collections::HashSet<String> =
-                        level.items.iter().map(Item::key).collect();
-                    level.marked.retain(|k| keys.contains(k));
-                }
-                level.selected = key
-                    .and_then(|k| level.items.iter().position(|i| i.key() == k))
-                    .unwrap_or(old_sel);
-                level.selected = level.snap(level.selected, 1);
-                level.offset = old_off;
+                level.refill(items);
             }
             Err(e) => {
                 log::warn!("nav: couldn't refresh {src:?}: {e}");

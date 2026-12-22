@@ -16,8 +16,9 @@ use notify::{RecursiveMode, Watcher};
 use super::scan::{self, ScanStats};
 use super::{Library, Result};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScanStatus {
+    #[serde(with = "crate::control::wire::path")]
     pub root: PathBuf,
     pub done: usize,
     pub total: usize,
@@ -34,7 +35,7 @@ pub enum LibEvent {
     Error(String),
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ServiceStatus {
     pub scanning: Option<ScanStatus>,
     /// Bumped whenever the index changes.

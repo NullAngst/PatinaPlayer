@@ -17,12 +17,18 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use patina_core::session::{Options, Session};
 use patina_gui::platform;
 
 use crate::jni_glue;
+
+/// How often the player looks after itself.
+const TICK: Duration = Duration::from_millis(250);
+/// The same while another player controls this one, which waits for each
+/// answer.
+const ANSWER: Duration = Duration::from_millis(15);
 
 /// Where to send a session to when the window wants it.
 type HandOver = mpsc::Sender<Session>;
@@ -86,8 +92,14 @@ fn run(handover: mpsc::Receiver<HandOver>) {
     jni_glue::set_player(session.browser.player.clone());
     patina_core::audio::output::aaudio::set_bit_perfect_hook(Box::new(jni_glue::set_bit_perfect));
     let mut media = crate::Media::new();
+    let mut ticked = Instant::now();
     loop {
-        match handover.recv_timeout(Duration::from_millis(250)) {
+        let nap = if session.browser.controlled() {
+            ANSWER
+        } else {
+            TICK
+        };
+        match handover.recv_timeout(nap) {
             Ok(tx) => {
                 // Whatever the window shows starts from here.
                 let _ = session.browser.take_notes();
@@ -105,6 +117,11 @@ fn run(handover: mpsc::Receiver<HandOver>) {
             }
         }
         let b = &mut session.browser;
+        b.answer_controllers();
+        if ticked.elapsed() < TICK {
+            continue;
+        }
+        ticked = Instant::now();
         b.poll();
         for id in platform::take_media_ids_pub() {
             b.auto_play(&id);

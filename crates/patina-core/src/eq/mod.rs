@@ -339,7 +339,7 @@ pub struct EqConfig {
 }
 
 /// The output the sound is going to, as far as the player can tell.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OutputDevice {
     /// Stable id: a PipeWire node name like
     /// "alsa_output.usb-Sennheiser_HD650-00.analog-stereo", or "alsa:hw:1,0".

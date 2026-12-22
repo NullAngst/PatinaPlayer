@@ -54,7 +54,7 @@ impl std::str::FromStr for Backend {
 }
 
 /// When to use the exclusive, bit-perfect output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum BitPerfect {
     /// Always the shared output. Other apps keep the sound card.
     #[default]

@@ -4878,6 +4878,7 @@ dependencies = [
  "dirs",
  "ebur128",
  "ffmpeg-next",
+ "flate2",
  "hex",
  "image",
  "libloading",

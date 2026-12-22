@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use crate::audio::output::exclusive::HwDevice;
 use crate::audio::output::{Backend, BitPerfect, OutDevice, RATES, SampleFormat};
 use crate::config::{Backdrop, Config, SidebarMode, Theme, Visualizer};
+use crate::control::wire::Fixed;
 use crate::dsp::resample::Quality;
 use crate::remote::{ServerKind, ServerStatus, StreamFormat};
 
@@ -28,10 +29,10 @@ mod playback;
 mod podcasts;
 
 /// Which option a row is.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Key {
     /// A library folder; its row removes it.
-    Folder(PathBuf),
+    Folder(#[serde(with = "crate::control::wire::path")] PathBuf),
     AddFolder,
     Watch,
     /// Save a copy of the library database somewhere.
@@ -199,7 +200,7 @@ pub enum Key {
     /// Android: trust certificates installed on the phone.
     TrustPhoneCerts,
     /// Read-only facts: where files are.
-    Info(&'static str),
+    Info(#[serde(deserialize_with = "crate::control::wire::fixed")] Fixed),
 }
 
 impl Key {
@@ -246,7 +247,7 @@ impl Key {
 }
 
 /// How a row is edited.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Control {
     Toggle(bool),
     /// Pick one. `options` are (value written to the file, label shown).
@@ -262,17 +263,19 @@ pub enum Control {
         max: i64,
         step: i64,
         scale: i64,
-        unit: &'static str,
+        #[serde(deserialize_with = "crate::control::wire::fixed")]
+        unit: Fixed,
     },
     /// Free text, like a device name. Empty means the default.
     Text {
         value: String,
-        empty: &'static str,
+        #[serde(deserialize_with = "crate::control::wire::fixed")]
+        empty: Fixed,
     },
     /// A library folder, removable.
     Folder,
     /// A button.
-    Action(&'static str),
+    Action(#[serde(deserialize_with = "crate::control::wire::fixed")] Fixed),
     /// A music server: its status line. Sync, Edit and Remove go with it.
     Server(String),
     Info(String),
@@ -311,19 +314,21 @@ impl Control {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Setting {
     pub key: Key,
     pub label: String,
     /// One line on what it does, for a tooltip or the TUI's hint line.
-    pub help: &'static str,
+    #[serde(deserialize_with = "crate::control::wire::fixed")]
+    pub help: Fixed,
     pub control: Control,
     /// Greyed out, and why: leveling while bit-perfect is on.
-    pub disabled: Option<&'static str>,
+    #[serde(deserialize_with = "crate::control::wire::fixed_opt")]
+    pub disabled: Option<Fixed>,
 }
 
 /// A change to a setting, as a frontend expresses it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Change {
     /// Flip a toggle.
     Toggle,

@@ -26,8 +26,11 @@ impl App {
                 let frac = (x - self.volume_area.x) as f64 / self.volume_area.width.max(1) as f64;
                 self.b.player.send(Command::SetVolume(frac.clamp(0.0, 1.0)));
             }
+            MouseEventKind::Down(MouseButton::Left) if inside(self.exit_area) => {
+                self.exit_remote();
+            }
             MouseEventKind::Down(MouseButton::Left) if inside(self.sidebar_area) => {
-                let row = (y - self.sidebar_area.y) as usize;
+                let row = (y - self.sidebar_area.y) as usize + self.sidebar_offset;
                 if let Some(e) = self.b.sidebar.get(row)
                     && matches!(
                         e,
@@ -37,6 +40,7 @@ impl App {
                             | SideEntry::Favorite { .. }
                     )
                 {
+                    self.on_exit = false;
                     self.b.activate_sidebar(row);
                     self.focus = Focus::Content;
                 }
@@ -74,8 +78,8 @@ impl App {
             }
             MouseEventKind::ScrollUp if inside(self.volume_area) => self.nudge_volume(0.05),
             MouseEventKind::ScrollDown if inside(self.volume_area) => self.nudge_volume(-0.05),
-            MouseEventKind::ScrollUp if inside(self.sidebar_area) => self.b.sidebar_move(-1),
-            MouseEventKind::ScrollDown if inside(self.sidebar_area) => self.b.sidebar_move(1),
+            MouseEventKind::ScrollUp if inside(self.sidebar_area) => self.sidebar_step(-1),
+            MouseEventKind::ScrollDown if inside(self.sidebar_area) => self.sidebar_step(1),
             MouseEventKind::ScrollUp => self.move_sel(-3),
             MouseEventKind::ScrollDown => self.move_sel(3),
             _ => {}

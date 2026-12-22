@@ -14,7 +14,7 @@ use crate::remote::ServerState;
 use crate::remote::service::Job;
 
 /// Something you can star.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FavTarget {
     pub kind: FavKind,
     pub key: Vec<u8>,
@@ -24,16 +24,17 @@ pub struct FavTarget {
 }
 
 /// The lyrics panel.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LyricsView {
     /// The song they're for: its title line, and its path for telling
     /// whether it's still the one playing.
     pub title: String,
+    #[serde(with = "crate::control::wire::path")]
     pub path: PathBuf,
     pub status: LyricsStatus,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LyricsStatus {
     Looking,
     Found(Lyrics),
@@ -134,6 +135,7 @@ impl Browser {
 
     /// What the open view stands for: a folder, an album or an artist.
     pub fn level_fav_target(&self) -> Option<FavTarget> {
+        far_look!(self, LevelFavTarget {});
         match &self.level()?.source {
             Source::Folder(p) => Some(self.folder_target(p, None)),
             Source::Album { key } => self.album_target(key),
@@ -148,6 +150,7 @@ impl Browser {
     }
 
     pub fn is_favorite(&self, t: &FavTarget) -> bool {
+        far_look!(self, IsFavorite { t: t.clone() });
         self.lib
             .as_ref()
             .and_then(|l| l.favorite_id(t.kind, &t.key).ok().flatten())
@@ -184,6 +187,7 @@ impl Browser {
     }
 
     pub fn toggle_favorite_selected(&mut self) {
+        far!(self, ToggleFavoriteSelected {});
         let Some(item) = self.selected_item() else {
             return;
         };
@@ -194,12 +198,14 @@ impl Browser {
     }
 
     pub fn toggle_favorite_level(&mut self) {
+        far!(self, ToggleFavoriteLevel {});
         if let Some(t) = self.level_fav_target() {
             self.toggle_favorite(&t);
         }
     }
 
     pub fn favorites(&self) -> Vec<Favorite> {
+        far_look!(self, Favorites {});
         self.lib
             .as_ref()
             .and_then(|l| l.favorites().ok())
@@ -207,6 +213,7 @@ impl Browser {
     }
 
     pub fn favorite_move(&mut self, id: i64, by: i64) {
+        far!(self, FavoriteMove { id, by });
         if let Some(lib) = self.lib.as_mut()
             && let Err(e) = lib.move_favorite(id, by)
         {
@@ -225,6 +232,7 @@ impl Browser {
     }
 
     pub fn unfavorite(&mut self, id: i64) {
+        far!(self, Unfavorite { id });
         let server = self
             .favorites()
             .into_iter()
@@ -346,6 +354,13 @@ impl Browser {
 
     /// Rate a song or an album row, 0 to 5.
     pub fn rate_item(&mut self, item: &Item, stars: u8) {
+        far!(
+            self,
+            RateItem {
+                item: item.clone(),
+                stars
+            }
+        );
         match item {
             Item::Track(t) => self.rate_song_path(&t.path.clone(), stars),
             Item::Album(a) => self.rate_album_key(&a.key.clone(), stars),
@@ -354,6 +369,7 @@ impl Browser {
     }
 
     pub fn rate_selected(&mut self, stars: u8) {
+        far!(self, RateSelected { stars });
         if let Some(item) = self.selected_item() {
             self.rate_item(&item, stars);
         }
@@ -361,6 +377,7 @@ impl Browser {
 
     /// The open album's rating, for its header.
     pub fn level_rating(&self) -> Option<u8> {
+        far_look!(self, LevelRating {});
         match &self.level()?.source {
             Source::Album { key } => self.lib.as_ref()?.album_rating(key).ok(),
             _ => None,
@@ -368,6 +385,7 @@ impl Browser {
     }
 
     pub fn rate_level(&mut self, stars: u8) {
+        far!(self, RateLevel { stars });
         if let Some(Source::Album { key }) = self.level().map(|l| l.source.clone()) {
             self.rate_album_key(&key, stars);
         }
@@ -376,6 +394,7 @@ impl Browser {
     /// The playing song's rating. None for radio, podcasts and songs
     /// outside the library.
     pub fn playing_rating(&mut self) -> Option<u8> {
+        far_look!(self, PlayingRating {});
         let t = self.player.snapshot().track?;
         if t.kind != crate::track::MediaKind::File || t.path.as_os_str().is_empty() {
             return None;
@@ -393,6 +412,7 @@ impl Browser {
     }
 
     pub fn rate_playing(&mut self, stars: u8) {
+        far!(self, RatePlaying { stars });
         let Some(t) = self.player.snapshot().track else {
             return;
         };
@@ -407,6 +427,7 @@ impl Browser {
     /// Look up the playing song's lyrics and show them. Nothing is looked
     /// up until this is called, and only for that song.
     pub fn lyrics_show(&mut self) {
+        far!(self, LyricsShow {});
         let Some(t) = self.player.snapshot().track else {
             self.lyrics = None;
             return self.note("Play something first");
@@ -440,6 +461,7 @@ impl Browser {
     }
 
     pub fn lyrics_hide(&mut self) {
+        far!(self, LyricsHide {});
         self.lyrics = None;
         self.lyrics_job = None;
         self.touch();

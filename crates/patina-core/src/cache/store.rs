@@ -228,7 +228,7 @@ pub fn prune_dirs(root: &Path, dir: Option<&Path>) {
 // ----- Pins -----
 
 /// What a pin stands for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PinKind {
     Album,
     /// By album artist.
@@ -281,7 +281,7 @@ impl PinKind {
 }
 
 /// Something pinned for offline.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Pin {
     pub id: i64,
     pub kind: PinKind,

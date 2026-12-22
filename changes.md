@@ -1,5 +1,20 @@
 # Changes
 
+2026.12.22 - Remote control of the whole app
+
+* Remote control covers the whole app now. Control another player (Settings, Other devices) puts that player's app in place of this one's window: its library, folders, search, playlists, radio, podcasts, servers, downloads, queue, EQ, amp and settings, all working as they do on the device itself. The small Now Playing panel it used to open is gone.
+* The controlled player does all of it. The controller draws it with its own theme, window size and layout, so the window, the terminal app and Android can each control any of the others.
+* "remote" shows in small orange text under PatinaPlayer in the sidebar, and Exit remote control, outlined in orange, is at the very bottom. It brings back this device's own player where it was left. That one keeps playing meanwhile, and keeps the media keys and the tray.
+* The terminal app can control another player too (Ctrl+R, or from Settings; Ctrl+X exits).
+* Same server, port, code, discovery and commands as before, with more of them. An older player can still steer the song, volume and queue of this version. Controlling the whole app needs this version on both.
+* Covers and the visualizer come from the controlled player. Saved server passwords and tokens never leave it.
+* Turning remote control off from a controller asks first, since it ends there.
+* The remote control server takes 32 connections (16 before): a controller uses a few at once, and keeps them open.
+* Terminal app: the sidebar scrolls when it's longer than the screen.
+* The cover at the top of an album's page shows as soon as it has loaded. It stayed blank until something else on the page changed.
+
+Reasons for changes: a feature request to control the entire app from another device, not only what's playing.
+
 2026.12.10 - Security patches / Backend overhaul (4.4.0)
 
 * The version the apps report comes from the release tag: `--version`, the User-Agent on every request, Plex, ListenBrainz and Snapcast all said 0.1.0 before. Tags with a capital V work, and the release's smoke test checks the version.

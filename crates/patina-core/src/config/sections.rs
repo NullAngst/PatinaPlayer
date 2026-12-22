@@ -159,7 +159,7 @@ pub struct MixConfig {
     pub by_track: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Station {
     pub name: String,
     pub url: String,

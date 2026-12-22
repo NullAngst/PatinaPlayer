@@ -123,7 +123,7 @@ impl State {
         }
         match key {
             SettingKey::EqSavePreset => return self.open_eq_save(ui),
-            SettingKey::EqImport => return self.pick_eq_file(),
+            SettingKey::EqImport => return self.pick_eq_file(ui),
             SettingKey::EqDevice | SettingKey::EqAddBand | SettingKey::EqDeletePreset => {
                 return self.b.change_setting(&key, Change::Toggle);
             }
@@ -194,10 +194,7 @@ impl State {
                     );
                 }
             }
-            "edit" if key == SettingKey::AddFolder => {
-                self.dlg = Dlg::AddFolder;
-                open_text(ui, "Add a music folder", "Folder", "~/", None, "Add");
-            }
+            "edit" if key == SettingKey::AddFolder => self.folder_path_dialog(ui),
             "edit" => {
                 let current = match &st.control {
                     Control::Number { value, scale, .. } if *scale == 1 => value.to_string(),
@@ -225,7 +222,7 @@ impl State {
                     );
                 }
             }
-            "browse" => self.pick_folder(),
+            "browse" => self.pick_folder(ui),
             _ => {}
         }
     }
@@ -234,13 +231,12 @@ impl State {
     pub(super) fn change_setting(&mut self, ui: &AppWindow, key: SettingKey, change: Change) {
         match self.b.setting_warning(&key, &change) {
             Some(w) => {
-                self.confirm(
-                    ui,
-                    w.to_string(),
-                    "Turn it on",
-                    Confirm::Setting(key, change),
-                );
-                ui.set_dlg_title(ss("Turn on bit-perfect?"));
+                let (title, yes) = match key {
+                    SettingKey::RemoteEnabled => ("Turn off remote control?", "Turn it off"),
+                    _ => ("Turn on bit-perfect?", "Turn it on"),
+                };
+                self.confirm(ui, w.to_string(), yes, Confirm::Setting(key, change));
+                ui.set_dlg_title(ss(title));
             }
             None => self.b.change_setting(&key, change),
         }
@@ -248,7 +244,10 @@ impl State {
 
     /// The desktop's own folder picker (through the XDG portal, so it's
     /// KDE's dialog on Plasma), on a thread so the window keeps drawing.
-    pub(super) fn pick_folder(&mut self) {
+    pub(super) fn pick_folder(&mut self, ui: &AppWindow) {
+        if self.b.is_far() {
+            return self.folder_path_dialog(ui);
+        }
         if self.folder_pick.is_some() {
             return;
         }
@@ -260,6 +259,12 @@ impl State {
             });
         });
         self.folder_pick = Some((rx, Instant::now()));
+    }
+
+    fn folder_path_dialog(&mut self, ui: &AppWindow) {
+        self.dlg = Dlg::AddFolder;
+        let label = self.on_there("Folder");
+        open_text(ui, "Add a music folder", &label, "~/", None, "Add");
     }
 
     pub(super) fn poll_folder_pick(&mut self) {

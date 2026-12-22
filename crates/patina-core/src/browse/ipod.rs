@@ -13,14 +13,14 @@ use crate::library::TrackRow;
 const CHECK_EVERY: Duration = Duration::from_secs(3);
 
 /// A row in the iPod view.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IpodRow {
     pub kind: IpodKind,
     pub label: String,
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum IpodKind {
     Playlist(String),
     Album { artist: String, album: String },
@@ -37,11 +37,12 @@ pub struct IpodView {
 
 impl Browser {
     pub fn ipod_connected(&self) -> bool {
-        self.ipod.ipod.is_some()
+        self.has().ipod
     }
 
     /// The iPod's name, for the sidebar.
     pub fn ipod_name(&self) -> Option<String> {
+        far_look!(self, IpodName {});
         self.ipod.ipod.as_ref()?;
         Some(
             self.ipod
@@ -206,6 +207,7 @@ impl Browser {
     /// (or smart playlist, or saved mix) on its own goes as a playlist of
     /// the same name.
     pub fn send_selection_to_ipod(&mut self) {
+        far!(self, SendSelectionToIpod {});
         let items = self.selection_items();
         let Some(lib) = &self.lib else { return };
         let playlist = match items.as_slice() {
@@ -224,6 +226,7 @@ impl Browser {
     /// Send the open list (an album, a playlist) to the iPod. A playlist
     /// goes as a playlist.
     pub fn send_view_to_ipod(&mut self) {
+        far!(self, SendViewToIpod {});
         let playlist = match self.level().map(|l| &l.source) {
             Some(Source::Playlist { name, .. } | Source::Smart { name, .. }) => Some(name.clone()),
             _ => None,
@@ -249,6 +252,7 @@ impl Browser {
 
     /// Take a playlist or an album in the iPod view off the iPod.
     pub fn remove_from_ipod(&mut self, row: &IpodRow) {
+        far!(self, RemoveFromIpod { row: row.clone() });
         let Some(ip) = &self.ipod.ipod else { return };
         if self.ipod.progress.is_some() {
             return self.note("The iPod is busy sending; wait for it to finish");

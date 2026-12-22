@@ -10,7 +10,7 @@ use super::{Browser, Item, Source};
 use crate::library::tags::album_dir;
 
 /// What a picture is being chosen for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum CoverKind {
     /// An album's cover.
     #[default]
@@ -20,12 +20,13 @@ pub enum CoverKind {
 }
 
 /// The album a cover is being chosen for, or the artist a picture is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CoverTarget {
     pub kind: CoverKind,
     /// Its folder: where `album_art.jpg` goes, and what the app's own copy
     /// is filed under. For an artist, their own folder (where
     /// `artist.jpg` goes), or empty when they have none.
+    #[serde(with = "crate::control::wire::path")]
     pub dir: PathBuf,
     /// What to look for online. An artist's picture uses only `artist`.
     pub artist: String,
@@ -42,6 +43,19 @@ impl CoverTarget {
         match self.kind {
             CoverKind::Album => crate::cover::search_year(&self.artist, &self.album, self.year),
             CoverKind::Artist => crate::artist_art::search(&self.artist),
+        }
+    }
+
+    /// Save a picture for it: here, or through `link`, on the device of
+    /// the player being controlled. Can take a moment.
+    pub fn save_on(
+        &self,
+        link: Option<&crate::control::link::Link>,
+        bytes: &[u8],
+    ) -> Result<crate::cover::Saved, String> {
+        match link {
+            Some(l) => l.save_cover(self, bytes),
+            None => self.save(bytes),
         }
     }
 
@@ -159,11 +173,13 @@ impl Browser {
 
     /// The selected row's album.
     pub fn selected_cover_target(&self) -> Option<CoverTarget> {
+        far_look!(self, SelectedCoverTarget {});
         self.cover_target(&self.selected_item()?)
     }
 
     /// The open album's, for its header; the open artist's picture.
     pub fn level_cover_target(&self) -> Option<CoverTarget> {
+        far_look!(self, LevelCoverTarget {});
         match self.level().map(|l| &l.source)? {
             Source::Album { key } => {
                 let a = self.lib.as_ref()?.album(key).ok().flatten()?;
@@ -176,6 +192,7 @@ impl Browser {
 
     /// The album of the song playing.
     pub fn playing_cover_target(&self) -> Option<CoverTarget> {
+        far_look!(self, PlayingCoverTarget {});
         let t = self.player.snapshot().track?;
         if t.kind != crate::track::MediaKind::File || t.path.as_os_str().is_empty() {
             return None;
@@ -197,11 +214,25 @@ impl Browser {
         })
     }
 
-    /// A cover was saved: say where, and show it.
-    pub fn cover_saved(&mut self, saved: &crate::cover::Saved) {
+    /// A picture was saved for `t`: say where, and show it.
+    pub fn cover_saved(&mut self, t: &CoverTarget, saved: &crate::cover::Saved) {
+        self.new_covers.push(t.clone());
+        far!(
+            self,
+            CoverSaved {
+                target: t.clone(),
+                saved: saved.clone()
+            }
+        );
         self.note(saved.describe());
         // Rows show covers from their folders; nothing in them changed,
         // but they draw again with the new one.
         self.touch();
+    }
+
+    /// What has a new picture since the last call, for a front end to
+    /// forget the old one it loaded.
+    pub fn take_new_covers(&mut self) -> Vec<CoverTarget> {
+        std::mem::take(&mut self.new_covers)
     }
 }

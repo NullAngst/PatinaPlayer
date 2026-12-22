@@ -15,7 +15,7 @@ use super::Item;
 
 /// What the views grey out. Empty (everything plays) while every server
 /// is reachable.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Availability {
     /// Servers that can't be reached right now.
     offline: HashSet<String>,
@@ -27,6 +27,7 @@ pub struct Availability {
     dead_genres: HashSet<String>,
     dead_playlists: HashSet<i64>,
     /// Folders on an unreachable server that hold a kept song.
+    #[serde(with = "crate::control::wire::path_set")]
     kept_dirs: HashSet<PathBuf>,
     /// Different for every computed answer, so a frontend can tell when
     /// what greys out may have changed. 0 for the default (nothing away).

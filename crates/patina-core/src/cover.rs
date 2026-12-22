@@ -18,16 +18,16 @@ pub const STEM: &str = "album_art";
 const EXTS: [&str; 3] = ["jpg", "jpeg", "png"];
 
 /// Where a chosen cover went.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Saved {
     /// Next to the music, as this file.
-    Folder(PathBuf),
+    Folder(#[serde(with = "crate::control::wire::path")] PathBuf),
     /// In the app's own folder: a server album, or a folder it can't
     /// write to.
-    App(PathBuf),
+    App(#[serde(with = "crate::control::wire::path")] PathBuf),
     /// An artist's picture, in the app's own folder: an artist on a
     /// server, or whose albums don't share a folder it can write to.
-    ArtistApp(PathBuf),
+    ArtistApp(#[serde(with = "crate::control::wire::path")] PathBuf),
 }
 
 impl Saved {

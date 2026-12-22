@@ -42,7 +42,9 @@ pub const SCHEME: &str = "server://";
 /// play queue.
 pub const CLIENT: &str = "PatinaPlayer";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ServerKind {
     #[default]
     Subsonic,
@@ -118,7 +120,9 @@ impl std::str::FromStr for ServerKind {
 }
 
 /// What the server sends when a song plays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum StreamFormat {
     /// The original file, untouched. The default, so the sound chain
     /// works on real data and bit-perfect can apply.
@@ -150,7 +154,7 @@ impl std::str::FromStr for StreamFormat {
 }
 
 /// One `[[server]]` in the config. The password is in the keyring.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct ServerConfig {
     /// Shown in the sidebar, and part of every song's path. Unique.
     pub name: String,
@@ -636,7 +640,7 @@ pub fn server_of(path: &Path) -> Option<&str> {
 }
 
 /// Points at one song (or podcast episode) on one server.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
 pub struct RemoteRef {
     pub server: String,
     pub id: String,

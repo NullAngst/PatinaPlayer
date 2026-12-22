@@ -13,7 +13,7 @@ impl State {
         {
             self.driving = (platform::driving(), Some(Instant::now()));
         }
-        let look = &self.b.config.appearance;
+        let look = self.look().clone();
         let drive = look.minimal_driving && self.driving.0;
         ui.set_minimal(look.minimal || drive);
         if ui.get_drive() != drive {

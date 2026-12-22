@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::Browser;
+use super::far::SoundState;
 use super::settings::{Change, Control, Key, Setting};
 use crate::Command;
 use crate::audio::output::BitPerfect;
@@ -70,6 +71,23 @@ impl EqState {
             Some(l) if l.same_sound(&self.active) => name.clone(),
             _ => format!("{name} (changed)"),
         }
+    }
+
+    /// All a front end shows of it, for one on another device.
+    pub(super) fn shown(&self) -> SoundState<EqSettings> {
+        SoundState {
+            active: self.active.clone(),
+            loaded: self.loaded.clone(),
+            device: self.device.clone(),
+            linked: self.linked.clone(),
+        }
+    }
+
+    pub(super) fn show(&mut self, s: SoundState<EqSettings>) {
+        self.active = s.active;
+        self.loaded = s.loaded;
+        self.device = s.device;
+        self.linked = s.linked;
     }
 
     pub fn changed(&self) -> bool {
@@ -180,6 +198,7 @@ impl Browser {
     }
 
     pub fn eq_toggle(&mut self) {
+        far!(self, EqToggle {});
         if self.eq_greyed() {
             return self.note(EQ_BIT_PERFECT);
         }
@@ -193,6 +212,7 @@ impl Browser {
     }
 
     pub fn eq_set_mode(&mut self, m: Mode) {
+        far!(self, EqSetMode { m });
         self.eq_edit(|s| s.mode = m);
     }
 
@@ -201,6 +221,7 @@ impl Browser {
     }
 
     pub fn eq_set_gain(&mut self, band: usize, db: f64) {
+        far!(self, EqSetGain { band, db });
         self.eq_edit(|s| match s.mode {
             Mode::Graphic => {
                 if let Some(g) = s.graphic.get_mut(band) {
@@ -216,6 +237,7 @@ impl Browser {
     }
 
     pub fn eq_nudge_gain(&mut self, band: usize, by: f64) {
+        far!(self, EqNudgeGain { band, by });
         let cur = match self.eq.active.mode {
             Mode::Graphic => self.eq.active.graphic.get(band).copied(),
             Mode::Parametric => self.eq.active.parametric.get(band).map(|b| b.gain),
@@ -226,6 +248,7 @@ impl Browser {
     }
 
     pub fn eq_set_band(&mut self, i: usize, b: Band) {
+        far!(self, EqSetBand { i, band: b });
         self.eq_edit(|s| {
             if let Some(slot) = s.parametric.get_mut(i) {
                 *slot = b;
@@ -235,6 +258,7 @@ impl Browser {
 
     /// Move a parametric band's frequency by `steps` twelfths of an octave.
     pub fn eq_nudge_freq(&mut self, i: usize, steps: f64) {
+        far!(self, EqNudgeFreq { i, steps });
         if let Some(mut b) = self.eq.active.parametric.get(i).copied() {
             b.freq = (b.freq * 2f64.powf(steps / 12.0)).round();
             self.eq_set_band(i, b);
@@ -242,6 +266,7 @@ impl Browser {
     }
 
     pub fn eq_add_band(&mut self) {
+        far!(self, EqAddBand {});
         if self.eq.active.parametric.len() >= MAX_PARAMETRIC {
             return self.note(format!("The parametric EQ takes {MAX_PARAMETRIC} bands"));
         }
@@ -262,6 +287,7 @@ impl Browser {
     }
 
     pub fn eq_remove_band(&mut self, i: usize) {
+        far!(self, EqRemoveBand { i });
         self.eq_edit(|s| {
             if i < s.parametric.len() {
                 s.parametric.remove(i);
@@ -279,6 +305,7 @@ impl Browser {
 
     /// Every graphic band back to 0, every parametric one gone, preamp 0.
     pub fn eq_flat(&mut self) {
+        far!(self, EqFlat {});
         self.eq_load_preset("Flat");
     }
 
@@ -289,6 +316,12 @@ impl Browser {
     }
 
     pub fn eq_load_preset(&mut self, name: &str) {
+        far!(
+            self,
+            EqLoadPreset {
+                name: name.to_string()
+            }
+        );
         if self.eq_greyed() {
             return self.note(EQ_BIT_PERFECT);
         }
@@ -304,6 +337,12 @@ impl Browser {
     }
 
     pub fn eq_save_preset(&mut self, name: &str) {
+        far!(
+            self,
+            EqSavePreset {
+                name: name.to_string()
+            }
+        );
         let name = name.trim();
         let mut s = self.eq.active.clone();
         s.preset = name.to_string();
@@ -320,6 +359,12 @@ impl Browser {
 
     /// Delete one of your presets, and any device links to it.
     pub fn eq_delete_preset(&mut self, name: &str) {
+        far!(
+            self,
+            EqDeletePreset {
+                name: name.to_string()
+            }
+        );
         match self.eq.presets.delete(name) {
             Ok(()) => {
                 self.eq.cfg.devices.retain(|_, p| p != name);
@@ -339,6 +384,7 @@ impl Browser {
 
     /// Import an AutoEq or Equalizer APO file as a preset, and use it.
     pub fn eq_import(&mut self, path: &Path) {
+        far!(self, EqImport { path: path.into() });
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => return self.error(format!("can't read {}: {e}", path.display())),

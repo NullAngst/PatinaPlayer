@@ -252,7 +252,7 @@ enum Cmd {
     Quit,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PodStatus {
     pub refreshing: bool,
 }

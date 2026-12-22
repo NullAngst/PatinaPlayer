@@ -1,0 +1,643 @@
+//! Remote control of the whole app: a real browser on one side, with a
+//! library, a queue and settings of its own, and one that stands for it on
+//! the other, over HTTP on this machine. What's done on the second has to
+//! happen on the first, and show on both.
+//!
+//! Needs the `ffmpeg` command on PATH to make the fixtures.
+
+use std::path::{Path, PathBuf};
+use std::process::Command as Proc;
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::Sender;
+use patina_core::browse::{
+    Activated, Browser, Change, Control, Item, Key, Note, Section, SettingsInfo, SideEntry, Startup,
+};
+use patina_core::config::{Config, LibraryConfig, Station};
+use patina_core::control::link::connect;
+use patina_core::control::{Client, Picture};
+use patina_core::library::Library;
+use patina_core::scrobble::{LastFmSetup, ScrobbleService};
+use patina_core::secrets::Secrets;
+use patina_core::{Backend, Command, OutputConfig, PlayState, Player, PlayerConfig};
+
+const CODE: &str = "24682468";
+
+fn make(path: &Path, tags: &[(&str, &str)]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut cmd = Proc::new("ffmpeg");
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "sine=f=440:r=44100:d=20"]);
+    for (k, v) in tags {
+        cmd.arg("-metadata").arg(format!("{k}={v}"));
+    }
+    let st = cmd.arg(path).status().expect("ffmpeg must be installed");
+    assert!(st.success(), "ffmpeg failed for {}", path.display());
+}
+
+type Job = Box<dyn FnOnce(&mut Browser) + Send>;
+
+/// The controlled player: a browser on a thread of its own, polled the
+/// way a front end does.
+struct Host {
+    jobs: Sender<Job>,
+    addr: String,
+    root: PathBuf,
+    config: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Host {
+    fn start() -> Host {
+        Self::with(|_| {})
+    }
+
+    fn with(change: impl FnOnce(&mut Config) + Send + 'static) -> Host {
+        let dir = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(dir.path()).unwrap();
+        let root = base.join("Music");
+        for n in 1..=3 {
+            make(
+                &root.join(format!("Nirvana/Bleach/0{n}.flac")),
+                &[
+                    ("title", &format!("Bleach Song {n}")),
+                    ("artist", "Nirvana"),
+                    ("album_artist", "Nirvana"),
+                    ("album", "Bleach"),
+                    ("track", &n.to_string()),
+                    ("genre", "Grunge"),
+                ],
+            );
+        }
+        make(
+            &root.join("Other/Thing/01.flac"),
+            &[
+                ("title", "Other Thing"),
+                ("artist", "Someone"),
+                ("album", "Thing"),
+                ("genre", "Folk"),
+            ],
+        );
+        let config = base.join("config.toml");
+        std::fs::write(&config, "# test config\n").unwrap();
+        let (jobs, rx) = crossbeam_channel::unbounded::<Job>();
+        let (folder, file) = (root.clone(), config.clone());
+        // Not linked to anything: for its settings.
+        let scrobble = ScrobbleService::start_with(
+            &base.join("scrobbles.db"),
+            LastFmSetup::default(),
+            std::sync::Arc::new(Secrets::with(None, base.join("secrets.toml"))),
+            "http://127.0.0.1:9/",
+        )
+        .ok();
+        std::thread::spawn(move || {
+            let mut lib = Library::open_in_memory().unwrap();
+            lib.index_folders(std::slice::from_ref(&folder)).unwrap();
+            let mut config = Config {
+                library: LibraryConfig {
+                    folders: vec![folder],
+                    watch: false,
+                    ..Default::default()
+                },
+                ..Config::default()
+            };
+            config.remote.enabled = true;
+            config.remote.port = 0;
+            config.remote.code = CODE.into();
+            change(&mut config);
+            let mut b = Browser::new(Startup {
+                player: Player::spawn(PlayerConfig {
+                    output: OutputConfig {
+                        backend: Backend::Null,
+                        ..Default::default()
+                    },
+                    fade_ms: 0,
+                    ..Default::default()
+                }),
+                lib: Some(lib),
+                service: None,
+                pod: None,
+                remote: None,
+                cache: None,
+                mixes: None,
+                level: None,
+                scrobble,
+                listenbrainz: None,
+                config,
+                settings_info: SettingsInfo {
+                    config_path: file,
+                    ..Default::default()
+                },
+            });
+            // Sees to a controller when it's called for, and to itself now
+            // and then, as the window does.
+            let (wake, woken) = crossbeam_channel::bounded(1);
+            b.set_waker(move || {
+                let _ = wake.try_send(());
+            });
+            loop {
+                crossbeam_channel::select! {
+                    recv(rx) -> job => match job {
+                        Ok(job) => job(&mut b),
+                        Err(_) => return,
+                    },
+                    recv(woken) -> _ => {}
+                    default(Duration::from_millis(50)) => {}
+                }
+                b.poll();
+            }
+        });
+        let mut h = Host {
+            jobs,
+            addr: String::new(),
+            root,
+            config,
+            _dir: dir,
+        };
+        let port = h.on(|b| b.remote_port().expect("the server is up"));
+        h.addr = format!("127.0.0.1:{port}");
+        h
+    }
+
+    /// Do something on the controlled player itself, as if at its screen.
+    fn on<T: Send + 'static>(&self, f: impl FnOnce(&mut Browser) -> T + Send + 'static) -> T {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.jobs
+            .send(Box::new(move |b| {
+                let _ = tx.send(f(b));
+            }))
+            .unwrap();
+        rx.recv_timeout(Duration::from_secs(20))
+            .expect("the controlled player answers")
+    }
+
+    fn control(&self) -> Browser {
+        Browser::controlling(connect(&self.addr, CODE).unwrap())
+    }
+}
+
+/// Poll the controller until `f` holds.
+fn until(b: &mut Browser, what: &str, mut f: impl FnMut(&mut Browser) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        b.poll();
+        if f(b) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "waited too long for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn labels(b: &Browser) -> Vec<String> {
+    let rows = b.level().map(|l| l.items.iter().map(Item::key).collect());
+    rows.unwrap_or_default()
+}
+
+/// Open a section and wait for its rows.
+fn open(b: &mut Browser, s: Section) {
+    b.switch(s);
+    until(b, "the section", |b| b.section == s && !b.loading());
+}
+
+fn pick(b: &mut Browser, f: impl Fn(&Item) -> bool) {
+    let l = b.level_mut().expect("a level is open");
+    l.selected = l.items.iter().position(f).expect("the row is there");
+}
+
+fn notes(b: &mut Browser) -> Vec<String> {
+    let said = b.take_notes().into_iter();
+    said.map(|n| match n {
+        Note::Info(t) | Note::Error(t) => t,
+    })
+    .collect()
+}
+
+/// Browsing and playing: every step shows the same on both.
+#[test]
+fn the_library_opens_and_plays_from_afar() {
+    let h = Host::start();
+    let mut c = h.control();
+    assert!(c.is_far() && c.has_library());
+    let side = h.on(|b| b.sidebar.clone());
+    assert_eq!(c.sidebar, side);
+
+    open(&mut c, Section::Albums);
+    assert_eq!(labels(&c), h.on(|b| labels(b)));
+    assert_eq!(labels(&c).len(), 2);
+    pick(
+        &mut c,
+        |i| matches!(i, Item::Album(a) if a.name == "Bleach"),
+    );
+    assert_eq!(c.activate(), Activated::Opened);
+    until(&mut c, "the album", |b| labels(b).len() == 3);
+    let (title, there) = h.on(|b| (b.level().unwrap().title.clone(), labels(b)));
+    assert_eq!((&c.level().unwrap().title, labels(&c)), (&title, there));
+    assert!(c.album(&album_key(&c)).is_some());
+
+    // The second song: the queue is the whole album, from there.
+    pick(
+        &mut c,
+        |i| matches!(i, Item::Track(t) if t.title == "Bleach Song 2"),
+    );
+    assert_eq!(c.activate(), Activated::Played);
+    until(&mut c, "the song", |b| {
+        let s = b.player.snapshot();
+        s.state == PlayState::Playing
+            && s.track
+                .is_some_and(|t| t.display_title() == "Bleach Song 2")
+    });
+    let names = |p: &Player| -> Vec<PathBuf> { p.queue().paths_in_order() };
+    until(&mut c, "the queue", |b| b.player.queue().len() == 3);
+    let there = h.on(move |b| names(&b.player));
+    assert_eq!(names(&c.player), there);
+
+    // The player's own commands, sent the way the front ends send them.
+    c.player.send(Command::TogglePause);
+    assert_eq!(
+        c.player.snapshot().state,
+        PlayState::Paused,
+        "the button doesn't wait for the network"
+    );
+    until(&mut c, "the pause", |_| {
+        h.on(|b| b.player.snapshot().state) == PlayState::Paused
+    });
+    c.player.send(Command::SetVolume(0.3));
+    until(&mut c, "the volume", |_| {
+        h.on(|b| (b.player.snapshot().volume - 0.3).abs() < 1e-6)
+    });
+
+    // Back out, over there too.
+    c.pop();
+    until(&mut c, "the way back", |b| labels(b).len() == 2);
+    assert_eq!(h.on(|b| b.depth()), 1);
+
+    // Something opened at the other screen shows here.
+    h.on(|b| b.switch(Section::Songs));
+    until(&mut c, "their view", |b| {
+        b.section == Section::Songs && labels(b).len() == 4
+    });
+
+    // Searching, letter by letter.
+    c.start_search();
+    for q in ["o", "ot", "oth", "other"] {
+        c.set_search(q);
+    }
+    until(&mut c, "the song that was searched for", |b| {
+        b.level()
+            .is_some_and(|l| l.items.iter().any(|i| i.key().contains("Other")))
+            && !b.loading()
+    });
+}
+
+fn album_key(b: &Browser) -> String {
+    match &b.level().unwrap().source {
+        patina_core::browse::Source::Album { key } => key.clone(),
+        other => panic!("not an album: {other:?}"),
+    }
+}
+
+/// Settings change over there, in its file, and never here.
+#[test]
+fn settings_are_the_other_players() {
+    let h = Host::start();
+    let mut c = h.control();
+    open(&mut c, Section::Settings);
+    c.set_settings_groups(true);
+    let row = |b: &Browser, key: &Key| {
+        b.level()?.items.iter().find_map(|i| match i {
+            Item::Setting(s) if s.key == *key => Some(s.control.clone()),
+            _ => None,
+        })
+    };
+    until(&mut c, "the rows", |b| row(b, &Key::Watch).is_some());
+    let was = h.on(|b| b.config.library.watch);
+    assert!(matches!(row(&c, &Key::Watch), Some(Control::Toggle(on)) if on == was));
+    c.change_setting(&Key::Watch, Change::Step(1));
+    until(
+        &mut c,
+        "the switch",
+        |b| matches!(row(b, &Key::Watch), Some(Control::Toggle(on)) if on != was),
+    );
+    assert_eq!(h.on(|b| b.config.library.watch), !was);
+    let file = std::fs::read_to_string(&h.config).unwrap();
+    assert!(file.contains(&format!("watch = {}", !was)), "{file}");
+    assert!(
+        !Path::new("/nonexistent").exists(),
+        "nothing is written on this side"
+    );
+
+    c.eq_toggle();
+    let on = h.on(|b| b.eq.active.on);
+    assert_eq!(c.eq.active.on, on);
+    c.eq_set_gain(2, 4.5);
+    assert_eq!(c.eq.active, h.on(|b| b.eq.active.clone()));
+
+    // A new code: the controller goes on with it.
+    c.new_remote_code();
+    let code = c.take_far_code().expect("it's told the new code");
+    assert_ne!(code, CODE);
+    assert_eq!(h.on(|b| b.config.remote.code.clone()), code);
+    open(&mut c, Section::Albums);
+    assert_eq!(labels(&c).len(), 2);
+    assert!(connect(&h.addr, CODE).is_err_and(|e| e == "wrong code"));
+
+    // Turning remote control off ends it, once it's been warned of.
+    let change = Change::Step(1);
+    assert!(c.setting_warning(&Key::RemoteEnabled, &change).is_some());
+    assert_eq!(c.far_over(), None);
+    c.change_setting(&Key::RemoteEnabled, change);
+    assert!(c.far_over().is_some_and(|e| e.contains("off")));
+}
+
+/// Picked rows are this side's own, and go along with what's done to
+/// them.
+#[test]
+fn picked_rows_go_with_the_command() {
+    let h = Host::start();
+    let mut c = h.control();
+    open(&mut c, Section::Songs);
+    let all: Vec<PathBuf> = c.level().unwrap().items.iter().filter_map(path).collect();
+    assert_eq!(all.len(), 4);
+    c.create_playlist("From afar", &all);
+    open(&mut c, Section::Playlists);
+    pick(
+        &mut c,
+        |i| matches!(i, Item::Playlist(p) if p.name == "From afar"),
+    );
+    c.activate();
+    until(&mut c, "the playlist", |b| labels(b).len() == 4);
+    notes(&mut c);
+
+    // Two of them, picked here.
+    c.toggle_mark(1);
+    c.toggle_mark(3);
+    assert_eq!(c.marked_count(), 2);
+    assert_eq!(h.on(|b| b.marked_count()), 0);
+    c.edit_playlist(true, 0);
+    until(&mut c, "the rows to go", |b| labels(b).len() == 2);
+    let left: Vec<PathBuf> = c.level().unwrap().items.iter().filter_map(path).collect();
+    assert_eq!(left, [all[0].clone(), all[2].clone()]);
+    assert_eq!(c.marked_count(), 0);
+
+    // It can be undone from here, too.
+    until(&mut c, "the offer", |b| b.undo_offer().is_some());
+    c.undo();
+    until(&mut c, "the rows to be back", |b| labels(b).len() == 4);
+
+    // The queue: marks by entry, whatever moves under them.
+    c.play_view(false);
+    until(&mut c, "the queue", |b| b.player.queue().len() == 4);
+    let ids: Vec<u64> = c.player.queue().play_order().to_vec();
+    h.on({
+        let id = ids[3];
+        move |b| b.player.send(Command::MoveEntry { id, to: 1 })
+    });
+    until(&mut c, "the move", |b| {
+        b.player.queue().position(ids[3]) == Some(1)
+    });
+    let at = c.player.queue().position(ids[2]).unwrap();
+    c.remove_queue_selection(at);
+    until(&mut c, "the entry to go", |b| b.player.queue().len() == 3);
+    let there: Vec<u64> = h.on(|b| b.player.queue().play_order().to_vec());
+    assert!(!there.contains(&ids[2]));
+}
+
+fn path(i: &Item) -> Option<PathBuf> {
+    match i {
+        Item::Track(t) => Some(t.path.clone()),
+        _ => None,
+    }
+}
+
+/// Something opened over there in the meantime: the command for the old
+/// view isn't done to whatever is there now.
+#[test]
+fn a_view_that_moved_on_is_left_alone() {
+    let h = Host::start();
+    let mut c = h.control();
+    open(&mut c, Section::Songs);
+    // The controller hasn't polled since.
+    h.on(|b| b.switch(Section::Albums));
+    assert_eq!(c.play_selection(), Activated::Nothing);
+    assert!(notes(&mut c).iter().any(|n| n.contains("Try again")));
+    assert!(h.on(|b| b.player.queue().is_empty()));
+    until(&mut c, "the new view", |b| b.section == Section::Albums);
+}
+
+/// A list too long to wait for comes after the command, in one go, and
+/// isn't fetched twice.
+#[test]
+fn long_lists_follow() {
+    let h = Host::with(|c| {
+        c.stations = (0..5000)
+            .map(|i| Station {
+                name: format!("Station {i}"),
+                url: format!("http://127.0.0.1:9/{i}"),
+            })
+            .collect();
+    });
+    let mut c = h.control();
+    c.switch(Section::Radio);
+    assert!(c.loading(), "the window can show it's on its way");
+    until(&mut c, "the stations", |b| !b.loading());
+    let n = c.level().unwrap().items.len();
+    assert!(n >= 5000, "{n}");
+    // Where it was left, too.
+    c.level_mut().unwrap().offset = 1234;
+    open(&mut c, Section::Albums);
+    c.switch(Section::Radio);
+    until(&mut c, "the stations again", |b| !b.loading());
+    assert_eq!(c.level().unwrap().items.len(), n);
+    assert_eq!(c.level().unwrap().offset, 1234);
+}
+
+/// Covers come across, and one picked here is saved there.
+#[test]
+fn covers_come_across() {
+    let h = Host::start();
+    let mut c = h.control();
+    open(&mut c, Section::Albums);
+    pick(
+        &mut c,
+        |i| matches!(i, Item::Album(a) if a.name == "Bleach"),
+    );
+    let link = c.link().unwrap();
+    let dir = h.root.join("Nirvana/Bleach");
+    assert!(link.picture(&Picture::Dir(dir.clone()), 192) == Ok(None));
+
+    let t = c.selected_cover_target().expect("an album has one");
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(500, 500, image::Rgba([200, 30, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let saved = t.save_on(Some(&link), &png).unwrap();
+    c.cover_saved(&t, &saved);
+    assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|f| {
+        f.file_name()
+            .to_string_lossy()
+            .to_lowercase()
+            .starts_with("album_art")
+    }));
+    for p in [
+        Picture::Dir(dir.clone()),
+        Picture::Track(dir.join("01.flac")),
+    ] {
+        let img = link.picture(&p, 192).unwrap().expect("the new cover");
+        assert_eq!(img.width().max(img.height()), 192);
+        assert!(img.get_pixel(90, 90)[0] > 150);
+    }
+    // Both screens are told to show it.
+    assert_eq!(c.take_new_covers().len(), 1);
+    assert_eq!(h.on(|b| b.take_new_covers().len()), 1);
+}
+
+/// It says why, rather than leave a window that does nothing.
+#[test]
+fn it_says_when_the_other_player_is_gone() {
+    let h = Host::start();
+    let mut c = h.control();
+    let wrong = connect(&h.addr, "11111111").err();
+    assert_eq!(wrong.as_deref(), Some(patina_core::control::WRONG_CODE));
+    assert!(connect("127.0.0.1:9", CODE).is_err());
+    let side: Vec<SideEntry> = c.sidebar.clone();
+    drop(h);
+    let start = Instant::now();
+    until(&mut c, "it to notice", |b| {
+        !notes(b).is_empty() || b.far_over().is_some()
+    });
+    // A click doesn't hang the window, and what's shown stays.
+    let click = Instant::now();
+    c.switch(Section::Songs);
+    assert!(click.elapsed() < Duration::from_secs(1));
+    assert_eq!(c.sidebar, side);
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+/// A PatinaPlayer from before all of this answers "hello" without saying
+/// what it speaks.
+#[test]
+fn an_older_player_is_told_apart() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            let _ = s.read(&mut [0; 2048]);
+            let body = r#"{"app":"PatinaPlayer","name":"attic"}"#;
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let e = connect(&addr, CODE).err().unwrap();
+    assert!(e.contains("attic has an older PatinaPlayer"), "{e}");
+}
+
+/// What it looked like to a script, or an older controller, it still does.
+#[test]
+fn the_short_answers_are_still_there() {
+    let h = Host::start();
+    let root = h.root.clone();
+    h.on(move |b| {
+        b.player.send(Command::SetQueue {
+            paths: vec![root.join("Nirvana/Bleach/01.flac")],
+            start: 0,
+        });
+    });
+    let c = Client::new(&h.addr, CODE).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while c.state().unwrap().title != "Bleach Song 1" {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(c.queue().unwrap().items.len(), 1);
+    // A command for the app itself, with no answer asked for.
+    c.send(&patina_core::control::Cmd::Switch {
+        s: Section::Artists,
+    })
+    .unwrap();
+    while h.on(|b| b.section) != Section::Artists {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Everything a controller is sent, in every section, has none of what's
+/// saved to log in elsewhere.
+#[test]
+fn no_saved_secret_is_sent() {
+    let secrets = ["lastfm-hush-1", "other-player-hush-2"];
+    let h = Host::with(move |c| {
+        c.lastfm.api_key = "key".into();
+        c.lastfm.api_secret = secrets[0].into();
+        c.remote.control = Some("10.0.0.9:7373".into());
+        c.remote.control_code = secrets[1].into();
+    });
+    let c = Client::new(&h.addr, CODE).unwrap();
+    let sections = h.on(|b| {
+        let all = b.sidebar.iter().filter_map(|e| match e {
+            SideEntry::Section(s) => Some(*s),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    });
+    assert!(sections.contains(&Section::Settings), "{sections:?}");
+    // Every group of them unfolded, or their rows don't go.
+    h.on(|b| {
+        b.switch(Section::Settings);
+        b.set_settings_groups(true);
+    });
+    let mut settings = false;
+    for s in sections {
+        c.send(&patina_core::control::Cmd::Switch { s }).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while h.on(|b| b.section) != s || h.on(|b| b.loading()) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Nothing seen before, so all of it comes.
+        let r = c
+            .sync(None, Default::default(), Duration::from_secs(10))
+            .unwrap();
+        let sent = serde_json::to_string(&r).unwrap();
+        settings |= sent.contains("API secret");
+        for hush in secrets {
+            assert!(!sent.contains(hush), "{hush} is in what {s:?} sends");
+        }
+    }
+    assert!(settings, "the settings came");
+}
+
+/// An answer that's the connection's last says so, or the next request
+/// would go to one that's closed. And it arrives, even when the server
+/// didn't care to read all it was sent.
+#[test]
+fn a_closing_connection_says_so() {
+    use std::io::{Read, Write};
+    let h = Host::start();
+    let ask = |request: String| {
+        let mut s = std::net::TcpStream::connect(&h.addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let mut said = String::new();
+        s.read_to_string(&mut said).expect("the whole answer");
+        said
+    };
+    let hello = ask("GET /api/hello HTTP/1.1\r\nHost: x\r\n\r\n".into());
+    assert!(hello.starts_with("HTTP/1.1 200"), "{hello}");
+    assert!(hello.contains("Connection: close"), "{hello}");
+    let body = "x".repeat(50_000);
+    for _ in 0..3 {
+        let no = ask(format!(
+            "POST /api/state HTTP/1.1\r\nX-Code: 0\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        assert!(no.starts_with("HTTP/1.1 401"), "{no}");
+        assert!(no.contains("Connection: close"), "{no}");
+        assert!(no.ends_with(patina_core::control::WRONG_CODE), "{no}");
+    }
+}

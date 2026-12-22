@@ -25,6 +25,7 @@ use crate::theme::Theme;
 
 mod cast;
 mod content_keys;
+mod controlling;
 mod input;
 mod keys;
 mod marks;
@@ -33,6 +34,8 @@ mod mouse;
 mod pick;
 mod rating;
 mod settings_keys;
+
+pub use controlling::PlayerRow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -130,6 +133,12 @@ pub enum InputPurpose {
     Import,
     /// A Snapcast server to play on, by address.
     CastSnapcast,
+    /// Another player's address, to control it, then its code.
+    PlayerAddr,
+    PlayerCode {
+        addr: String,
+        name: String,
+    },
     /// The sleep timer: a length, a time, or "end".
     Sleep,
 }
@@ -199,6 +208,12 @@ pub enum Modal {
         selected: usize,
         shown: u64,
     },
+    /// Another player to control. `shown` as above.
+    PickPlayer {
+        rows: Vec<PlayerRow>,
+        selected: usize,
+        shown: u64,
+    },
 }
 
 /// A row of the cast picker.
@@ -213,7 +228,14 @@ pub enum CastRow {
 }
 
 pub struct App {
+    /// The app on screen: this device's own, or another player's while
+    /// it's being controlled.
     pub b: Browser,
+    /// This device's own, while another one is on screen.
+    home: Option<controlling::Home>,
+    calling: Option<controlling::Calling>,
+    /// The sidebar's selection is on "Exit remote control".
+    pub on_exit: bool,
     pub theme: Theme,
     pub snap: Snapshot,
     pub focus: Focus,
@@ -228,6 +250,9 @@ pub struct App {
     pub art: ArtView,
     // Hit areas from the last draw, for the mouse.
     pub sidebar_area: Rect,
+    /// How many of the sidebar's rows are scrolled off its top.
+    pub sidebar_offset: usize,
+    pub exit_area: Rect,
     pub list_area: Rect,
     pub seek_area: Rect,
     pub volume_area: Rect,
@@ -243,20 +268,33 @@ pub struct App {
 
 const ERROR_TIME: Duration = Duration::from_secs(8);
 const NOTE_TIME: Duration = Duration::from_secs(3);
+/// How long to wait for a key before drawing again anyway.
+const TICK: Duration = Duration::from_millis(100);
+/// How often to look for what a player controlling this one asks, which
+/// it's waiting for.
+const ANSWER: Duration = Duration::from_millis(10);
 
 impl App {
     pub fn new(b: Browser, art: ArtView) -> Self {
         // No window to raise: the desktop is told so, and won't offer it.
-        let mpris = patina_core::mpris::Mpris::start(
-            b.player.clone(),
-            patina_core::mpris::Abilities { raise: false },
-        )
-        .map_err(|e| log::info!("no MPRIS: {e}"))
-        .ok();
+        // Not from a test, which would show up on the desktop.
+        let mpris = (!cfg!(test))
+            .then(|| {
+                patina_core::mpris::Mpris::start(
+                    b.player.clone(),
+                    patina_core::mpris::Abilities { raise: false },
+                )
+                .map_err(|e| log::info!("no MPRIS: {e}"))
+                .ok()
+            })
+            .flatten();
         Self {
             mpris,
             theme: Theme::new(b.config.appearance.theme),
             b,
+            home: None,
+            calling: None,
+            on_exit: false,
             snap: Snapshot::default(),
             focus: Focus::Content,
             modal: Modal::None,
@@ -267,6 +305,8 @@ impl App {
             queue_offset: 0,
             art,
             sidebar_area: Rect::default(),
+            sidebar_offset: 0,
+            exit_area: Rect::default(),
             list_area: Rect::default(),
             seek_area: Rect::default(),
             volume_area: Rect::default(),
@@ -291,6 +331,7 @@ impl App {
                     self.queue_sel = p;
                 }
             }
+            self.controlling_tick();
             self.take_notes();
             self.plex_tick();
             self.cast_tick();
@@ -300,13 +341,17 @@ impl App {
                 self.modal = Modal::PickDlna { found, selected: 0 };
             }
             self.snap = self.b.player.snapshot();
+            // The media keys stay with this device's own player.
+            let own = self.home.is_some().then(|| self.home().player.snapshot());
+            let own_player = self.home().player.clone();
             if let Some((m, rx)) = &mut self.mpris {
+                let snap = own.as_ref().unwrap_or(&self.snap);
                 let (len, next) = {
-                    let q = self.b.player.queue();
-                    let next = self.snap.current.is_some_and(|c| q.upcoming(c).is_some());
+                    let q = own_player.queue();
+                    let next = snap.current.is_some_and(|c| q.upcoming(c).is_some());
                     (q.len(), next)
                 };
-                m.update(&self.snap, len, next);
+                m.update(snap, len, next);
                 if rx
                     .try_iter()
                     .any(|r| r == patina_core::mpris::Request::Quit)
@@ -314,8 +359,10 @@ impl App {
                     self.quit = true;
                 }
             }
-            if self.theme.kind != self.b.config.appearance.theme {
-                self.theme = Theme::new(self.b.config.appearance.theme);
+            // And so do the colours.
+            let theme = self.home().config.appearance.theme;
+            if self.theme.kind != theme {
+                self.theme = Theme::new(theme);
             }
             self.art.update(self.snap.track.as_ref());
             if let Some((msg, t, err)) = &self.toast
@@ -331,7 +378,7 @@ impl App {
                 self.toast = None;
             }
             terminal.draw(|f| crate::ui::draw(f, self))?;
-            if event::poll(Duration::from_millis(100))? {
+            if self.wait()? {
                 match event::read()? {
                     TermEvent::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
                     TermEvent::Mouse(m) => self.mouse(m),
@@ -341,6 +388,27 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Wait for a key or the mouse, a tick at the most. A player
+    /// controlling this one is answered in the meantime.
+    fn wait(&mut self) -> Result<bool> {
+        let until = Instant::now() + TICK;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let nap = if self.home().controlled() {
+                left.min(ANSWER)
+            } else {
+                left
+            };
+            if event::poll(nap)? {
+                return Ok(true);
+            }
+            if left.is_zero() {
+                return Ok(false);
+            }
+            self.home_mut().answer_controllers();
+        }
     }
 
     /// Signing in to Plex: the code stays in the message line until it's

@@ -15,7 +15,7 @@ impl State {
         }
         match std::mem::replace(&mut self.dlg, Dlg::None) {
             Dlg::Backup => {
-                let p = patina_core::config::expand_tilde(&t1);
+                let p = self.typed_path(&t1);
                 self.b.backup_library(Some(p));
             }
             Dlg::AddPlex => {
@@ -57,9 +57,10 @@ impl State {
             }
             Dlg::EqSave => self.b.eq_save_preset(&t1),
             Dlg::AmpSave => self.b.amp_save_preset(&t1),
-            Dlg::EqImportPath => self
-                .b
-                .eq_import(&patina_core::config::expand_tilde(t1.trim())),
+            Dlg::EqImportPath => {
+                let p = self.typed_path(&t1);
+                self.b.eq_import(&p);
+            }
             Dlg::NewPlaylist(paths) => self.b.create_playlist(&t1, &paths),
             Dlg::RenamePlaylist(id) => self.b.rename_playlist(id, &t1),
             Dlg::RenameMix(id) => self.b.rename_mix(id, &t1),
@@ -179,7 +180,6 @@ impl State {
             | Dlg::Covers
             | Dlg::Cast(_)
             | Dlg::Players(_)
-            | Dlg::RemoteQueue(_)
             | Dlg::None => {}
         }
         ui.set_dlg_note(SharedString::new());
@@ -214,13 +214,6 @@ impl State {
                 if let Some(r) = rows.get(i).cloned() {
                     self.dlg = Dlg::Players(rows);
                     return self.player_pick(ui, r);
-                }
-                ui.set_dialog(0);
-                return;
-            }
-            Dlg::RemoteQueue(ids) => {
-                if let (Some(&id), Some(r)) = (ids.get(i), self.remote.as_mut()) {
-                    r.send(patina_core::control::Cmd::PlayEntry { id });
                 }
                 ui.set_dialog(0);
                 return;

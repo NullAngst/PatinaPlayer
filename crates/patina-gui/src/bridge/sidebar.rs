@@ -14,10 +14,10 @@ impl State {
             ui.set_search_text(SharedString::new());
         }
         let icons = ui.global::<Icons>();
-        let kawaii = self.b.config.appearance.theme.is_kawaii();
+        let kawaii = self.look().theme.is_kawaii();
         let np = ui.get_np_open();
         self.np_shown = np;
-        let status = self.b.service.as_ref().map(|s| s.status());
+        let status = self.b.library_status();
         let open_folder = match self.b.level().map(|l| &l.source) {
             Some(Source::Folder(p)) if self.b.section == Section::Folders => Some(p.clone()),
             _ => None,
@@ -222,7 +222,7 @@ impl State {
     /// somewhere to play from (a music folder or a server): set up, they're
     /// visited now and then, and the rest of the sidebar gets the room.
     pub(super) fn side_folded(&self) -> Vec<String> {
-        if let Some(f) = &self.b.config.appearance.sidebar_folded {
+        if let Some(f) = &self.look().sidebar_folded {
             return f.clone();
         }
         let set_up = !self.b.config.library.folders.is_empty() || !self.b.config.servers.is_empty();

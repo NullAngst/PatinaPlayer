@@ -34,11 +34,11 @@ pub fn fade_gain(left: Duration) -> f64 {
 const MAX: Duration = Duration::from_secs(24 * 3600);
 
 /// When to pause.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SleepTimer {
     /// At this moment. Wall-clock time, so time the phone spent asleep
     /// counts.
-    At(SystemTime),
+    At(#[serde(with = "crate::control::wire::wall_clock")] SystemTime),
     /// When the song playing now ends.
     EndOfSong,
 }

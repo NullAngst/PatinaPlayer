@@ -8,12 +8,11 @@ impl State {
     /// read what's going out and draw it. Otherwise make sure the renderer
     /// isn't copying samples for nobody.
     pub(super) fn vis_tick(&mut self, ui: &AppWindow) {
-        let style = self.b.config.appearance.visualizer;
+        let style = self.look().visualizer;
         ui.set_vis_style(style.index());
         let scope = self.b.player.scope();
         let showing = style != patina_core::config::Visualizer::Off
             && ui.get_np_open()
-            && self.remote.is_none()
             && self.snap.track.is_some();
         if scope.is_on() != showing {
             scope.set_on(showing);

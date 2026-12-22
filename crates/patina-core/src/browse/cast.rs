@@ -20,6 +20,7 @@ impl Browser {
     /// Look for devices to play on, off this thread. What's found shows
     /// in [`Self::cast_targets`] as it comes in.
     pub fn look_for_cast_targets(&mut self) {
+        far!(self, LookForCastTargets {});
         if self.cast_job.is_some() {
             return;
         }
@@ -33,7 +34,7 @@ impl Browser {
 
     /// A search for devices is going.
     pub fn cast_looking(&self) -> bool {
-        self.cast_job.is_some()
+        self.far_looking().unwrap_or(self.cast_job.is_some())
     }
 
     /// Devices to play on: those found, the snapserver typed in Settings,
@@ -61,6 +62,7 @@ impl Browser {
 
     /// Play on `t`, or back here with None.
     pub fn cast_to(&mut self, t: Option<Target>) {
+        far!(self, CastTo { t });
         if self.casting() == t {
             return;
         }
@@ -115,8 +117,12 @@ impl Browser {
             self.player.clone(),
             port,
             &self.config.remote.code,
-            self.remote_asks.0.clone(),
-            self.remote_loved.clone(),
+            crate::control::App {
+                asks: self.remote_asks.0.clone(),
+                waker: self.remote_waker.clone(),
+                loved: self.remote_loved.clone(),
+                library: self.settings_info.db_path.clone(),
+            },
         ) {
             Ok(s) => self.remote_server = Some(s),
             Err(e) => self.error(format!("Remote control can't listen on port {port}: {e}")),
@@ -125,6 +131,7 @@ impl Browser {
 
     /// A new code for the remote control: whoever had the old one is out.
     pub fn new_remote_code(&mut self) {
+        far!(self, NewRemoteCode {});
         let code = crate::control::new_code();
         if let Err(e) = config::set_value(&self.config_path, "remote", "code", code.as_str()) {
             return self.error(format!("couldn't save to the config: {e}"));
@@ -258,12 +265,31 @@ impl Browser {
             self.control_found = found;
             self.control_generation += 1;
         }
+        self.answer_controllers();
+        *self.remote_loved.locked() = self.loved_now;
+    }
+
+    /// The port remote control listens on, while it does.
+    pub fn remote_port(&self) -> Option<u16> {
+        self.remote_server.as_ref().map(|s| s.port())
+    }
+
+    /// Do what other players ask. Also for a front end to call when it's
+    /// woken for that ([`Self::set_waker`]), without the rest of a poll.
+    pub fn answer_controllers(&mut self) {
         let asks: Vec<_> = self.remote_asks.1.try_iter().collect();
         for a in asks {
-            match a {
-                crate::control::Ask::Love => self.toggle_love(),
+            let (sync, to) = a.sync.unzip();
+            let r = self.answer(a.cmd, sync.unwrap_or_default());
+            if let Some(to) = to {
+                let _ = to.send(r);
             }
         }
-        *self.remote_loved.locked() = self.loved_now;
+    }
+
+    /// Have `f` called, on another thread, whenever another player asks
+    /// this one for something.
+    pub fn set_waker(&self, f: impl Fn() + Send + 'static) {
+        self.remote_waker.set(f);
     }
 }
