@@ -122,10 +122,9 @@ impl ArtCache {
         });
         let (done_tx, rx) = unbounded::<Done>();
         // Two workers: enough to keep up with scrolling, few enough that a
-        // first visit to a huge album grid doesn't hog the disk. Over the
-        // network most of the time is spent waiting, so more there.
-        let workers = if link.is_some() { 6 } else { 2 };
-        for n in 0..workers {
+        // first visit to a huge album grid doesn't hog the disk, here or
+        // on the player being controlled.
+        for n in 0..2 {
             let link = link.clone();
             let waiting = waiting.clone();
             let done = done_tx.clone();

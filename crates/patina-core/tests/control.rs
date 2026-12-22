@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use patina_core::audio::output::{Backend, OutputConfig};
 use patina_core::control::{App, Ask, Client, Cmd, Server};
-use patina_core::{Command, Player, PlayerConfig};
+use patina_core::{Command, PlayState, Player, PlayerConfig};
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -22,12 +22,11 @@ fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
 }
 
 /// What the browser gives the server, and the end it reads.
-fn app(loved: Option<bool>) -> (App, crossbeam_channel::Receiver<Ask>) {
+fn app() -> (App, crossbeam_channel::Receiver<Ask>) {
     let (asks, rx) = crossbeam_channel::unbounded();
     let app = App {
         asks,
         waker: Default::default(),
-        loved: Arc::new(Mutex::new(loved)),
         library: Default::default(),
     };
     (app, rx)
@@ -42,9 +41,15 @@ fn quiet(code: &str) -> (Player, Server, crossbeam_channel::Receiver<Ask>) {
         },
         ..Default::default()
     });
-    let (app, rx) = app(None);
+    let (app, rx) = app();
     let server = Server::start(player.clone(), 0, code, app).unwrap();
     (player, server, rx)
+}
+
+/// Whether the server takes what `c` asks. The sound going out is all it
+/// has by itself, without an app behind it.
+fn let_in(c: &Client) -> Result<(), String> {
+    c.sound(0).map(|_| ())
 }
 
 /// Someone on the network between the two, who writes down all that goes
@@ -150,7 +155,7 @@ fn nothing_crosses_the_network_readable() {
     let (player, server, rx) = quiet("31415926");
     let tap = Tap::on(&server);
     let c = Client::new(&tap.addr, "31415926").unwrap();
-    assert_eq!(c.state().unwrap().state, "stopped");
+    assert_eq!(let_in(&c), Ok(()));
     let q = "a private search".to_string();
     c.send(&Cmd::SetSearch { q }).unwrap();
     let ask = rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -162,12 +167,10 @@ fn nothing_crosses_the_network_readable() {
         "31415926",
         &hex::encode("31415926"),
         "X-Code",
-        "/api/state",
+        "/api/scope",
         "/api/cmd",
         "set_search",
         "private",
-        "stopped",
-        "volume",
     ] {
         assert!(!tap.saw(hush), "{hush} could be read");
     }
@@ -205,7 +208,7 @@ fn a_recorded_command_does_nothing() {
 #[test]
 fn nothing_is_done_unencrypted() {
     let (player, server, rx) = quiet("31415926");
-    for ask in ["GET /api/state", "GET /api/queue", "POST /api/cmd"] {
+    for ask in ["GET /api/state", "GET /api/art", "POST /api/cmd"] {
         let body = r#"{"cmd":"love"}"#;
         let (status, said) = raw(
             &server,
@@ -230,10 +233,10 @@ fn guessing_gets_nowhere() {
     let addr = format!("127.0.0.1:{}", server.port());
     // Pairing with the right code doesn't use them up.
     for _ in 0..15 {
-        assert!(Client::new(&addr, "31415926").unwrap().state().is_ok());
+        assert_eq!(let_in(&Client::new(&addr, "31415926").unwrap()), Ok(()));
     }
     let there = Client::new(&addr, "31415926").unwrap();
-    assert!(there.state().is_ok());
+    assert_eq!(let_in(&there), Ok(()));
 
     let id = begin(&server).unwrap();
     assert_eq!(raw(&server, &garbage(&id)).0, 401);
@@ -242,15 +245,15 @@ fn guessing_gets_nowhere() {
         begin(&server).unwrap();
     }
     assert_eq!(begin(&server), Err(429));
-    let e = Client::new(&addr, "31415926").unwrap().state().unwrap_err();
+    let e = let_in(&Client::new(&addr, "31415926").unwrap()).unwrap_err();
     assert!(e.contains("wait a minute"), "{e}");
     // Whoever was in already doesn't notice.
-    assert!(there.state().is_ok());
+    assert_eq!(let_in(&there), Ok(()));
     player.send(Command::Quit);
 }
 
 #[test]
-fn another_player_sees_and_steers_this_one() {
+fn another_player_steers_this_one() {
     let dir = std::env::temp_dir().join(format!("patina-control-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut songs = Vec::new();
@@ -286,38 +289,35 @@ fn another_player_sees_and_steers_this_one() {
         paths: songs,
         start: 0,
     });
-    let (app, rx) = app(Some(false));
+    let (app, rx) = app();
     let server = Server::start(player.clone(), 0, "424242", app).unwrap();
     let addr = format!("127.0.0.1:{}", server.port());
 
     // The wrong code gets nowhere.
     let bad = Client::new(&addr, "000000").unwrap();
-    assert_eq!(bad.state().unwrap_err(), "wrong code");
+    assert_eq!(let_in(&bad).unwrap_err(), "wrong code");
 
     let c = Client::new(&addr, "424242").unwrap();
-    wait_for("the first song", || c.state().unwrap().title == "Tone 440");
-    let s = c.state().unwrap();
-    assert_eq!(s.state, "playing");
-    assert_eq!(s.duration_ms / 1000, 30);
-    assert_eq!(s.loved, Some(false));
-    assert!(!s.art.is_empty());
-
+    let playing = |title: &str| {
+        let s = player.snapshot();
+        s.state == PlayState::Playing && s.track.is_some_and(|t| t.display_title() == title)
+    };
+    wait_for("the first song", || playing("Tone 440"));
     c.send(&Cmd::Toggle {}).unwrap();
-    wait_for("pause", || c.state().unwrap().state == "paused");
+    wait_for("pause", || player.snapshot().state == PlayState::Paused);
     c.send(&Cmd::Next {}).unwrap();
-    wait_for("the next song", || c.state().unwrap().title == "Tone 550");
+    wait_for("the next song", || {
+        let s = player.snapshot();
+        s.track.is_some_and(|t| t.display_title() == "Tone 550")
+    });
 
-    let q = c.queue().unwrap();
-    assert_eq!(
-        q.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
-        ["Tone 440", "Tone 550", "Tone 660"]
-    );
-    c.send(&Cmd::PlayEntry { id: q.items[2].id }).unwrap();
-    wait_for("the picked song", || c.state().unwrap().title == "Tone 660");
+    let id = player.queue().play_order()[2];
+    c.send(&Cmd::PlayEntry { id }).unwrap();
+    wait_for("the picked song", || playing("Tone 660"));
 
     c.send(&Cmd::Volume { value: 0.25 }).unwrap();
     wait_for("the volume", || {
-        (c.state().unwrap().volume - 0.25).abs() < 1e-6
+        (player.snapshot().volume - 0.25).abs() < 1e-6
     });
 
     // The heart is the browser's to do.
@@ -343,33 +343,33 @@ fn a_new_code_and_a_restart_take_effect_at_once() {
         },
         ..Default::default()
     });
-    let (app, _rx) = app(None);
+    let (app, _rx) = app();
     let server = Server::start(player.clone(), 0, "111111", app.clone()).unwrap();
     let port = server.port();
     let addr = format!("127.0.0.1:{port}");
     let c = Client::new(&addr, "111111").unwrap();
-    assert!(c.state().is_ok());
+    assert_eq!(let_in(&c), Ok(()));
 
     server.set_code("222222");
-    assert_eq!(c.state().unwrap_err(), "wrong code");
+    assert_eq!(let_in(&c).unwrap_err(), "wrong code");
     assert_eq!(
-        Client::new(&addr, "111111").unwrap().state().unwrap_err(),
+        let_in(&Client::new(&addr, "111111").unwrap()).unwrap_err(),
         "wrong code"
     );
     let c = Client::new(&addr, "222222").unwrap();
-    assert!(c.state().is_ok());
+    assert_eq!(let_in(&c), Ok(()));
 
     drop(server);
     let again = Server::start(player.clone(), port, "222222", app.clone())
         .expect("the port should be free as soon as the old server is dropped");
     // The same code still works, without asking the person for it again.
     // The connection there was may have to fail first, as it's gone.
-    wait_for("the same code to do", || c.state().is_ok());
+    wait_for("the same code to do", || let_in(&c).is_ok());
     drop(again);
     let again = Server::start(player, port, "333333", app).unwrap();
     wait_for("the old code to be refused", || {
-        c.state().is_err_and(|e| e == "wrong code")
+        let_in(&c).is_err_and(|e| e == "wrong code")
     });
-    assert!(Client::new(&addr, "333333").unwrap().state().is_ok());
+    assert_eq!(let_in(&Client::new(&addr, "333333").unwrap()), Ok(()));
     drop(again);
 }

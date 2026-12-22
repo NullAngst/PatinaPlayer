@@ -39,6 +39,8 @@ pub struct Far {
     open: Vec<(String, Source)>,
     /// Waiting for the open view's rows.
     waiting: bool,
+    /// The last answer left something out, too long to have waited for.
+    more: bool,
     /// Rows of views left behind, by their number over there.
     kept: Vec<(u64, Level)>,
     undo: Option<String>,
@@ -100,6 +102,7 @@ impl Browser {
             has: Has::default(),
             open: Vec::new(),
             waiting: false,
+            more: false,
             kept: Vec::new(),
             undo: None,
             looking: false,
@@ -111,6 +114,7 @@ impl Browser {
             over: None,
         });
         b.hear(c.first, Instant::now());
+        b.caught_up();
         b
     }
 
@@ -219,6 +223,7 @@ impl Browser {
                 let refused = r.refused.take();
                 let ret = std::mem::take(&mut r.ret);
                 self.hear(r, asked);
+                self.caught_up();
                 if let Some(why) = refused {
                     self.note(why);
                 }
@@ -296,8 +301,11 @@ impl Browser {
             Some(f) => f.link.take(),
             None => return Vec::new(),
         };
-        for (r, asked) in news {
-            self.hear(r, asked);
+        if !news.is_empty() {
+            for (r, asked) in news {
+                self.hear(r, asked);
+            }
+            self.caught_up();
         }
         let mut moved = false;
         let events: Vec<Event> = self.player.events().try_iter().collect();
@@ -351,6 +359,7 @@ impl Browser {
             self.avail = Availability::default();
         }
         f.seq = r.seq;
+        f.more = r.more;
         if let Some(q) = r.queue {
             f.seen.queue = f.other.heard_queue(q, fresh);
         }
@@ -381,8 +390,13 @@ impl Browser {
             take_pick(l, &p);
             self.touch();
         }
-        let Some(f) = &mut self.far else { return };
-        f.link.now(f.seen, f.have(), r.more || f.waiting);
+    }
+
+    /// Everything there was has been taken in: time to ask for more.
+    fn caught_up(&self) {
+        if let Some(f) = &self.far {
+            f.link.now(f.seen, f.have(), f.more || f.waiting);
+        }
     }
 
     fn hear_side(&mut self, v: u64, side: Side) {

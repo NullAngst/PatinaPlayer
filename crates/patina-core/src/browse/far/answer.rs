@@ -20,8 +20,6 @@ use crate::control::wire;
 
 /// Notes kept for controllers that haven't asked in a while.
 const NOTES: usize = 40;
-/// A controller asks a few times a second; past this long, it's gone.
-const GONE: Duration = Duration::from_secs(3);
 
 const MOVED_ON: &str = "Something else was opened on the other player. Try again.";
 const CHANGED: &str = "That list just changed. Try again.";
@@ -36,9 +34,8 @@ pub struct Answering {
     noted: u64,
     /// How many of the notes waiting for the screen here are in `notes`.
     logged: usize,
-    last: Option<Instant>,
     /// A controller opened a section whose rows take a moment to read:
-    /// it's been told, and they're read next.
+    /// it's been told, and they're read when it asks again.
     build: bool,
     /// The answers worked out ahead, and what they were worked out from.
     facts: Option<Facts>,
@@ -63,7 +60,6 @@ impl Default for Answering {
             notes: VecDeque::new(),
             noted: 0,
             logged: 0,
-            last: None,
             build: false,
             facts: None,
             dlna_asked: false,
@@ -83,11 +79,6 @@ fn stamp<T: Serialize>(v: &T) -> u64 {
 }
 
 impl Browser {
-    /// Another player is controlling this one right now.
-    pub fn controlled(&self) -> bool {
-        self.answering.last.is_some_and(|t| t.elapsed() < GONE)
-    }
-
     /// Before the screen here takes its notes: keep them for controllers.
     pub(in crate::browse) fn log_notes(&mut self) {
         let a = &mut self.answering;
@@ -136,8 +127,8 @@ impl Browser {
         same
     }
 
-    /// Read the rows of a section a controller opened, now that it has
-    /// been told they're coming.
+    /// Read the rows of a section a controller opened and hasn't come back
+    /// for: they show on the screen here too.
     pub(in crate::browse) fn build_for_controller(&mut self) {
         if std::mem::take(&mut self.answering.build) {
             self.finish_pending();
@@ -146,13 +137,16 @@ impl Browser {
 
     /// Do what a controller asks, and say what's new to it.
     pub(in crate::browse) fn answer(&mut self, cmd: Option<Cmd>, sync: Sync) -> Reply {
-        self.answering.last = Some(Instant::now());
         self.answering.seq += 1;
         let seq = self.answering.seq;
         let boot = self.answering.boot;
         let fresh = sync.seen.boot != boot;
         let seen = if fresh { Seen::default() } else { sync.seen };
         let quick = cmd.is_some();
+        if !quick {
+            // It knows a list is on its way, and is back for that.
+            self.finish_pending();
+        }
 
         let (mut ret, mut refused, mut pick) = (Value::Null, None, false);
         let (mut code, mut off) = (None, false);

@@ -537,35 +537,6 @@ fn an_older_player_is_told_apart() {
     assert!(e.contains("attic has an older PatinaPlayer"), "{e}");
 }
 
-/// What it looked like to a script, or an older controller, it still does.
-#[test]
-fn the_short_answers_are_still_there() {
-    let h = Host::start();
-    let root = h.root.clone();
-    h.on(move |b| {
-        b.player.send(Command::SetQueue {
-            paths: vec![root.join("Nirvana/Bleach/01.flac")],
-            start: 0,
-        });
-    });
-    let c = Client::new(&h.addr, CODE).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while c.state().unwrap().title != "Bleach Song 1" {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert_eq!(c.queue().unwrap().items.len(), 1);
-    // A command for the app itself, with no answer asked for.
-    c.send(&patina_core::control::Cmd::Switch {
-        s: Section::Artists,
-    })
-    .unwrap();
-    while h.on(|b| b.section) != Section::Artists {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// Everything a controller is sent, in every section, has none of what's
 /// saved to log in elsewhere.
 #[test]

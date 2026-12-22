@@ -2,7 +2,6 @@
 //! player control this one, and finding one to control
 //! ([`crate::control`]).
 
-use crate::locks::LockExt;
 use std::time::Duration;
 
 use super::Browser;
@@ -120,7 +119,6 @@ impl Browser {
             crate::control::App {
                 asks: self.remote_asks.0.clone(),
                 waker: self.remote_waker.clone(),
-                loved: self.remote_loved.clone(),
                 library: self.settings_info.db_path.clone(),
             },
         ) {
@@ -266,7 +264,6 @@ impl Browser {
             self.control_generation += 1;
         }
         self.answer_controllers();
-        *self.remote_loved.locked() = self.loved_now;
     }
 
     /// The port remote control listens on, while it does.

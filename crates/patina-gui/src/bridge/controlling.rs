@@ -10,8 +10,9 @@
 //! goes through [`State::home`].
 
 use super::*;
+use patina_core::browse::far::Called;
 use patina_core::config::AppearanceConfig;
-use patina_core::control::link::{Connected, connect};
+use patina_core::control::link::Connected;
 
 /// This device's own app while another one has the window, and where the
 /// window was in it.
@@ -19,14 +20,6 @@ pub(super) struct Home {
     b: Browser,
     scroll_mem: HashMap<String, [f32; 3]>,
     queue_sel: usize,
-}
-
-/// A player being called on, off the window's thread.
-pub(super) struct Calling {
-    addr: String,
-    code: String,
-    name: String,
-    rx: crossbeam_channel::Receiver<Result<Connected, String>>,
 }
 
 impl State {
@@ -67,66 +60,18 @@ impl State {
         }
     }
 
-    /// Call on the player at `addr`. Its app comes up once it answers.
-    pub(super) fn connect_player(&mut self, addr: &str, code: &str, name: &str) {
-        if self.home.is_some() {
-            return self.b.note(EXIT_FIRST);
-        }
-        let name = name.trim_end_matches(" (last time)").to_string();
-        self.b.note(format!("Connecting to {name}…"));
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        let (a, c) = (addr.to_string(), code.to_string());
-        std::thread::spawn(move || {
-            let _ = tx.send(connect(&a, &c));
-        });
-        self.calling = Some(Calling {
-            addr: addr.to_string(),
-            code: code.to_string(),
-            name,
-            rx,
-        });
-    }
-
-    /// Every tick: a call that was answered, the app behind this one, and
-    /// what the other player has for this device rather than its app.
+    /// Every tick: a call that was answered, and the app behind this one.
     pub(super) fn controlling_tick(&mut self, ui: &AppWindow) {
-        if let Some(c) = &self.calling
-            && let Ok(r) = c.rx.try_recv()
-            && let Some(c) = self.calling.take()
+        match self.b.called() {
+            Some(Called::Ready(c)) => self.enter_remote(ui, *c),
+            Some(Called::WrongCode { addr, name }) => self.ask_player_code(ui, addr, name),
+            None => {}
+        }
+        if let Some(h) = &mut self.home
+            && let Some(why) = h.b.poll_behind(&mut self.b)
         {
-            self.answered(ui, c, r);
-        }
-        if let Some(h) = &mut self.home {
-            h.b.poll();
-        }
-        if let Some(code) = self.b.take_far_code()
-            && let Some(l) = self.b.link()
-        {
-            self.home_mut().remember_player(&l.addr(), &code);
-        }
-        if let Some(url) = self.b.take_far_page() {
-            patina_core::browse::lastfm::open_url(&url);
-        }
-        if let Some(why) = self.b.far_over() {
             self.exit_remote(ui);
             self.b.error(why);
-        }
-    }
-
-    fn answered(&mut self, ui: &AppWindow, c: Calling, r: Result<Connected, String>) {
-        match r {
-            Ok(other) => {
-                self.b.remember_player(&other.link.addr(), &c.code);
-                let name = other.link.name().to_string();
-                self.enter_remote(ui, other);
-                self.b.note(format!("Controlling {name}"));
-            }
-            Err(e) if e == patina_core::control::WRONG_CODE => {
-                self.b
-                    .error(format!("{} says that's the wrong code", c.name));
-                self.ask_player_code(ui, c.addr, c.name);
-            }
-            Err(e) => self.b.error(format!("Can't control {}: {e}", c.name)),
         }
     }
 
@@ -145,6 +90,7 @@ impl State {
     /// Put another player's app in this window.
     fn enter_remote(&mut self, ui: &AppWindow, other: Connected) {
         self.keep_scroll(ui);
+        let name = other.link.name().to_string();
         let b = std::mem::replace(&mut self.b, Browser::controlling(other));
         // The visualizer draws from the other player from here on.
         b.player.scope().set_on(false);
@@ -155,6 +101,7 @@ impl State {
         });
         self.queue_sel = 0;
         self.app_changed(ui);
+        self.b.note(format!("Controlling {name}"));
     }
 
     /// Back to this device's own app, where it was left.

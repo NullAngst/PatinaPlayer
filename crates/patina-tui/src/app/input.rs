@@ -235,14 +235,14 @@ impl App {
             InputPurpose::PlayerAddr => {
                 if !text.is_empty() {
                     match self.b.player_code(&text) {
-                        Some(code) => self.connect_player(&text, &code, &text),
+                        Some(code) => self.b.call_player(&text, &code, &text),
                         None => self.ask_player_code(text.clone(), text),
                     }
                 }
             }
             InputPurpose::PlayerCode { addr, name } => {
                 if !text.is_empty() {
-                    self.connect_player(&addr, &text, &name);
+                    self.b.call_player(&addr, &text, &name);
                 }
             }
             InputPurpose::Sleep => {

@@ -118,7 +118,7 @@ impl State {
             PlayerRow::Found(f) => match self.b.player_code(&f.addr) {
                 Some(code) => {
                     ui.set_dialog(0);
-                    self.connect_player(&f.addr, &code, &f.name);
+                    self.b.call_player(&f.addr, &code, &f.name);
                 }
                 None => self.ask_player_code(ui, f.addr, f.name),
             },

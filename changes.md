@@ -10,7 +10,7 @@
 * Same server, port, code, discovery and commands as before, with more of them, inside the encryption. Both players need this version: an older one can't control it any more, not even the song and the volume, since it would send the code in the open.
 * Covers and the visualizer come from the controlled player. Saved server passwords and tokens never leave it.
 * Turning remote control off from a controller asks first, since it ends there.
-* The remote control server takes 32 connections (16 before): a controller uses a few at once, and keeps them open.
+* A controller asks what's new right after you do something, then less and less often, down to once a second as the old panel did. With nothing being asked, being controlled costs a player nothing: it's woken for each question rather than looking out for them.
 * Terminal app: the sidebar scrolls when it's longer than the screen.
 * The cover at the top of an album's page shows as soon as it has loaded. It stayed blank until something else on the page changed.
 

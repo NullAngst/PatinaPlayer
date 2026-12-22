@@ -9,8 +9,9 @@
 //! [`App::home`].
 
 use super::*;
+use patina_core::browse::far::Called;
 use patina_core::control::Found as Player;
-use patina_core::control::link::{Connected, connect};
+use patina_core::control::link::Connected;
 
 /// This device's own app while another one has the screen.
 pub struct Home {
@@ -26,14 +27,6 @@ pub enum PlayerRow {
     Looking,
     /// Type an address.
     Type,
-}
-
-/// A player being called on, off the drawing thread.
-pub(super) struct Calling {
-    addr: String,
-    code: String,
-    name: String,
-    rx: crossbeam_channel::Receiver<Result<Connected, String>>,
 }
 
 const EXIT_FIRST: &str = "Exit remote control first (Ctrl+X), then pick another player";
@@ -74,7 +67,7 @@ impl App {
     pub(super) fn player_pick(&mut self, row: Option<PlayerRow>) {
         match row {
             Some(PlayerRow::Found(p)) => match self.b.player_code(&p.addr) {
-                Some(code) => self.connect_player(&p.addr, &code, &p.name),
+                Some(code) => self.b.call_player(&p.addr, &code, &p.name),
                 None => self.ask_player_code(p.addr, p.name),
             },
             Some(PlayerRow::Looking) => self.open_players(),
@@ -95,29 +88,8 @@ impl App {
         };
     }
 
-    /// Call on the player at `addr`. Its app comes up once it answers.
-    pub(super) fn connect_player(&mut self, addr: &str, code: &str, name: &str) {
-        if self.home.is_some() {
-            return self.b.note(EXIT_FIRST);
-        }
-        let name = name.trim_end_matches(" (last time)").to_string();
-        self.b.note(format!("Connecting to {name}…"));
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        let (a, c) = (addr.to_string(), code.to_string());
-        std::thread::spawn(move || {
-            let _ = tx.send(connect(&a, &c));
-        });
-        self.calling = Some(Calling {
-            addr: addr.to_string(),
-            code: code.to_string(),
-            name,
-            rx,
-        });
-    }
-
-    /// Every tick: the picker's search, a call that was answered, the app
-    /// behind this one, and what the other player has for this device
-    /// rather than its app.
+    /// Every tick: the picker's search, a call that was answered, and the
+    /// app behind this one.
     pub(super) fn controlling_tick(&mut self) {
         let generation = self.b.control_generation;
         if matches!(&self.modal, Modal::PickPlayer { shown, .. } if *shown != generation) {
@@ -133,48 +105,22 @@ impl App {
                 *shown = generation;
             }
         }
-        if let Some(c) = &self.calling
-            && let Ok(r) = c.rx.try_recv()
-            && let Some(c) = self.calling.take()
+        match self.b.called() {
+            Some(Called::Ready(c)) => self.enter_remote(*c),
+            Some(Called::WrongCode { addr, name }) => self.ask_player_code(addr, name),
+            None => {}
+        }
+        if let Some(h) = &mut self.home
+            && let Some(why) = h.b.poll_behind(&mut self.b)
         {
-            self.answered(c, r);
-        }
-        if let Some(h) = &mut self.home {
-            h.b.poll();
-        }
-        if let Some(code) = self.b.take_far_code()
-            && let Some(l) = self.b.link()
-        {
-            self.home_mut().remember_player(&l.addr(), &code);
-        }
-        if let Some(url) = self.b.take_far_page() {
-            patina_core::browse::lastfm::open_url(&url);
-        }
-        if let Some(why) = self.b.far_over() {
             self.exit_remote();
             self.b.error(why);
         }
     }
 
-    fn answered(&mut self, c: Calling, r: Result<Connected, String>) {
-        match r {
-            Ok(other) => {
-                self.b.remember_player(&other.link.addr(), &c.code);
-                let name = other.link.name().to_string();
-                self.enter_remote(other);
-                self.b.note(format!("Controlling {name}. Ctrl+X exits"));
-            }
-            Err(e) if e == patina_core::control::WRONG_CODE => {
-                self.b
-                    .error(format!("{} says that's the wrong code", c.name));
-                self.ask_player_code(c.addr, c.name);
-            }
-            Err(e) => self.b.error(format!("Can't control {}: {e}", c.name)),
-        }
-    }
-
     /// Put another player's app on this screen.
     fn enter_remote(&mut self, other: Connected) {
+        let name = other.link.name().to_string();
         let b = std::mem::replace(&mut self.b, Browser::controlling(other));
         self.home = Some(Home {
             b,
@@ -182,6 +128,7 @@ impl App {
         });
         self.queue_sel = 0;
         self.app_changed();
+        self.b.note(format!("Controlling {name}. Ctrl+X exits"));
     }
 
     /// Back to this device's own app, where it was left.
@@ -223,6 +170,7 @@ mod tests {
     use super::*;
     use patina_core::browse::{SettingsInfo, Startup};
     use patina_core::config::Config;
+    use patina_core::control::link::connect;
     use patina_core::{Backend, OutputConfig, Player, PlayerConfig};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;

@@ -1,0 +1,83 @@
+//! Getting to another player, and what this device's own app still sees to
+//! while that one is on screen.
+
+use crossbeam_channel::{Receiver, bounded};
+
+use super::Browser;
+use crate::control::WRONG_CODE;
+use crate::control::link::{Connected, connect};
+
+/// A player being called on, off the front end's thread.
+pub(in crate::browse) struct Call {
+    addr: String,
+    code: String,
+    name: String,
+    rx: Receiver<Result<Connected, String>>,
+}
+
+/// What came of calling on a player.
+pub enum Called {
+    /// It answered: its app is [`Browser::controlling`] this.
+    Ready(Box<Connected>),
+    /// That's not its code. Ask the person for it.
+    WrongCode { addr: String, name: String },
+}
+
+impl Browser {
+    /// Call on the player at `addr`. What comes of it is in
+    /// [`Self::called`], once it answers.
+    pub fn call_player(&mut self, addr: &str, code: &str, name: &str) {
+        let name = name.trim_end_matches(" (last time)").to_string();
+        self.note(format!("Connecting to {name}…"));
+        let (tx, rx) = bounded(1);
+        let (addr, code) = (addr.to_string(), code.to_string());
+        let (a, c) = (addr.clone(), code.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(connect(&a, &c));
+        });
+        self.call = Some(Call {
+            addr,
+            code,
+            name,
+            rx,
+        });
+    }
+
+    /// What came of calling on a player, once.
+    pub fn called(&mut self) -> Option<Called> {
+        let r = self.call.as_ref()?.rx.try_recv().ok()?;
+        let Call {
+            addr, code, name, ..
+        } = self.call.take()?;
+        match r {
+            Ok(c) => {
+                self.remember_player(&c.link.addr(), &code);
+                Some(Called::Ready(Box::new(c)))
+            }
+            Err(e) if e == WRONG_CODE => {
+                self.error(format!("{name} says that's the wrong code"));
+                Some(Called::WrongCode { addr, name })
+            }
+            Err(e) => {
+                self.error(format!("Can't control {name}: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Keep this device's own app going behind `far`, the one it controls,
+    /// and take care of what that has for this device rather than its own.
+    /// Says why controlling it is over, once it is.
+    pub fn poll_behind(&mut self, far: &mut Browser) -> Option<String> {
+        self.poll();
+        if let Some(code) = far.take_far_code()
+            && let Some(l) = far.link()
+        {
+            self.remember_player(&l.addr(), &code);
+        }
+        if let Some(url) = far.take_far_page() {
+            super::super::lastfm::open_url(&url);
+        }
+        far.far_over()
+    }
+}

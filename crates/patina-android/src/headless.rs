@@ -26,15 +26,17 @@ use crate::jni_glue;
 
 /// How often the player looks after itself.
 const TICK: Duration = Duration::from_millis(250);
-/// The same while another player controls this one, which waits for each
-/// answer.
-const ANSWER: Duration = Duration::from_millis(15);
 
-/// Where to send a session to when the window wants it.
-type HandOver = mpsc::Sender<Session>;
+/// What the player's thread is wanted for.
+enum Call {
+    /// The window takes over: send it the session.
+    HandOver(mpsc::Sender<Session>),
+    /// Another player controls this one, and waits for an answer.
+    Asked,
+}
 
 /// The running headless player's line, to ask for its session back.
-static HOST: Mutex<Option<mpsc::Sender<HandOver>>> = Mutex::new(None);
+static HOST: Mutex<Option<mpsc::Sender<Call>>> = Mutex::new(None);
 /// The window has the player (or is starting it).
 static WINDOW: AtomicBool = AtomicBool::new(false);
 
@@ -50,10 +52,11 @@ pub fn start(base: &Path) {
     }
     crate::set_dirs(base);
     crate::first_run(Path::new(crate::MUSIC));
-    let (tx, rx) = mpsc::channel::<HandOver>();
+    let (tx, rx) = mpsc::channel();
+    let asked = tx.clone();
     let spawned = std::thread::Builder::new()
         .name("patina-car".into())
-        .spawn(move || run(rx));
+        .spawn(move || run(rx, asked));
     match spawned {
         Ok(_) => *host = Some(tx),
         Err(e) => log::error!("can't start the player for the car: {e}"),
@@ -75,11 +78,11 @@ pub fn window_closed() {
 pub fn take() -> Option<Session> {
     let host = HOST.locked().take()?;
     let (tx, rx) = mpsc::channel();
-    host.send(tx).ok()?;
+    host.send(Call::HandOver(tx)).ok()?;
     rx.recv_timeout(Duration::from_secs(10)).ok()
 }
 
-fn run(handover: mpsc::Receiver<HandOver>) {
+fn run(calls: mpsc::Receiver<Call>, asked: mpsc::Sender<Call>) {
     let mut session = match Session::open(Options::default()) {
         Ok(s) => s,
         Err(e) => {
@@ -91,16 +94,14 @@ fn run(handover: mpsc::Receiver<HandOver>) {
     log::info!("player started without the window, for the car");
     jni_glue::set_player(session.browser.player.clone());
     patina_core::audio::output::aaudio::set_bit_perfect_hook(Box::new(jni_glue::set_bit_perfect));
+    session.browser.set_waker(move || {
+        let _ = asked.send(Call::Asked);
+    });
     let mut media = crate::Media::new();
     let mut ticked = Instant::now();
     loop {
-        let nap = if session.browser.controlled() {
-            ANSWER
-        } else {
-            TICK
-        };
-        match handover.recv_timeout(nap) {
-            Ok(tx) => {
+        match calls.recv_timeout(TICK.saturating_sub(ticked.elapsed())) {
+            Ok(Call::HandOver(tx)) => {
                 // Whatever the window shows starts from here.
                 let _ = session.browser.take_notes();
                 if let Err(mpsc::SendError(s)) = tx.send(session) {
@@ -110,18 +111,18 @@ fn run(handover: mpsc::Receiver<HandOver>) {
                 }
                 return;
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                patina_core::session::shutdown(&mut session.browser, session.fade_ms);
-                return;
+            Ok(Call::Asked) => {
+                session.browser.answer_controllers();
+                if ticked.elapsed() < TICK {
+                    continue;
+                }
             }
-        }
-        let b = &mut session.browser;
-        b.answer_controllers();
-        if ticked.elapsed() < TICK {
-            continue;
+            // Time for a look around. (Never cut off: the browser here
+            // holds a line to this thread itself.)
+            Err(_) => {}
         }
         ticked = Instant::now();
+        let b = &mut session.browser;
         b.poll();
         for id in platform::take_media_ids_pub() {
             b.auto_play(&id);

@@ -198,8 +198,10 @@ impl Sound {
             end: u64::from_le_bytes(*end),
             rate: u32::from_le_bytes(*rate),
             samples: b
-                .chunks_exact(2)
-                .map(|s| f32::from(i16::from_le_bytes([s[0], s[1]])) / f32::from(i16::MAX))
+                .as_chunks()
+                .0
+                .iter()
+                .map(|&s| f32::from(i16::from_le_bytes(s)) / f32::from(i16::MAX))
                 .collect(),
         })
     }

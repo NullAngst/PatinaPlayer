@@ -257,10 +257,10 @@ pub struct Browser {
         Receiver<crate::control::Ask>,
     ),
     remote_waker: crate::control::Waker,
-    remote_loved: std::sync::Arc<std::sync::Mutex<Option<bool>>>,
     /// Players found to control.
     control_found: Vec<crate::control::Found>,
     control_job: Option<Receiver<Vec<crate::control::Found>>>,
+    call: Option<far::Call>,
     pub control_generation: u64,
     /// A section opened from the sidebar whose first build waits a moment,
     /// so the window can draw placeholder rows while it's read.
@@ -419,9 +419,9 @@ impl Browser {
             remote_server: None,
             remote_asks: unbounded(),
             remote_waker: Default::default(),
-            remote_loved: Default::default(),
             control_found: Vec::new(),
             control_job: None,
+            call: None,
             control_generation: 0,
             refresh_cost: Duration::ZERO,
             devices_job: None,

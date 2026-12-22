@@ -29,7 +29,7 @@ pub const HEAD_MAX: usize = 16 * 1024;
 const ACCEPT_EVERY: Duration = Duration::from_millis(50);
 /// How often a connection waiting for its next request looks whether the
 /// server has stopped.
-const STOP_EVERY: Duration = Duration::from_millis(200);
+const STOP_EVERY: Duration = Duration::from_secs(1);
 /// How long to wait for a client to close its end.
 const PART: Duration = Duration::from_secs(1);
 /// Headers past this many are a client up to no good.

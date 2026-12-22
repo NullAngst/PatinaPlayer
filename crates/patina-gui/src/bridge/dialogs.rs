@@ -45,7 +45,7 @@ impl State {
                     return;
                 }
             },
-            Dlg::PlayerCode(addr, name) => self.connect_player(&addr, &t1, &name),
+            Dlg::PlayerCode(addr, name) => self.b.call_player(&addr, &t1, &name),
             Dlg::PlayerAddr => {
                 if t1.is_empty() {
                     self.dlg = Dlg::PlayerAddr;
@@ -53,7 +53,7 @@ impl State {
                     ui.set_dlg_note_warn(true);
                     return;
                 }
-                self.connect_player(&t1, &t2, &t1);
+                self.b.call_player(&t1, &t2, &t1);
             }
             Dlg::EqSave => self.b.eq_save_preset(&t1),
             Dlg::AmpSave => self.b.amp_save_preset(&t1),

@@ -79,7 +79,7 @@ mod tick;
 mod view;
 mod visualizer;
 
-use controlling::{Calling, Home};
+use controlling::Home;
 use cover_color::*;
 use file_pickers::*;
 pub use install::install;
@@ -195,8 +195,6 @@ pub struct State {
     b: Browser,
     /// This device's own, while `b` is another one's.
     home: Option<Home>,
-    /// A player that was asked to be controlled and hasn't answered yet.
-    calling: Option<Calling>,
     art: ArtCache,
     snap: Snapshot,
     rows: Rc<VecModel<Row>>,
@@ -481,7 +479,6 @@ impl State {
         Self {
             b,
             home: None,
-            calling: None,
             art: ArtCache::new(None),
             snap: Snapshot::default(),
             rows: Rc::new(VecModel::default()),

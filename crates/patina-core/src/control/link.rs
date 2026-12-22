@@ -6,23 +6,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded, never};
 
 use super::{API, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
-use crate::Command;
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::browse::far::Seen;
 use crate::cover::Saved;
 use crate::locks::LockExt;
+use crate::queue::EntryId;
+use crate::{Command, PlayState};
 
-/// How often to ask what's new, with nothing going on.
-const EVERY: Duration = Duration::from_millis(200);
-/// And for a moment after something was done, when its effects come in.
+/// How soon to ask what's new after something was done, when its effects
+/// come in.
 const SOON: Duration = Duration::from_millis(40);
-const MOMENT: Duration = Duration::from_millis(800);
+/// And after something changed by itself, which seldom comes alone.
+const AGAIN: Duration = Duration::from_millis(200);
+/// And with nothing going on.
+const EVERY: Duration = Duration::from_secs(1);
+/// At the most, if the answers are slow to come.
+const SELDOM: Duration = Duration::from_secs(5);
 /// How often to fetch sound while a visualizer shows it.
 const FRAME: Duration = Duration::from_millis(30);
+/// And to look whether one does.
+const LOOK: Duration = Duration::from_millis(200);
 /// How long to wait for what a command gives. The window waits too.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// And for news, which can be a list of 100,000 songs.
@@ -50,6 +57,53 @@ struct Health {
     lost: Option<String>,
 }
 
+/// When to ask what's new. Right after something was done, and then less
+/// and less often as nothing comes of it.
+#[derive(Default)]
+struct Pace {
+    wait: Duration,
+    /// What was playing.
+    playing: (PlayState, Option<EntryId>),
+    /// When that ends: the next song shows on time this way.
+    ends: Option<Instant>,
+    /// When it's time. Not until the copy here has taken in the last
+    /// answer: asking again would only bring the same. So a window that
+    /// isn't drawing (a phone in a pocket) asks nothing at all.
+    at: Option<Instant>,
+}
+
+impl Pace {
+    /// `r` came in after `took`, to a command (`did`) or just to asking.
+    fn heard(&mut self, r: &Reply, did: bool, took: Duration) {
+        let s = &r.snap;
+        let playing = (s.state, s.current);
+        let wait = if did {
+            SOON
+        } else {
+            let news = r.is_news() || playing != self.playing;
+            (self.wait * 3 / 2).min(if news { AGAIN } else { EVERY })
+        };
+        // A list that takes a second to come isn't fetched again and
+        // again while a scan changes it.
+        self.wait = wait.max(took * 2).clamp(SOON, SELDOM);
+        self.playing = playing;
+        self.ends = match s.duration {
+            Some(d) if s.state == PlayState::Playing => {
+                Some(Instant::now() + d.saturating_sub(s.position) + SOON)
+            }
+            _ => None,
+        };
+    }
+
+    /// The copy here is up to date with what was heard.
+    fn caught_up(&mut self, more: bool) {
+        let now = Instant::now();
+        let next = now + if more { Duration::ZERO } else { self.wait };
+        let ends = self.ends.filter(|e| *e > now);
+        self.at = Some(ends.map_or(next, |e| e.min(next)));
+    }
+}
+
 /// The line to the player being controlled.
 pub struct Link {
     client: Mutex<Client>,
@@ -60,10 +114,9 @@ pub struct Link {
     /// Answers for the copy to take in.
     inbox: Mutex<Vec<(Reply, Instant)>>,
     commands: Mutex<Option<Receiver<Command>>>,
-    /// Ask now rather than when it's time.
+    pace: Mutex<Pace>,
+    /// The pace has changed.
     kick: (Sender<()>, Receiver<()>),
-    /// Ask often until then.
-    hurry: Mutex<Option<Instant>>,
     health: Mutex<Health>,
     stop: AtomicBool,
 }
@@ -94,8 +147,8 @@ pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
             now: Mutex::default(),
             inbox: Mutex::default(),
             commands: Mutex::default(),
+            pace: Mutex::default(),
             kick: bounded(1),
-            hurry: Mutex::default(),
             health: Mutex::default(),
             stop: AtomicBool::new(false),
         }),
@@ -164,12 +217,12 @@ impl Link {
         match r {
             Ok(r) => {
                 self.well();
-                self.hurry(false);
+                self.pace.locked().heard(&r, true, Duration::ZERO);
                 Ok(r)
             }
             Err(e) => {
                 self.unwell(&client, &e);
-                let _ = self.kick.0.try_send(());
+                self.ask_at(Instant::now());
                 log::warn!("remote control: {e}");
                 Err(self.no_answer())
             }
@@ -179,6 +232,7 @@ impl Link {
     /// Keep an answer for the next [`Self::take`].
     pub fn put(&self, r: Reply, asked: Instant) {
         self.inbox.locked().push((r, asked));
+        self.pace.locked().at = None;
     }
 
     /// The answers that came in since the last time.
@@ -186,8 +240,8 @@ impl Link {
         std::mem::take(&mut *self.inbox.locked())
     }
 
-    /// What the copy is up to date with now. With `more`, there's more to
-    /// fetch right away.
+    /// What the copy is up to date with, once it has taken in what there
+    /// was. With `more`, there's more to fetch right away.
     pub fn now(&self, seen: Seen, have: Vec<u64>, more: bool) {
         let sync = Sync {
             seen,
@@ -195,16 +249,13 @@ impl Link {
             cursor: None,
         };
         *self.now.locked() = (sync, more);
-        if more {
-            self.hurry(true);
-        }
+        self.pace.locked().caught_up(more);
+        let _ = self.kick.0.try_send(());
     }
 
-    fn hurry(&self, now: bool) {
-        *self.hurry.locked() = Some(Instant::now() + MOMENT);
-        if now {
-            let _ = self.kick.0.try_send(());
-        }
+    fn ask_at(&self, t: Instant) {
+        self.pace.locked().at = Some(t);
+        let _ = self.kick.0.try_send(());
     }
 
     // ----- How it's going -----
@@ -249,21 +300,17 @@ impl Link {
     // ----- Asking what's new -----
 
     fn run(&self, commands: &Receiver<Command>) {
-        let mut took = Duration::ZERO;
         loop {
-            let soon = self.hurry.locked().is_some_and(|t| Instant::now() < t);
-            let every = if soon { SOON } else { EVERY };
-            // A list that takes a second to come isn't fetched again and
-            // again while a scan changes it.
-            let every = every.max(took * 2).min(Duration::from_secs(5));
-            let mut first = None;
+            let at = self.pace.locked().at;
+            let time = at.map_or_else(never, crossbeam_channel::at);
+            let (mut first, mut due) = (None, false);
             crossbeam_channel::select! {
                 recv(commands) -> c => match c {
                     Ok(c) => first = Some(c),
                     Err(_) => return,
                 },
                 recv(self.kick.1) -> _ => {}
-                default(every) => {}
+                recv(time) -> _ => due = true,
             }
             if self.stop.load(Ordering::Relaxed) || self.lost().is_some() {
                 return;
@@ -272,36 +319,39 @@ impl Link {
             for c in first.iter().filter_map(Cmd::of).chain(gather(commands)) {
                 c.queue(&mut cmds);
             }
-            // The last answer hasn't been taken in yet: asking again would
-            // only bring the same. A window that isn't drawing (a phone
-            // in a pocket) asks nothing at all this way.
-            let behind = !self.inbox.locked().is_empty();
-            let last = if behind { None } else { cmds.pop() };
-            if behind && cmds.is_empty() {
+            if cmds.is_empty() && !due {
                 continue;
             }
             let client = self.client();
+            // The last one brings what's new, if the copy here is ready
+            // for that.
+            let last = at.and_then(|_| cmds.pop());
             let mut r = cmds.iter().try_for_each(|c| client.send(c));
-            if r.is_ok() && !behind {
-                if last.is_some() {
-                    self.hurry(false);
-                }
-                let (sync, more) = self.now.locked().clone();
-                let patience = if more { LONG } else { PATIENCE };
-                let asked = Instant::now();
-                r = client
-                    .sync(last, sync, patience)
-                    .map(|r| self.put(r, asked));
-                took = asked.elapsed();
+            if r.is_ok() && at.is_some() {
+                r = self.ask(&client, last);
+            } else if r.is_ok() {
+                self.pace.locked().wait = SOON;
             }
             match r {
                 Ok(()) => self.well(),
                 Err(e) => {
                     self.unwell(&client, &e);
-                    took = EVERY;
+                    self.ask_at(Instant::now() + AGAIN);
                 }
             }
         }
+    }
+
+    /// Ask what's new, having done `cmd` if there is one.
+    fn ask(&self, client: &Client, cmd: Option<Cmd>) -> Result<(), String> {
+        let did = cmd.is_some();
+        let (sync, more) = self.now.locked().clone();
+        let patience = if more { LONG } else { PATIENCE };
+        let asked = Instant::now();
+        let r = client.sync(cmd, sync, patience)?;
+        self.pace.locked().heard(&r, did, asked.elapsed());
+        self.put(r, asked);
+        Ok(())
     }
 
     // ----- Pictures and sound -----
@@ -311,7 +361,7 @@ impl Link {
         let mut from = 0;
         while !self.stop.load(Ordering::Relaxed) && self.lost().is_none() {
             if !scope.is_on() {
-                std::thread::sleep(EVERY);
+                std::thread::sleep(LOOK);
                 continue;
             }
             match self.client().sound(from) {
@@ -323,7 +373,7 @@ impl Link {
                     }
                     std::thread::sleep(FRAME);
                 }
-                Err(_) => std::thread::sleep(EVERY * 5),
+                Err(_) => std::thread::sleep(EVERY),
             }
         }
     }
@@ -357,4 +407,78 @@ fn gather(from: &Receiver<Command>) -> Vec<Cmd> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An answer with nothing new in it, `left` before the song ends.
+    fn quiet(left: Option<Duration>) -> Reply {
+        let mut r = Reply::default();
+        if left.is_some() {
+            r.snap.state = PlayState::Playing;
+            r.snap.duration = left;
+        }
+        r
+    }
+
+    /// How long until it asks again.
+    fn next(p: &mut Pace) -> Duration {
+        p.caught_up(false);
+        p.at.unwrap().saturating_duration_since(Instant::now())
+    }
+
+    #[test]
+    fn it_asks_less_and_less_until_something_happens() {
+        let mut p = Pace::default();
+        p.heard(&quiet(None), true, Duration::ZERO);
+        assert!(next(&mut p) <= SOON);
+        let mut asked = 0;
+        while p.wait < EVERY {
+            p.heard(&quiet(None), false, Duration::ZERO);
+            asked += 1;
+            assert!(asked < 10, "still {:?}", p.wait);
+        }
+        // Something new, over and over: a scan.
+        let news = Reply {
+            notes: vec![(1, crate::browse::Note::Info("hi".into()))],
+            ..Reply::default()
+        };
+        for _ in 0..5 {
+            p.heard(&news, false, Duration::ZERO);
+            assert_eq!(p.wait, AGAIN);
+        }
+        // And slow to come.
+        p.heard(&news, false, Duration::from_secs(1));
+        assert_eq!(p.wait, Duration::from_secs(2));
+        p.heard(&news, true, Duration::ZERO);
+        assert_eq!(p.wait, SOON);
+    }
+
+    #[test]
+    fn it_asks_when_the_song_ends() {
+        let mut p = Pace {
+            wait: EVERY,
+            playing: (PlayState::Playing, None),
+            ..Pace::default()
+        };
+        p.heard(&quiet(Some(EVERY / 2)), false, Duration::ZERO);
+        let t = next(&mut p);
+        assert!(t > EVERY / 4 && t < EVERY * 3 / 4, "{t:?}");
+        // Once it has ended there's nothing to wait for.
+        p.ends = Some(Instant::now());
+        assert!(next(&mut p) > EVERY * 3 / 4);
+    }
+
+    #[test]
+    fn it_waits_for_the_copy_and_never_spins() {
+        let mut p = Pace::default();
+        assert!(p.at.is_none());
+        p.heard(&quiet(None), false, Duration::ZERO);
+        assert!(p.at.is_none(), "not taken in yet");
+        assert!(p.wait >= SOON);
+        p.caught_up(true);
+        assert!(p.at.is_some_and(|t| t <= Instant::now()));
+    }
 }

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use crossbeam_channel::Receiver;
 use patina_core::browse::{
     Browser, Change, Control, Item, Key as SettingKey, ListAction, Note, PlexSignIn, Section,
     SideEntry, Source,
@@ -233,7 +234,6 @@ pub struct App {
     pub b: Browser,
     /// This device's own, while another one is on screen.
     home: Option<controlling::Home>,
-    calling: Option<controlling::Calling>,
     /// The sidebar's selection is on "Exit remote control".
     pub on_exit: bool,
     pub theme: Theme,
@@ -262,7 +262,7 @@ pub struct App {
     /// a session bus to offer it on.
     mpris: Option<(
         patina_core::mpris::Mpris,
-        crossbeam_channel::Receiver<patina_core::mpris::Request>,
+        Receiver<patina_core::mpris::Request>,
     )>,
 }
 
@@ -270,9 +270,28 @@ const ERROR_TIME: Duration = Duration::from_secs(8);
 const NOTE_TIME: Duration = Duration::from_secs(3);
 /// How long to wait for a key before drawing again anyway.
 const TICK: Duration = Duration::from_millis(100);
-/// How often to look for what a player controlling this one asks, which
-/// it's waiting for.
-const ANSWER: Duration = Duration::from_millis(10);
+
+/// Keys and the mouse, as they come in.
+type Input = Receiver<std::io::Result<TermEvent>>;
+
+/// Read those on a thread of their own, so the app can wait for them and
+/// for a player controlling it at once.
+fn read_input() -> std::io::Result<Input> {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    std::thread::Builder::new()
+        .name("patina-input".into())
+        .spawn(move || {
+            loop {
+                let e = event::read();
+                // Without a terminal there's nothing more to read.
+                let over = e.is_err();
+                if tx.send(e).is_err() || over {
+                    return;
+                }
+            }
+        })?;
+    Ok(rx)
+}
 
 impl App {
     pub fn new(b: Browser, art: ArtView) -> Self {
@@ -293,7 +312,6 @@ impl App {
             theme: Theme::new(b.config.appearance.theme),
             b,
             home: None,
-            calling: None,
             on_exit: false,
             snap: Snapshot::default(),
             focus: Focus::Content,
@@ -316,6 +334,11 @@ impl App {
     }
 
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+        let input = read_input()?;
+        let (tx, asked) = crossbeam_channel::bounded(1);
+        self.b.set_waker(move || {
+            let _ = tx.try_send(());
+        });
         while !self.quit {
             // A terminal that never answers the art capability query leaves
             // the query thread waiting, and it turns raw mode off when it
@@ -378,8 +401,8 @@ impl App {
                 self.toast = None;
             }
             terminal.draw(|f| crate::ui::draw(f, self))?;
-            if self.wait()? {
-                match event::read()? {
+            if let Some(e) = self.wait(&input, &asked)? {
+                match e {
                     TermEvent::Key(k) if k.kind != KeyEventKind::Release => self.key(k),
                     TermEvent::Mouse(m) => self.mouse(m),
                     _ => {}
@@ -392,22 +415,14 @@ impl App {
 
     /// Wait for a key or the mouse, a tick at the most. A player
     /// controlling this one is answered in the meantime.
-    fn wait(&mut self) -> Result<bool> {
-        let until = Instant::now() + TICK;
+    fn wait(&mut self, input: &Input, asked: &Receiver<()>) -> Result<Option<TermEvent>> {
+        let tick = crossbeam_channel::after(TICK);
         loop {
-            let left = until.saturating_duration_since(Instant::now());
-            let nap = if self.home().controlled() {
-                left.min(ANSWER)
-            } else {
-                left
-            };
-            if event::poll(nap)? {
-                return Ok(true);
+            crossbeam_channel::select! {
+                recv(input) -> e => return Ok(Some(e??)),
+                recv(asked) -> _ => self.home_mut().answer_controllers(),
+                recv(tick) -> _ => return Ok(None),
             }
-            if left.is_zero() {
-                return Ok(false);
-            }
-            self.home_mut().answer_controllers();
         }
     }
 

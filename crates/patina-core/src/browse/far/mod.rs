@@ -14,6 +14,7 @@
 //! - [`calls`]: what can be asked for.
 //! - [`answer`]: the controlled player doing it, and saying what changed.
 //! - [`mirror`]: the controller's copy, and sending the calls.
+//! - [`calling`]: connecting to a player in the first place.
 //! - [`crate::control`]: getting it across the network, as commands to
 //!   the same small HTTP server that takes play, pause and skip.
 //!
@@ -65,10 +66,13 @@ macro_rules! far_look {
 }
 
 pub(super) mod answer;
+mod calling;
 mod calls;
 pub(super) mod mirror;
 
 pub use answer::Answering;
+pub(super) use calling::Call;
+pub use calling::Called;
 pub use calls::{Cmd, Need};
 pub use mirror::Far;
 
@@ -125,7 +129,7 @@ pub struct Cursor {
 pub type Runs = Vec<(usize, usize)>;
 
 /// The answer to a [`Sync`]: what the command gave, and what's new.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Reply {
     pub boot: u64,
     /// Goes up with each, so one that was overtaken can be left out.
@@ -155,6 +159,18 @@ pub struct Reply {
     pub code: Option<String>,
     /// This command turned remote control off: it's the last answer.
     pub off: bool,
+}
+
+impl Reply {
+    /// Something changed, apart from where the song is.
+    pub fn is_news(&self) -> bool {
+        self.queue.is_some()
+            || self.main.is_some()
+            || self.side.is_some()
+            || self.level.is_some()
+            || self.away.is_some()
+            || !self.notes.is_empty()
+    }
 }
 
 /// The open view's rows.
