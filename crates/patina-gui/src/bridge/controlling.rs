@@ -18,7 +18,7 @@ use patina_core::control::link::Connected;
 /// This device's own app while another one has the window, and where the
 /// window was in it.
 pub(super) struct Home {
-    b: Browser,
+    pub(super) b: Browser,
     scroll_mem: HashMap<String, [f32; 3]>,
     queue_sel: usize,
 }

@@ -25,7 +25,7 @@ use patina_core::config::Theme;
 use patina_core::library::PlaylistRow;
 use patina_core::remote::ServerState;
 use patina_core::track::MediaKind;
-use patina_core::{Command, Event, PlayState, Repeat, Snapshot, TrackInfo};
+use patina_core::{Command, Event, PlayState, Player, Repeat, Snapshot, TrackInfo};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
@@ -34,7 +34,7 @@ use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
     AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, Tint, Ui,
+    Row, SheetItem, SideItem, SmartRule, Tint, Ui, VolumeState,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -78,6 +78,7 @@ mod sources;
 mod tick;
 mod view;
 mod visualizer;
+mod volume;
 
 use controlling::Home;
 use cover_color::*;
@@ -90,6 +91,7 @@ use sheet::*;
 use sidebar::*;
 use smart_edit::*;
 use visualizer::*;
+use volume::DeviceVolume;
 
 enum Dlg {
     None,
@@ -258,12 +260,8 @@ pub struct State {
     /// The screen an Undo note was shown on: leaving it takes the note
     /// down (Ctrl+Z still works while the offer stands).
     toast_screen: Option<(Section, usize)>,
-    /// On a phone the volume is the system's media volume (its volume
-    /// buttons set it): the last read of it, and when.
-    sys_volume: Option<f32>,
-    sys_volume_at: Option<Instant>,
-    /// The app's own volume has been moved into the system's, once.
-    sys_volume_moved: bool,
+    /// This device's own volume, whichever player the window shows.
+    own_volume: DeviceVolume,
     /// Recent searches, newest first, kept in recent-searches.txt in the
     /// data folder. Offered under the search box while it's empty.
     recent: Vec<String>,
@@ -518,9 +516,7 @@ impl State {
             back_from_left: Rc::default(),
             toast_until: None,
             toast_screen: None,
-            sys_volume: None,
-            sys_volume_at: None,
-            sys_volume_moved: false,
+            own_volume: DeviceVolume::default(),
             recent: load_recent(),
             recent_model: Rc::new(VecModel::default()),
             search_q: None,

@@ -1,4 +1,4 @@
-//! The bottom bar: what's playing, the seek bar, and the volume.
+//! The bottom bar: what's playing, the seek bar, and what shows the volume.
 
 use super::*;
 
@@ -104,9 +104,9 @@ impl State {
             Repeat::All => 1,
             Repeat::One => 2,
         });
-        let shown = self.system_volume().unwrap_or(self.snap.volume as f32);
+        ui.set_volume(self.volume_now() as f32);
+        self.sync_own_volume(ui);
         let s = &self.snap;
-        ui.set_volume(shown);
         ui.set_volume_locked(s.volume_locked);
         ui.set_muted(s.muted);
         ui.set_output_label(ss(s.output.clone().unwrap_or_default()));
@@ -151,61 +151,5 @@ impl State {
         };
         ui.set_status_line(ss(line));
         ui.set_status_warn(warn);
-    }
-
-    /// The system's media volume, where the app's volume is that one (a
-    /// phone): read a few times a second, so the volume buttons show on
-    /// the slider. None on the desktop, while casting or controlling
-    /// another player (the slider is the other device's), and with
-    /// bit-perfect's fixed volume.
-    pub(super) fn system_volume(&mut self) -> Option<f32> {
-        if self.snap.volume_locked || self.snap.cast.is_some() || self.b.is_far() {
-            return None;
-        }
-        let now = Instant::now();
-        if self
-            .sys_volume_at
-            .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(250))
-        {
-            self.sys_volume_at = Some(now);
-            self.sys_volume = platform::system_volume();
-        }
-        let v = self.sys_volume?;
-        // The app's own volume steps aside, at 100%. Its old setting goes
-        // into the system's once, so nothing gets louder for it. Only once
-        // the player has its output, so its volume is the saved one.
-        if !self.sys_volume_moved && self.snap.output.is_some() {
-            self.sys_volume_moved = true;
-            if self.snap.volume < 0.999 {
-                let moved = v * self.snap.volume as f32;
-                platform::set_system_volume(moved);
-                self.sys_volume = Some(moved);
-                self.b.player.send(Command::SetVolume(1.0));
-            }
-        }
-        Some(self.sys_volume.unwrap_or(v))
-    }
-
-    /// The volume the slider shows.
-    pub(super) fn volume_now(&mut self) -> f64 {
-        self.system_volume()
-            .map(f64::from)
-            .unwrap_or(self.snap.volume)
-    }
-
-    /// The slider moved (or + and -): the system's media volume on a
-    /// phone, the app's own elsewhere.
-    pub(super) fn set_volume(&mut self, v: f64) {
-        if self.system_volume().is_some() {
-            platform::set_system_volume(v as f32);
-            self.sys_volume = Some(v as f32);
-            self.sys_volume_at = Some(Instant::now());
-            if self.snap.volume < 0.999 {
-                self.sys_volume_moved = true;
-                self.b.player.send(Command::SetVolume(1.0));
-            }
-        } else {
-            self.b.player.send(Command::SetVolume(v));
-        }
     }
 }

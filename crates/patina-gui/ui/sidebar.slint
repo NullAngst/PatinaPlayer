@@ -297,6 +297,12 @@ export component Sidebar inherits Rectangle {
                     property <bool> label-cut;
                     property <string> label-full: item.sub != "" ? item.label + "  " + item.sub : item.label;
                     property <bool> side-peeks: item.kind != 4 && label-cut && !root.folded;
+                    function open-menu() {
+                        scm.show({
+                            x: sta.mouse-x,
+                            y: min(sta.mouse-y, Ui.menu-top(label-cut ? 4 : 3, label-cut ? 1 : 0) - sta.absolute-position.y),
+                        });
+                    }
                     scm := ContextMenuArea {
                         enabled: item.kind == 4;
                         Menu {
@@ -315,7 +321,7 @@ export component Sidebar inherits Rectangle {
                                 if sta.pressed {
                                     long-fired = true;
                                     if item.kind == 4 {
-                                        scm.show({ x: sta.mouse-x, y: sta.mouse-y });
+                                        open-menu();
                                     } else {
                                         Peek.show(label-full, sta.absolute-position.x + sta.mouse-x, sta.absolute-position.y + sta.mouse-y);
                                     }
@@ -332,7 +338,7 @@ export component Sidebar inherits Rectangle {
                                     // Anything else whose name is cut short: the
                                     // whole name in a bubble.
                                     if e.button == PointerEventButton.right && item.kind == 4 {
-                                        scm.show({ x: self.mouse-x, y: self.mouse-y });
+                                        open-menu();
                                     } else if e.button == PointerEventButton.right && side-peeks {
                                         Peek.show(label-full, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                     } else if e.button == PointerEventButton.left && ((item.kind == 4 && Ui.touch) || side-peeks) {

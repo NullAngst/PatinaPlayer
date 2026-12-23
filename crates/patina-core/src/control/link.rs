@@ -11,6 +11,7 @@ use crossbeam_channel::{Receiver, Sender, bounded, never};
 
 use super::speaker::Speaker;
 use super::{API, APP, BUSY, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
+use crate::audio::AtomicF64;
 use crate::audio::output::OutputConfig;
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
@@ -139,6 +140,8 @@ pub struct Link {
     scope: Mutex<Option<Arc<Scope>>>,
     /// The other player plays here.
     sounding: AtomicBool,
+    /// How loud, as a gain.
+    volume: Arc<AtomicF64>,
     /// What went wrong with that, waiting to be said.
     mute: Mutex<Option<String>>,
     stop: AtomicBool,
@@ -179,6 +182,7 @@ pub fn connect(addr: &str, code: &str, name: &str) -> Result<Connected, String> 
             output: Mutex::default(),
             scope: Mutex::default(),
             sounding: AtomicBool::new(false),
+            volume: Arc::new(AtomicF64::new(1.0)),
             mute: Mutex::default(),
             stop: AtomicBool::new(false),
         }),
@@ -437,6 +441,12 @@ impl Link {
         self.sounding.load(Ordering::Relaxed)
     }
 
+    /// This device's volume, on top of the other player's, for when it
+    /// plays here.
+    pub fn set_volume_here(&self, gain: f64) {
+        self.volume.store(gain);
+    }
+
     /// The other player plays on `t` now. Its sound comes out here if
     /// that's this one, until it says otherwise.
     pub fn plays_on(self: &Arc<Self>, t: Option<&Target>) {
@@ -454,7 +464,7 @@ impl Link {
         let started = std::thread::Builder::new()
             .name("patina-link-sound".into())
             .spawn(move || {
-                let r = link.sound_out(Speaker::new(cfg, scope));
+                let r = link.sound_out(Speaker::new(cfg, scope, link.volume.clone()));
                 if let Err(e) = r {
                     link.cant_play(&e);
                 }

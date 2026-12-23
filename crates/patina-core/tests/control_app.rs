@@ -882,6 +882,7 @@ fn it_plays_on_the_controller_while_thats_there() {
     far.cast_to(Some(target.clone()));
     until(&mut far, "the sound", |b| b.plays_here());
     assert_eq!(far.casting(), Some(target));
+    let before = h.on(|b| b.player.snapshot().volume);
     let at = h.on(|b| b.player.snapshot().position);
     std::thread::sleep(Duration::from_millis(600));
     let gone = h.on(|b| b.player.snapshot().position) - at;
@@ -889,6 +890,19 @@ fn it_plays_on_the_controller_while_thats_there() {
         gone > Duration::from_millis(300) && gone < Duration::from_millis(1_200),
         "it isn't played at its own pace: {gone:?}"
     );
+    // This device's volume turns it down here, and not there.
+    far.player.scope().set_on(true);
+    let loudest = |b: &mut Browser| {
+        let mut out = [0f32; 1024];
+        b.player.scope().latest(&mut out);
+        out.iter().fold(0f32, |m, s| m.max(s.abs()))
+    };
+    until(&mut far, "something to hear", |b| loudest(b) > 0.01);
+    far.set_volume_here(0.0);
+    until(&mut far, "silence", |b| loudest(b) == 0.0);
+    far.set_volume_here(1.0);
+    until(&mut far, "it again", |b| loudest(b) > 0.01);
+    assert_eq!(h.on(|b| b.player.snapshot().volume), before);
     // What it had playing goes on, back there.
     drop(far);
     wait(&h, "the way back", |b| b.casting().is_none());

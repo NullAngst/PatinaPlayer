@@ -2,8 +2,8 @@
 //!
 //! It arrives in pieces, with a little kept ahead of what's playing for
 //! when the network takes its time. The same renderer and outputs play it
-//! as play this device's own music, with nothing changed on the way: the
-//! volume, the EQ and the rest were applied where it comes from.
+//! as play this device's own music, with only this device's volume on the
+//! way: the EQ and the rest were applied where it comes from.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -14,7 +14,7 @@ use rtrb::Producer;
 use crate::audio::output::{self, Output, OutputConfig, OutputError};
 use crate::audio::render::Renderer;
 use crate::audio::scope::Scope;
-use crate::audio::{Shared, SharedRef, StreamFormat};
+use crate::audio::{AtomicF64, Shared, SharedRef, StreamFormat};
 use crate::cast::RATE;
 use crate::cast::controller::Piece;
 use crate::dsp::resample;
@@ -29,6 +29,7 @@ const FADE_MS: u32 = 20;
 pub(super) struct Speaker {
     cfg: OutputConfig,
     scope: Arc<Scope>,
+    volume: Arc<AtomicF64>,
     ahead: Duration,
     /// Open while there's sound, so a pause lets the sound card rest.
     open: Option<Open>,
@@ -47,11 +48,13 @@ struct Open {
 }
 
 impl Speaker {
-    pub fn new(cfg: OutputConfig, scope: Arc<Scope>) -> Self {
+    /// `volume` is a gain, which can change as it plays.
+    pub fn new(cfg: OutputConfig, scope: Arc<Scope>, volume: Arc<AtomicF64>) -> Self {
         Self {
             // On this device, wherever its own music goes.
             cfg: OutputConfig { cast: None, ..cfg },
             scope,
+            volume,
             ahead: AHEAD,
             open: None,
             next: 0,
@@ -87,7 +90,10 @@ impl Speaker {
         self.next = p.end();
         let open = match &mut self.open {
             Some(o) => o,
-            None => self.open.insert(Open::new(&self.cfg, &self.scope)?),
+            None => {
+                let open = Open::new(&self.cfg, &self.scope, &self.volume)?;
+                self.open.insert(open)
+            }
         };
         open.push(&p.pcm);
         Ok(())
@@ -95,15 +101,24 @@ impl Speaker {
 }
 
 impl Open {
-    fn new(cfg: &OutputConfig, scope: &Arc<Scope>) -> Result<Open, String> {
-        match Self::at(cfg, scope, RATE) {
-            Err(OutputError::Rate { got, .. }) => Self::at(cfg, scope, got),
+    fn new(
+        cfg: &OutputConfig,
+        scope: &Arc<Scope>,
+        volume: &Arc<AtomicF64>,
+    ) -> Result<Open, String> {
+        match Self::at(cfg, scope, volume, RATE) {
+            Err(OutputError::Rate { got, .. }) => Self::at(cfg, scope, volume, got),
             r => r,
         }
         .map_err(|e| e.to_string())
     }
 
-    fn at(cfg: &OutputConfig, scope: &Arc<Scope>, rate: u32) -> Result<Open, OutputError> {
+    fn at(
+        cfg: &OutputConfig,
+        scope: &Arc<Scope>,
+        volume: &Arc<AtomicF64>,
+        rate: u32,
+    ) -> Result<Open, OutputError> {
         let resample = (rate != RATE)
             .then(|| resample::Stream::new(RATE, rate, CHANNELS as u16, cfg.resampler))
             .transpose()
@@ -121,6 +136,7 @@ impl Open {
             fade_ms: AtomicU32::new(FADE_MS),
             limiter_on: AtomicBool::new(false),
             scope: scope.clone(),
+            volume: volume.clone(),
             ..Shared::default()
         });
         let out = output::open(cfg, Renderer::new(rx, shared.clone(), format))?;
@@ -180,7 +196,7 @@ mod tests {
             backend: Backend::Null,
             ..Default::default()
         };
-        Speaker::new(cfg, Arc::default())
+        Speaker::new(cfg, Arc::default(), Arc::new(AtomicF64::new(1.0)))
     }
 
     fn piece(start: u64, time: Duration) -> Piece {
@@ -206,6 +222,17 @@ mod tests {
         // Nothing to play for a while: the sound card rests.
         s.play(&piece(first.end(), Duration::ZERO)).unwrap();
         assert!(s.open.is_none());
+    }
+
+    #[test]
+    fn this_devices_volume_changes_as_it_plays() {
+        let mut s = speaker();
+        s.volume.store(0.5);
+        s.play(&piece(0, AHEAD)).unwrap();
+        let at = |s: &Speaker| s.open.as_ref().unwrap().shared.volume.load();
+        assert_eq!(at(&s), 0.5);
+        s.volume.store(0.0);
+        assert_eq!(at(&s), 0.0);
     }
 
     #[test]

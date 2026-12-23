@@ -17,10 +17,10 @@ import "fonts/ZenMaruGothic-Black.ttf";
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
-import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero } from "types.slint";
+import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
 import { Cover, Wash, PanelGround, CoverMenu } from "cover.slint";
-import { SpeedMenu, Bar, VBar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
+import { SpeedMenu, Bar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
 import { RuleRow } from "smart_rules.slint";
 import { ListRow } from "list_row.slint";
 import { AlbumTile } from "album_tile.slint";
@@ -34,9 +34,10 @@ import { DialogBox } from "dialog_box.slint";
 import { TouchSheet } from "touch_sheet.slint";
 import { Sidebar } from "sidebar.slint";
 import { Crossing } from "crossing.slint";
+import { VolumePopup } from "volume.slint";
 
 export { Palette, P, Ui, Tint, Icons } from "theme.slint";
-export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero } from "types.slint";
+export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
     in property <string> app-title: "PatinaPlayer";
@@ -495,6 +496,11 @@ export component AppWindow inherits Window {
     // The volume popup on a touch screen, opened from the volume button.
     in-out property <bool> volume-open;
     in property <bool> muted;
+    // This device's own volume while another player is controlled. It has a
+    // slider of its own then, beside that one's.
+    in property <VolumeState> own-volume;
+    callback set-own-volume(float);
+    callback toggle-own-mute;
     callback play-pause;
     callback prev;
     callback next;
@@ -1008,7 +1014,7 @@ export component AppWindow inherits Window {
                                 }
                                 if !root.tight: HScroll {
                                     horizontal-stretch: 1;
-                                    y: parent.height - self.height;
+                                    y: parent.height - parent.padding-bottom - self.height;
                                     align: end;
                                     for a[i] in root.actions: Chip {
                                         text: root.action-labels[i];
@@ -1221,7 +1227,7 @@ export component AppWindow inherits Window {
                                 }
                                 if !root.tight: HScroll {
                                     horizontal-stretch: 1;
-                                    y: parent.height - self.height;
+                                    y: parent.height - parent.padding-bottom - self.height;
                                     align: end;
                                     for a[i] in root.actions: Chip {
                                         text: root.action-labels[i];
@@ -1471,6 +1477,7 @@ export component AppWindow inherits Window {
                 np-rating: root.np-rating;
                 np-sub: root.np-sub;
                 np-title: root.np-title;
+                own-volume: root.own-volume;
                 output-clicked() => { root.output-clicked(); }
                 output-label: root.output-label;
                 play-pause() => { root.play-pause(); }
@@ -1483,6 +1490,7 @@ export component AppWindow inherits Window {
                 repeat: root.repeat;
                 resample-label: root.resample-label;
                 seek(a0) => { root.seek(a0); }
+                set-own-volume(a0) => { root.set-own-volume(a0); }
                 set-volume(a0) => { root.set-volume(a0); }
                 shuffle: root.shuffle;
                 sleep-act(a0) => { root.sleep-act(a0); }
@@ -1497,6 +1505,7 @@ export component AppWindow inherits Window {
                 tight: root.tight;
                 tiny: root.tiny;
                 toggle-mute() => { root.toggle-mute(); }
+                toggle-own-mute() => { root.toggle-own-mute(); }
                 toggle-shuffle() => { root.toggle-shuffle(); }
                 trim-toggle() => { root.trim-toggle(); }
                 volume: root.volume;
@@ -2001,57 +2010,23 @@ export component AppWindow inherits Window {
         }
 
         // ----- Volume popup (touch) -----
-        // A tall slider over the bottom bar's right end. A tap anywhere
-        // else, or Back, closes it.
+        // A tap anywhere else, or Back, closes it.
         if root.volume-open && Ui.touch: Rectangle {
             width: parent.width;
             height: parent.height;
             TouchArea { clicked => { root.volume-open = false; keys.focus(); } }
-            Rectangle {
-                width: 96px;
-                height: min(340px, keys.height - root.bar-h - 24px);
+            VolumePopup {
+                height: min(root.remote ? 360px : 340px, keys.height - root.bar-h - 24px);
                 x: parent.width - self.width - 12px;
                 y: parent.height - root.bar-h - self.height - 8px;
-                border-radius: 12px * P.round;
-                border-width: 1px;
-                border-color: P.border;
-                background: P.raised;
-                drop-shadow-blur: 16px;
-                drop-shadow-color: P.shadow;
-                // Swallow presses on the panel itself, so they don't close it.
-                TouchArea {}
-                VerticalLayout {
-                    padding: 10px;
-                    spacing: 8px;
-                    Text {
-                        text: root.volume-pct;
-                        horizontal-alignment: center;
-                        font-family: P.mono;
-                        font-size: 18px;
-                        color: root.muted ? P.muted : P.text;
-                    }
-                    VBar {
-                        vertical-stretch: 1;
-                        label: root.volume-locked ? "Volume, fixed at 100% for bit-perfect" : "Volume";
-                        value: root.volume-locked ? 1.0 : root.volume;
-                        enabled: !root.volume-locked;
-                        fill: root.muted ? P.wave : (P.kawaii ? P.mint : P.verdigris);
-                        changed(v) => { root.set-volume(v); }
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        IconButton {
-                            width: 44px;
-                            height: 44px;
-                            icon-size: 20px;
-                            icon: root.muted ? Icons.muted : Icons.volume;
-                            tip: root.muted ? "Unmute" : "Mute";
-                            active: root.muted;
-                            enabled: !root.volume-locked;
-                            clicked => { root.toggle-mute(); }
-                        }
-                    }
-                }
+                remote: root.remote;
+                remote-name: root.remote-name;
+                volume: { level: root.volume, locked: root.volume-locked, muted: root.muted };
+                set-volume(v) => { root.set-volume(v); }
+                toggle-mute => { root.toggle-mute(); }
+                own: root.own-volume;
+                set-own-volume(v) => { root.set-own-volume(v); }
+                toggle-own-mute => { root.toggle-own-mute(); }
             }
         }
 

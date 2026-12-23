@@ -319,6 +319,12 @@ pub fn install(
     on!(on_set_volume, |s, u, f| s
         .set_volume(f.clamp(0.0, 1.0) as f64));
     on!(on_toggle_mute, |s, u| s.b.player.send(Command::ToggleMute));
+    on!(on_set_own_volume, |s, u, f| s
+        .set_own_volume(f.clamp(0.0, 1.0) as f64));
+    on!(on_toggle_own_mute, |s, u| s
+        .home()
+        .player
+        .send(Command::ToggleMute));
     on!(on_toggle_queue, |s, u| s.toggle_queue_panel(&u));
     on!(on_speed_clicked, |s, u| {
         // Click cycles the common speeds.

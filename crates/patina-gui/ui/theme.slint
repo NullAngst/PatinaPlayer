@@ -133,6 +133,13 @@ export global Ui {
     in-out property <length> win-h: 860px;
     in-out property <length> inset-top: 0px;
     in-out property <length> inset-bottom: 0px;
+    // The furthest down a menu can start and still end above the system's
+    // bottom bar, by how many entries and lines it has. Slint only keeps a
+    // menu in the window, which on Android goes on under that bar. The
+    // heights are the ones its fluent style gives them.
+    public pure function menu-top(entries: int, lines: int) -> length {
+        return self.win-h - self.inset-bottom - 8px - (entries * 32px + lines * 9px + 10px);
+    }
 }
 
 // How long a press is held before it counts as a long press.
@@ -214,6 +221,10 @@ export global Icons {
     out property <string> pause: "M5.5 4h5v16h-5zM13.5 4h5v16h-5z";
     out property <string> volume: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11";
     out property <string> muted: "M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6";
+    // A remote control, sending. And with a cross for what it sends to being
+    // muted.
+    out property <string> remote: "M8 9h8v13H8zM11 13h2M11 17h2M9 6a4.5 4.5 0 0 1 6 0M6.5 3a8.5 8.5 0 0 1 11 0";
+    out property <string> remote-muted: "M5 4h8v17H5zM8 9h2M8 13h2M17 9l5 6M22 9l-5 6";
     out property <string> queue-panel: "M3 6h13M3 11h13M3 16h8M18 14v6l4-3z";
     // A speech bubble with lines: lyrics.
     out property <string> lyrics: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5";

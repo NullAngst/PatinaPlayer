@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::Browser;
+use crate::audio::volume_to_gain;
 use crate::control::Picture;
 use crate::control::link::Link;
 use crate::player::{Command, PlayState, Player};
@@ -48,6 +49,14 @@ impl Browser {
     /// This stands for a player that plays on this device now.
     pub fn plays_here(&self) -> bool {
         self.far.as_ref().is_some_and(|f| f.link.is_sounding())
+    }
+
+    /// This device's volume (0 to 1), for the other player to come out at,
+    /// on top of its own, while it plays here.
+    pub fn set_volume_here(&self, volume: f64) {
+        if let Some(f) = &self.far {
+            f.link.set_volume_here(volume_to_gain(volume));
+        }
     }
 
     /// Done with the other player, if this stands for one: it hears of it

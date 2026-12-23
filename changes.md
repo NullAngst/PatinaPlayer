@@ -1,5 +1,15 @@
 # Changes
 
+2026.12.23 - Two volumes in remote control, and bug fixes
+
+* While controlling another player there's a volume for each of the two devices. On a touch screen the volume popup has a second tall slider on the left, and small orange text under each says "local" or "remote". On the desktop the bottom bar has a second slider under the first. In both, the loudspeaker is this device's and the orange remote control is the controlled player's. Each has its own mute. On a phone, local is the phone's media volume, as ever.
+* The local volume and mute also count for the other player's sound while it plays on this device. Before, only that player's own volume did.
+* Android: the sleep timer's menu ended under the system's navigation bar or taskbar, with its last entries out of reach. So could a podcast's speed menu and the menu of a favorite low in the sidebar. They end above it now.
+* Settings: the heading of an open group stays lit, and the group's panel starts behind it. The panel used to begin under the heading, with its square corners showing.
+* The buttons beside a page's title (Open all and Fold all in Settings, Play and Shuffle in a folder) keep clear of the list under them. They sat right on it.
+
+Reasons for changes: a feature request to set both volumes from the controlling device, and bugs seen on a tablet.
+
 2026.12.23 - A name for each player in remote control
 
 * Player name, in Settings, Other devices, between Remote control and its code, is what a player is called on the other device: "Browsing on Living room", "Changing settings for Living room", its place in Play on, and the list of players to control. It counts both ways round, whether the player is controlled or controls another (`name` under `[remote]`). A new name shows at the other end right away.
