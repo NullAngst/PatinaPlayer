@@ -11,14 +11,14 @@ Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 * SECURITY: Fixed one device on the network being able to keep all others from connecting, by opening connections and saying nothing. One address gets eight of those.
 * Added the devices controlling this player to Settings, Remote control, each with a Disconnect button, and a note when one starts to. Disconnect ends that one's remote control and leaves the others alone.
 * Changed what a controller is sent after each song: the one row whose play count went up, not the whole list again.
-* Changed the remote control and cast servers to sleep until someone connects. They looked 20 times a second.
+* Changed the remote control and cast servers to sleep until someone connects. They looked 20 times a second, and each new connection waited for the next look, so starting to control a player is quicker too.
 * Fixed a song whose file name isn't valid text (from an old Windows disc, say) stopping a library scan for good. It's in the library and plays now.
 * Fixed a broken address in a radio playlist (one with a NUL character in it) being able to stop the player.
 * Fixed moving a radio station from a controller taking another station along, if the list had changed on the other device meanwhile.
 * Fixed another program opening a song through MPRIS while another player's sound comes out here. The path went to that player, which doesn't have the file. The program is told why now.
 * Changed this file from changes.md to CHANGELOG.md, in the Better Changelogs format. Every entry is still here.
 
-Why: A review of the remote control before its first release, and of what it touches.
+Why: A review of the whole-app remote control before its first release, and of what it touches.
 
 ## 2026.12.23 - Remote control: players remembered, one to start with, and five at once
 
