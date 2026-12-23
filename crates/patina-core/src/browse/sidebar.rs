@@ -166,6 +166,7 @@ impl Browser {
 
     /// Fold a sidebar group to its heading, or open it, and keep it so.
     pub fn set_sidebar_folded(&mut self, folded: Vec<String>) {
+        far!(self, SetSidebarFolded { folded });
         let arr: toml_edit::Array = folded.iter().map(String::as_str).collect();
         if let Err(e) = config::set_value(&self.config_path, "appearance", "sidebar_folded", arr) {
             self.error(format!("couldn't save the sidebar: {e}"));
@@ -175,6 +176,7 @@ impl Browser {
     }
 
     pub fn set_sidebar(&mut self, landscape: bool, fold: bool) {
+        far!(self, SetSidebar { landscape, fold });
         let mode = if fold {
             config::SidebarMode::Folded
         } else {

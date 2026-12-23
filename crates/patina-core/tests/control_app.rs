@@ -15,7 +15,9 @@ use patina_core::browse::{
     Activated, Browser, Change, Control, Item, Key, Note, Section, SettingsInfo, SideEntry, Startup,
 };
 use patina_core::cast::Kind;
-use patina_core::config::{Backdrop, Config, LibraryConfig, Station, Theme};
+use patina_core::config::{
+    AppearanceConfig, Backdrop, Config, LibraryConfig, SidebarMode, Station, Theme, Visualizer,
+};
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Cmd, Picture};
 use patina_core::library::Library;
@@ -1030,50 +1032,66 @@ fn a_controller_writes_no_other_files() {
     assert_eq!(no.count(), 3, "{said:?}");
 }
 
-/// It looks like the app it stands for, and that's all it takes: this
-/// device's own keeps the theme it had.
+/// Everything in Appearance is the controlled player's while it's shown,
+/// from the start and as it changes at either end. This device's own is
+/// back after, and none of the other's was saved here.
 #[test]
 fn it_looks_like_the_app_it_shows() {
     let h = Host::with(|c| {
-        c.appearance.theme = Theme::Oled;
-        c.appearance.backdrop = Backdrop::Everywhere;
-        c.appearance.backdrop_strength = 40;
-        c.appearance.cover_accent = true;
-        c.appearance.minimal = true;
+        c.appearance = AppearanceConfig {
+            theme: Theme::Oled,
+            sidebar_landscape: SidebarMode::Folded,
+            sidebar_portrait: SidebarMode::Expanded,
+            backdrop: Backdrop::Everywhere,
+            backdrop_strength: 40,
+            cover_accent: true,
+            minimal: true,
+            visualizer: Visualizer::Scope,
+            minimal_driving: true,
+            sidebar_folded: Some(vec!["Listening".into()]),
+        }
     });
     let me = Host::with(|c| c.appearance.theme = Theme::Light);
     h.on(|b| b.system_colors = Some(vec![1, 2, 3]));
     let there = connect(&h.addr, CODE, "tester").unwrap();
     let mut far = me.on(|b| b.go_over(there));
-    let look = &far.config.appearance;
-    assert_eq!(
-        (look.theme, look.backdrop, look.backdrop_strength),
-        (Theme::Oled, Backdrop::Everywhere, 40)
-    );
-    assert!(look.cover_accent && look.minimal);
+    let own = me.on(|b| b.config.appearance.clone());
+    let kept = std::fs::read_to_string(&me.config).unwrap();
+    // The Drive screen isn't something this one has.
+    let looks = |b: &mut Browser| AppearanceConfig {
+        minimal_driving: false,
+        ..b.config.appearance.clone()
+    };
+    assert_eq!(far.config.appearance, h.on(looks));
     assert_eq!(far.system_colors, Some(vec![1, 2, 3]));
 
     // Picked at its own screen, it changes here.
-    h.on(|b| b.config.appearance.theme = Theme::KawaiiDark);
-    until(&mut far, "the new theme", |b| {
-        b.config.appearance.theme == Theme::KawaiiDark
+    h.on(|b| {
+        b.config.appearance.theme = Theme::KawaiiDark;
+        b.set_sidebar(true, false);
+        b.next_visualizer();
     });
-    // And from here, it changes at both ends.
+    let now = h.on(looks);
+    until(&mut far, "the new look", |b| b.config.appearance == now);
+
+    // And from here, it changes at both ends, straight away: in Settings,
+    // or with the sidebar's own buttons and a click on the cover.
     open(&mut far, Section::Settings);
     far.change_setting(&Key::MinimalUi, Change::Toggle);
-    until(&mut far, "the readouts", |b| !b.config.appearance.minimal);
-    assert!(!h.on(|b| b.config.appearance.minimal));
-    far.change_setting(&Key::MinimalUi, Change::Toggle);
-    until(&mut far, "none again", |b| b.config.appearance.minimal);
+    far.set_sidebar(false, true);
+    far.set_sidebar_folded(vec!["Sources".into()]);
+    far.next_visualizer();
+    let here = far.config.appearance.clone();
+    assert!(!here.minimal);
+    assert_eq!(here.sidebar_portrait, SidebarMode::Folded);
+    assert_eq!(here.sidebar_folded, Some(vec!["Sources".into()]));
+    assert_ne!(here.visualizer, now.visualizer);
+    assert_eq!(here, h.on(looks));
+
     drop(far);
     me.on(|b| b.come_back());
-    let own = me.on(|b| b.config.appearance.clone());
-    assert!(own.theme == Theme::Light && !own.minimal);
-    let kept = std::fs::read_to_string(&me.config).unwrap();
-    assert!(
-        !kept.contains("theme") && !kept.contains("minimal"),
-        "{kept}"
-    );
+    assert_eq!(me.on(|b| b.config.appearance.clone()), own);
+    assert_eq!(std::fs::read_to_string(&me.config).unwrap(), kept);
 }
 
 /// With no answer from the other end, whoever pressed something hears so

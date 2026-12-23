@@ -294,15 +294,9 @@ impl Browser {
             })
             .unwrap_or_default();
         let facts = self.facts(snap);
-        let look = &self.config.appearance;
-        let look = Look {
-            theme: look.theme,
-            backdrop: look.backdrop,
-            backdrop_strength: look.backdrop_strength,
-            cover_accent: look.cover_accent,
-            minimal: look.minimal,
-            system: self.system_colors.clone(),
-        };
+        let mut appearance = self.config.appearance.clone();
+        // Only Android has the Drive screen, and a setting for it.
+        appearance.minimal_driving &= cfg!(target_os = "android");
         Main {
             generation: self.generation,
             has: self.has(),
@@ -338,7 +332,8 @@ impl Browser {
             channel_on: self.config.channel.on,
             limiter: (self.config.limiter.on, self.config.limiter.ceiling_db),
             snapcast: self.config.cast.snapcast.clone(),
-            look,
+            appearance,
+            system_colors: self.system_colors.clone(),
             name: self.config.remote.player_name().to_string(),
             stream_to_controller: self.config.remote.stream_to_controller,
             cast: CastState {

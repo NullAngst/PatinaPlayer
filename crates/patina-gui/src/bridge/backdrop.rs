@@ -13,9 +13,8 @@ impl State {
         {
             self.driving = (platform::driving(), Some(Instant::now()));
         }
-        // It's this phone that's in the car, whatever its window shows.
-        let drive = self.layout().minimal_driving && self.driving.0;
-        let look = self.look().clone();
+        let look = &self.b.config.appearance;
+        let drive = look.minimal_driving && self.driving.0;
         ui.set_minimal(look.minimal || drive);
         if ui.get_drive() != drive {
             ui.set_drive(drive);

@@ -405,6 +405,9 @@ cmds! {
         any DeviceSetting() => |b| b.device_setting();
         any SetSettingsFilter(q: String) => |b| b.set_settings_filter(&q);
         any SetSettingsGroups(open: bool) => |b| b.set_settings_groups(open);
+        any SetSidebar(landscape: bool, fold: bool) => |b| b.set_sidebar(landscape, fold);
+        any SetSidebarFolded(folded: Vec<String>) => |b| b.set_sidebar_folded(folded);
+        any NextVisualizer() => |b| b.next_visualizer();
         any NewRemoteCode() => |b| b.new_remote_code();
         any LastfmLink() => |b| b.lastfm_link();
         any AddFolder(text: String) => |b| b.add_folder(&text);

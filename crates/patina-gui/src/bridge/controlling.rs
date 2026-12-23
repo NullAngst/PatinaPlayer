@@ -1,18 +1,17 @@
-//! Controlling another player: its app takes this window's place, in its
-//! own theme and this window's layout, until you exit. This device's own
-//! app keeps running behind it.
+//! Controlling another player: its app takes this window's place, with its
+//! own Appearance settings, until you exit. This device's own app keeps
+//! running behind it.
 //!
 //! The rest of the window doesn't know which of the two it's showing. It
 //! asks [`State::b`] for everything, and that's either this device's own
 //! browser or one standing for the other player's (see
 //! `patina_core::browse::far`). What belongs to this device whatever the
-//! window shows (its settings, the sidebar's width) goes through
-//! [`State::home`], and what goes with the sound (media keys, the tray)
-//! through [`State::heard`].
+//! window shows (closing it to the tray) goes through [`State::home`], and
+//! what goes with the sound (media keys, the tray) through
+//! [`State::heard`].
 
 use super::*;
 use patina_core::browse::far::Called;
-use patina_core::config::AppearanceConfig;
 use patina_core::control::link::Connected;
 
 /// This device's own app while another one has the window, and where the
@@ -49,17 +48,6 @@ impl State {
         } else {
             self.home_mut()
         }
-    }
-
-    /// How this window is laid out, which is up to this device.
-    pub(super) fn layout(&self) -> &AppearanceConfig {
-        &self.home().config.appearance
-    }
-
-    /// Its theme, what the playing cover does to that, and Minimal UX. They
-    /// come with the app in the window, and go with it.
-    pub(super) fn look(&self) -> &AppearanceConfig {
-        &self.b.config.appearance
     }
 
     /// The name of the player being controlled, while one is.

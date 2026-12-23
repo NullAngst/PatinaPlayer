@@ -13,6 +13,7 @@ impl Browser {
     /// Step Now Playing's visualizer on to the next style, as a click on
     /// the cover does, and keep it.
     pub fn next_visualizer(&mut self) {
+        far!(self, NextVisualizer {});
         let next = self.config.appearance.visualizer.next();
         if let Err(e) =
             config::set_value(&self.config_path, "appearance", "visualizer", next.as_str())

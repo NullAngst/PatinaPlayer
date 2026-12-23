@@ -31,7 +31,7 @@ impl State {
         ui.set_can_back(self.b.depth() > 1);
         ui.set_can_forward(self.b.can_go_forward());
         let mut empty = self.empty_text(is_touch(ui));
-        if self.look().theme.is_kawaii() {
+        if self.b.config.appearance.theme.is_kawaii() {
             empty.push_str("  (´・ω・`)");
         }
         ui.set_empty_text(ss(empty));
@@ -389,7 +389,7 @@ impl State {
                         .level_fav_target()
                         .map(|t| i32::from(self.b.is_favorite(&t)))
                         .unwrap_or(-1),
-                    kicker: ss(if self.look().theme.is_kawaii() {
+                    kicker: ss(if self.b.config.appearance.theme.is_kawaii() {
                         "ALBUM · アルバム"
                     } else {
                         "ALBUM"

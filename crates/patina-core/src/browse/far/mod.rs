@@ -7,9 +7,9 @@
 //! `Browser` that stands for the one on the other device
 //! ([`Browser::controlling`]): it holds a copy of what a front end draws,
 //! and every method that would do something sends a [`Cmd`] over instead.
-//! So the front end is the controller's own, at its own size and with its
-//! own layout, and it works the same whether a window or a terminal is on
-//! either end. It takes on the other device's theme while it lasts.
+//! So the front end is the controller's own, at its own size, and it works
+//! the same whether a window or a terminal is on either end. It has the
+//! other device's Appearance settings while it lasts.
 //!
 //! - [`calls`]: what can be asked for.
 //! - [`answer`]: the controlled player doing it, and saying what changed.
@@ -39,7 +39,7 @@ use super::{Browser, Item, Note, Section, SideEntry, Source, ViewPrefs};
 use crate::amp::AmpSettings;
 use crate::cache::{EpisodeState, PinRow};
 use crate::cast::Target;
-use crate::config::{Backdrop, Station, Theme};
+use crate::config::{AppearanceConfig, Station};
 use crate::control::wire::WirePath;
 use crate::eq::{EqSettings, OutputDevice};
 use crate::library::service::ServiceStatus;
@@ -258,7 +258,9 @@ pub struct Main {
     pub channel_on: bool,
     pub limiter: (bool, f64),
     pub snapcast: Option<String>,
-    pub look: Look,
+    pub appearance: AppearanceConfig,
+    /// What the System theme looks like there.
+    pub system_colors: Option<Vec<i32>>,
     /// What it's called.
     pub name: String,
     pub stream_to_controller: bool,
@@ -267,19 +269,6 @@ pub struct Main {
     pub plex: (u64, Option<PlexSignIn>),
     /// Answers the front end is about to ask for, to save it the trips.
     pub facts: Vec<(Cmd, Value)>,
-}
-
-/// Its colors, what the playing cover does to them, and whether it has the
-/// technical readouts.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Look {
-    pub theme: Theme,
-    pub backdrop: Backdrop,
-    pub backdrop_strength: u8,
-    pub cover_accent: bool,
-    pub minimal: bool,
-    /// What the System theme looks like there.
-    pub system: Option<Vec<i32>>,
 }
 
 /// Devices to play on.

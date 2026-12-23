@@ -64,10 +64,10 @@ impl State {
         self.sync_insets(ui);
         self.poll_backup();
         self.sync_window_size(ui);
-        let layout = self.layout();
-        ui.set_side_land(layout.sidebar_landscape.index());
-        ui.set_side_port(layout.sidebar_portrait.index());
-        let theme = self.look().theme;
+        let look = &self.b.config.appearance;
+        ui.set_side_land(look.sidebar_landscape.index());
+        ui.set_side_port(look.sidebar_portrait.index());
+        let theme = look.theme;
         if theme == Theme::System
             && self
                 .system_checked

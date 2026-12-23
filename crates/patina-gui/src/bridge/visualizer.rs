@@ -8,7 +8,7 @@ impl State {
     /// read what's going out and draw it. Otherwise make sure the renderer
     /// isn't copying samples for nobody.
     pub(super) fn vis_tick(&mut self, ui: &AppWindow) {
-        let style = self.layout().visualizer;
+        let style = self.b.config.appearance.visualizer;
         ui.set_vis_style(style.index());
         let scope = self.b.player.scope();
         let showing = style != patina_core::config::Visualizer::Off
