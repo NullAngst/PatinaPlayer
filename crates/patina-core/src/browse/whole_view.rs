@@ -29,7 +29,7 @@ impl Browser {
                     | Section::Snapcast
             ) | Source::Podcast { .. }
         );
-        playable && self.lib.is_some() && level.items.iter().any(Item::selectable)
+        playable && self.has_library() && level.items.iter().any(Item::selectable)
     }
 
     /// Everything the open view stands for, in view order: a folder's
@@ -60,6 +60,7 @@ impl Browser {
     /// left on or off to match, so the shuffle button flips between the two
     /// afterwards.
     pub fn play_view(&mut self, shuffle: bool) {
+        far!(self, PlayView { shuffle });
         let tracks = self.playable(self.view_tracks().iter().map(TrackRow::to_info).collect());
         if tracks.is_empty() {
             return self.note("Nothing here to play");
@@ -76,6 +77,7 @@ impl Browser {
 
     /// Add the whole view to the end of the queue.
     pub fn queue_view(&mut self) {
+        far!(self, QueueView {});
         let tracks = self.playable(self.view_tracks().iter().map(TrackRow::to_info).collect());
         if tracks.is_empty() {
             return self.note("Nothing here to add");
@@ -89,6 +91,7 @@ impl Browser {
     /// album, a folder, an artist). Songs, stations and episodes play the
     /// way Enter plays them.
     pub fn play_selection(&mut self) -> Activated {
+        far!(self, PlaySelection {});
         if self.marked_count() > 0 {
             return self.play_marked();
         }
@@ -120,6 +123,7 @@ impl Browser {
     /// Add the selection to the queue, at the end or right after the
     /// current track.
     pub fn add_selected_to_queue(&mut self, next: bool) {
+        far!(self, AddSelectedToQueue { next });
         let items = self.selection_items();
         if items.is_empty() {
             return;

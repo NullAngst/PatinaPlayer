@@ -127,9 +127,10 @@ pub fn song_uri(server: &str, id: &str) -> Vec<u8> {
     crate::remote::episode_uri(server, id).into_bytes()
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrackRow {
     pub id: i64,
+    #[serde(with = "crate::control::wire::path")]
     pub path: PathBuf,
     pub title: String,
     pub artist: Option<String>,
@@ -238,7 +239,7 @@ impl TrackRow {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AlbumRow {
     pub key: String,
     pub name: String,
@@ -249,9 +250,11 @@ pub struct AlbumRow {
     pub duration: Duration,
     pub added_at: i64,
     pub play_count: i64,
+    #[serde(with = "crate::control::wire::path")]
     pub dir: PathBuf,
     pub lossless: bool,
     /// First track on the album, which is where its cover art is looked up.
+    #[serde(with = "crate::control::wire::path_opt")]
     pub cover_track: Option<PathBuf>,
     /// Your rating, 1 to 5; 0 is none.
     pub rating: u8,
@@ -295,7 +298,7 @@ impl AlbumRow {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArtistRow {
     pub name: String,
     pub albums: i64,
@@ -315,7 +318,7 @@ impl ArtistRow {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GenreRow {
     /// Display name, the most common spelling in your tags.
     pub name: String,
@@ -324,7 +327,7 @@ pub struct GenreRow {
     pub tracks: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlaylistRow {
     pub id: i64,
     pub name: String,
@@ -353,7 +356,7 @@ pub enum DirEntry {
     Track(TrackRow),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ArtistMode {
     /// Album artist, falling back to the track artist. What most people
     /// mean by "the artist", and it keeps compilations from flooding the list.
@@ -362,7 +365,7 @@ pub enum ArtistMode {
     TrackArtist,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum AlbumSort {
     #[default]
     Name,
@@ -427,7 +430,7 @@ impl AlbumSort {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum SongSort {
     #[default]
     Title,

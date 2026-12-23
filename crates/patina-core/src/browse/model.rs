@@ -15,7 +15,7 @@ use crate::library::{
 };
 use crate::track::{MediaKind, TrackInfo};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Section {
     Folders,
     Artists,
@@ -174,10 +174,10 @@ impl Section {
 
 /// Where a level's rows came from, so it can be rebuilt when the library
 /// changes under it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Source {
     Section(Section),
-    Folder(PathBuf),
+    Folder(#[serde(with = "crate::control::wire::path")] PathBuf),
     ArtistAlbums(String),
     Album {
         key: String,
@@ -202,14 +202,16 @@ pub enum Source {
     Search(String),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Item {
     Dir {
+        #[serde(with = "crate::control::wire::path")]
         path: PathBuf,
         name: String,
     },
     /// A folder root, with its track count.
     Root {
+        #[serde(with = "crate::control::wire::path")]
         path: PathBuf,
         tracks: i64,
     },
@@ -268,7 +270,7 @@ pub enum Item {
 }
 
 /// Buttons in the Downloads list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ListAction {
     PauseDownloads,
     ResumeDownloads,
@@ -283,7 +285,7 @@ pub enum ListAction {
 }
 
 /// One download, as Downloads shows it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JobRow {
     pub key: crate::cache::JobKey,
     pub kind: crate::cache::JobKind,
@@ -444,6 +446,23 @@ impl Level {
         }
     }
 
+    /// New rows for the same view, with what's picked still picked if
+    /// it's still there.
+    pub fn refill(&mut self, items: Vec<Item>) {
+        let key = self.selected_item().map(Item::key);
+        self.items = items;
+        self.rev = next_rev();
+        if !self.marked.is_empty() {
+            let keys: std::collections::HashSet<String> =
+                self.items.iter().map(Item::key).collect();
+            self.marked.retain(|k| keys.contains(k));
+        }
+        if let Some(i) = key.and_then(|k| self.items.iter().position(|i| i.key() == k)) {
+            self.selected = i;
+        }
+        self.selected = self.snap(self.selected, 1);
+    }
+
     pub fn is_marked(&self, index: usize) -> bool {
         !self.marked.is_empty()
             && self
@@ -496,7 +515,7 @@ impl Level {
 }
 
 /// Per-section view settings that survive leaving and coming back.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViewPrefs {
     pub artist_mode: ArtistMode,
     pub album_sort: AlbumSort,

@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Before turning remote control off from a remote control.
+const REMOTE_OFF_WARNING: &str = "This turns off what you're controlling it with. \
+You can only turn it on again on that device itself.";
+
 impl Browser {
     /// Open a Settings group, or fold it again.
     pub fn toggle_settings_group(&mut self, name: &str) {
@@ -13,6 +17,7 @@ impl Browser {
 
     /// Open or fold every Settings group at once.
     pub fn set_settings_groups(&mut self, open: bool) {
+        far!(self, SetSettingsGroups { open });
         self.settings_open.clear();
         if open && let Some(l) = self.stacks.get(&Section::Settings).and_then(|v| v.first()) {
             for i in &l.items {
@@ -36,6 +41,14 @@ impl Browser {
     /// one: turning bit-perfect on takes the sound card away from other
     /// apps.
     pub fn setting_warning(&self, key: &Key, change: &Change) -> Option<&'static str> {
+        if self.far.is_some() {
+            if *key == Key::RemoteEnabled {
+                return Some(REMOTE_OFF_WARNING);
+            }
+            let (key, change) = (key.clone(), change.clone());
+            let why: Option<String> = self.look(far::Cmd::SettingWarning { key, change });
+            return why.map(wire::keep);
+        }
         if let Key::ServerScrobble(_) | Key::ServerListenBrainz(_) = key {
             let s = self.settings_row(key)?;
             return match settings::stepped(&s.control, change)? {
@@ -83,6 +96,7 @@ impl Browser {
     /// Narrow Settings to the settings with these words in their name or
     /// their help. Empty shows all of it again.
     pub fn set_settings_filter(&mut self, q: &str) {
+        far!(self, SetSettingsFilter { q: q.to_string() });
         if self.settings_filter == q {
             return;
         }

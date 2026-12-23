@@ -8,12 +8,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Cell, Clear, Paragraph, Row, Table};
 
-use crate::app::{App, CastRow, Focus, InputPurpose, Modal};
+use crate::app::{App, CastRow, Crossing, Focus, InputPurpose, Modal, PlayerRow};
 use patina_core::browse::SideEntry;
 use patina_core::browse::{Control, Item, Section, Source, fmt_duration, fmt_length};
 use patina_core::remote::ServerState;
 
 mod bar;
+mod crossing;
 mod eq_curve;
 mod help;
 mod item_row;
@@ -26,6 +27,7 @@ mod sidebar;
 mod text;
 
 use bar::*;
+use crossing::*;
 use eq_curve::*;
 use help::*;
 use item_row::*;
@@ -43,6 +45,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Block::default().style(Style::default().bg(app.theme.bg).fg(app.theme.text)),
         area,
     );
+    if let Some(c) = &app.crossing {
+        return draw_crossing(f, app, area, c);
+    }
 
     let toast_h = u16::from(app.toast.is_some());
     let [main, toast, bar] = Layout::vertical([
@@ -70,6 +75,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     .areas(main);
 
     draw_sidebar(f, app, side);
+    let content = draw_doing_there(f, app, content);
     if app.b.section == Section::Queue {
         draw_queue(f, app, content);
     } else {
@@ -128,6 +134,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 InputPurpose::Import => "Import an .m3u, .m3u8, .pls or .smart.toml file",
                 InputPurpose::CastSnapcast => {
                     "Snapcast server: host or host:port (its TCP source, 4953 unless changed)"
+                }
+                InputPurpose::PlayerAddr => "Player to control: host or host:port",
+                InputPurpose::PlayerCode { .. } => {
+                    "Its code (Settings, Remote control, on that one)"
                 }
                 InputPurpose::Sleep if app.snap.sleep.is_some() => {
                     "Sleep timer (empty turns it off)"
@@ -226,15 +236,19 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         } => draw_pick(f, app, area, title, options, *selected, false),
         Modal::PickCast { rows, selected, .. } => {
             let on = app.b.casting();
+            let here = match app.b.link() {
+                Some(l) => l.name(),
+                None => "This device".into(),
+            };
             let names: Vec<String> = rows
                 .iter()
                 .map(|r| match r {
-                    CastRow::Here if on.is_none() => "This device   (playing)".to_string(),
-                    CastRow::Here => "This device".to_string(),
+                    CastRow::Here if on.is_none() => format!("{here}   (playing)"),
+                    CastRow::Here => here.clone(),
                     CastRow::To(t) if on.as_ref() == Some(t) => {
-                        format!("{}   (playing)", t.label())
+                        format!("{}   (playing)", app.b.cast_label(t))
                     }
-                    CastRow::To(t) => t.label(),
+                    CastRow::To(t) => app.b.cast_label(t),
                     CastRow::Looking => "Looking for devices…".to_string(),
                     CastRow::Snapcast => "A Snapcast server, by address…".to_string(),
                 })
@@ -248,6 +262,19 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 *selected,
                 false,
             );
+        }
+        Modal::PickPlayer { rows, selected, .. } => {
+            let names: Vec<String> = rows
+                .iter()
+                .map(|r| match r {
+                    PlayerRow::Found(p) if p.known => format!("{} [x]", pad(&p.label(), 43)),
+                    PlayerRow::Found(p) => p.label(),
+                    PlayerRow::Looking => "Looking for players…".to_string(),
+                    PlayerRow::Type => "By address…".to_string(),
+                })
+                .collect();
+            let title = "Control another player. Enter picks, x forgets";
+            draw_pick(f, app, area, title, &names, *selected, false);
         }
         Modal::PickRate {
             title, selected, ..
@@ -266,6 +293,28 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Modal::Confirm { msg, .. } => draw_confirm(f, app, area, msg),
         _ => {}
     }
+}
+
+/// Over the open view while controlling another player: what it does and on
+/// which device, and the way out. Gives the room left under it.
+fn draw_doing_there(f: &mut Frame, app: &App, area: Rect) -> Rect {
+    let Some(doing) = app.b.doing_there() else {
+        return area;
+    };
+    const OUT: &str = "Ctrl+X exits ";
+    let [line, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    // A place of its own for each, so a name in wide letters doesn't push
+    // the way out off the screen.
+    let [said, out] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(OUT.len() as u16)]).areas(line);
+    let doing = truncate(&doing, (said.width as usize).saturating_sub(2));
+    let style = Style::default();
+    f.render_widget(
+        Paragraph::new(format!(" {doing}")).style(style.fg(app.theme.remote)),
+        said,
+    );
+    f.render_widget(Paragraph::new(OUT).style(style.fg(app.theme.muted)), out);
+    rest
 }
 
 fn draw_toast(f: &mut Frame, app: &App, area: Rect) {

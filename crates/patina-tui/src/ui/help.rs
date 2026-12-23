@@ -75,6 +75,10 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "Play on another device: a Chromecast, a DLNA renderer or a Snapcast server",
         ),
         (
+            "Ctrl+R / Ctrl+X",
+            "Control another player: its app takes over this screen / exit remote control",
+        ),
+        (
             "Ctrl+Z",
             "Undo: put back what was just deleted or taken out (for 10 seconds)",
         ),

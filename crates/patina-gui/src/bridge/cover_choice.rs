@@ -131,13 +131,14 @@ impl State {
         ui.set_dialog(0);
         self.b.note(format!("Saving the cover from {}…", f.source));
         let tx = self.cover_channel();
+        let link = self.b.link();
         std::thread::spawn(move || {
             // The big one, or the small one if the big one won't come.
             let bytes =
                 patina_core::cover::fetch(&f.full).or_else(|_| patina_core::cover::fetch(&f.thumb));
             let r = bytes
                 .map_err(|e| format!("Couldn't download that picture: {e}"))
-                .and_then(|b| t.save(&b))
+                .and_then(|b| t.save_on(link.as_deref(), &b))
                 .map(|s| (s, t));
             let _ = tx.send(CoverMsg::Saved(r));
         });
@@ -165,14 +166,26 @@ impl State {
             let (_, t) = self.cover_file_pick.take().unwrap();
             match picked {
                 Picked::Path(p) => {
+                    // The image is on this device, the album perhaps not.
+                    if let Some(link) = self.b.link() {
+                        self.b
+                            .note(format!("Sending the picture to {}…", link.name()));
+                        let tx = self.cover_channel();
+                        std::thread::spawn(move || {
+                            let r = std::fs::read(&p)
+                                .map_err(|e| format!("Can't read {}: {e}", p.display()))
+                                .and_then(|b| t.save_on(Some(&link), &b))
+                                .map(|s| (s, t));
+                            forget_copy(&p);
+                            let _ = tx.send(CoverMsg::Saved(r));
+                        });
+                        return;
+                    }
                     match t.save_file(&p) {
                         Ok(saved) => self.cover_done(ui, &saved, &t),
                         Err(e) => self.b.error(e),
                     }
-                    // Android hands over a copy in the app's cache.
-                    if cfg!(target_os = "android") {
-                        let _ = std::fs::remove_file(&p);
-                    }
+                    forget_copy(&p);
                 }
                 Picked::Unavailable(why) => self.b.error(why),
                 Picked::Cancelled => {}
@@ -252,13 +265,9 @@ impl State {
         }
     }
 
-    /// A cover or an artist's picture is saved: show it everywhere it shows.
-    pub(super) fn cover_done(
-        &mut self,
-        ui: &AppWindow,
-        saved: &patina_core::cover::Saved,
-        t: &CoverTarget,
-    ) {
+    /// An album or an artist has a new picture: load it again, everywhere
+    /// it shows.
+    pub(super) fn forget_cover(&mut self, t: &CoverTarget) {
         match t.kind {
             CoverKind::Album => self.art.forget_under(&t.dir),
             CoverKind::Artist => self.art.forget_artist(&t.artist),
@@ -270,10 +279,26 @@ impl State {
         // The rows draw again with it.
         self.row_shown.clear();
         self.queue_shown.clear();
-        self.b.cover_saved(saved);
+    }
+
+    /// A cover or an artist's picture is saved: say so, and be done.
+    pub(super) fn cover_done(
+        &mut self,
+        ui: &AppWindow,
+        saved: &patina_core::cover::Saved,
+        t: &CoverTarget,
+    ) {
+        self.b.cover_saved(t, saved);
         if matches!(self.dlg, Dlg::Covers) {
             self.dlg = Dlg::None;
             ui.set_dialog(0);
         }
+    }
+}
+
+/// Android hands over a copy in the app's cache.
+fn forget_copy(p: &std::path::Path) {
+    if cfg!(target_os = "android") {
+        let _ = std::fs::remove_file(p);
     }
 }

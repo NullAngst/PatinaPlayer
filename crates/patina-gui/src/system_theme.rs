@@ -48,6 +48,19 @@ impl SystemColors {
             dark: v[65] != 0,
         })
     }
+
+    /// And back to one.
+    pub fn to_flat(&self) -> Vec<i32> {
+        let all = [
+            self.accent1,
+            self.accent2,
+            self.accent3,
+            self.neutral1,
+            self.neutral2,
+        ];
+        let shades = all.as_flattened().iter().map(|&c| c as i32);
+        shades.chain([i32::from(self.dark)]).collect()
+    }
 }
 
 /// A shade by Android's number.
@@ -217,6 +230,7 @@ mod tests {
         v.push(1);
         let c = SystemColors::from_flat(&v).unwrap();
         assert!(c.dark);
+        assert_eq!(c.to_flat(), v);
         assert_eq!(c.neutral2[12] & 0xffffff, 0);
         assert!(SystemColors::from_flat(&v[..10]).is_none());
         // Dark mode: light text on a dark ground.

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use crate::audio::output::exclusive::HwDevice;
 use crate::audio::output::{Backend, BitPerfect, OutDevice, RATES, SampleFormat};
 use crate::config::{Backdrop, Config, SidebarMode, Theme, Visualizer};
+use crate::control::wire::Fixed;
 use crate::dsp::resample::Quality;
 use crate::remote::{ServerKind, ServerStatus, StreamFormat};
 
@@ -22,16 +23,16 @@ mod library;
 mod limiter;
 mod lyrics;
 mod mixes;
-mod other_devices;
 mod output;
 mod playback;
 mod podcasts;
+mod remote_control;
 
 /// Which option a row is.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Key {
     /// A library folder; its row removes it.
-    Folder(PathBuf),
+    Folder(#[serde(with = "crate::control::wire::path")] PathBuf),
     AddFolder,
     Watch,
     /// Save a copy of the library database somewhere.
@@ -190,16 +191,24 @@ pub enum Key {
     CastSnapcast,
     /// Let other players control this one.
     RemoteEnabled,
+    /// What this player is called on the other device.
+    PlayerName,
     /// Make up a new remote control code.
     RemoteCode,
     /// Find another player to control. The window does it.
     ControlAnother,
+    /// Which one to control as soon as the app starts.
+    ControlOnStart,
+    /// Play on whoever starts controlling this one.
+    RemoteStream,
+    /// Pause while this one controls another.
+    RemotePause,
     /// A PEM file of CAs to trust too.
     CaFile,
     /// Android: trust certificates installed on the phone.
     TrustPhoneCerts,
     /// Read-only facts: where files are.
-    Info(&'static str),
+    Info(#[serde(deserialize_with = "crate::control::wire::fixed")] Fixed),
 }
 
 impl Key {
@@ -246,7 +255,7 @@ impl Key {
 }
 
 /// How a row is edited.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Control {
     Toggle(bool),
     /// Pick one. `options` are (value written to the file, label shown).
@@ -262,17 +271,19 @@ pub enum Control {
         max: i64,
         step: i64,
         scale: i64,
-        unit: &'static str,
+        #[serde(deserialize_with = "crate::control::wire::fixed")]
+        unit: Fixed,
     },
     /// Free text, like a device name. Empty means the default.
     Text {
         value: String,
-        empty: &'static str,
+        #[serde(deserialize_with = "crate::control::wire::fixed")]
+        empty: Fixed,
     },
     /// A library folder, removable.
     Folder,
     /// A button.
-    Action(&'static str),
+    Action(#[serde(deserialize_with = "crate::control::wire::fixed")] Fixed),
     /// A music server: its status line. Sync, Edit and Remove go with it.
     Server(String),
     Info(String),
@@ -311,19 +322,37 @@ impl Control {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Setting {
     pub key: Key,
     pub label: String,
     /// One line on what it does, for a tooltip or the TUI's hint line.
-    pub help: &'static str,
+    #[serde(deserialize_with = "crate::control::wire::fixed")]
+    pub help: Fixed,
     pub control: Control,
     /// Greyed out, and why: leveling while bit-perfect is on.
-    pub disabled: Option<&'static str>,
+    #[serde(deserialize_with = "crate::control::wire::fixed_opt")]
+    pub disabled: Option<Fixed>,
+}
+
+impl Setting {
+    /// The value as its row shows it.
+    pub fn display(&self) -> String {
+        let all = self.control.display();
+        match &self.control {
+            // Which player: where it is only shows in the list.
+            Control::Choice { options, index } if self.key == Key::ControlOnStart => {
+                let addr = options.get(*index).map_or("", |o| &o.0);
+                let name = all.strip_suffix(&format!(" - {addr}"));
+                name.map_or_else(|| all.clone(), str::to_string)
+            }
+            _ => all,
+        }
+    }
 }
 
 /// A change to a setting, as a frontend expresses it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Change {
     /// Flip a toggle.
     Toggle,
@@ -530,7 +559,7 @@ pub fn rows(
     library::rows(&mut v, &c);
     mixes::rows(&mut v, &c);
     appearance::rows(&mut v, &c);
-    other_devices::rows(&mut v, &c);
+    remote_control::rows(&mut v, &c);
     desktop::rows(&mut v, &c);
     connections::rows(&mut v, &c);
     playback::rows(&mut v, &c);

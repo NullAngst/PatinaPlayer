@@ -15,7 +15,7 @@ use crate::mix::{self, Avail, MixEvent, MixSeed, Similar};
 use crate::remote::ServerState;
 
 /// The mix playing.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MixRun {
     pub id: u64,
     pub seed: MixSeed,
@@ -53,7 +53,7 @@ impl Browser {
     /// Whether a row can start a mix: an artist, an album (its artist), a
     /// song, a genre, or a saved mix.
     pub fn can_mix(&self, item: &Item) -> bool {
-        self.mixes.is_some()
+        self.has_mixes()
             && matches!(
                 item,
                 Item::Artist(_) | Item::Album(_) | Item::Track(_) | Item::Genre(_) | Item::Mix(_)
@@ -63,6 +63,7 @@ impl Browser {
     /// Start a mix from a row. On a genre, it's the genres marked for a
     /// mix, this one included.
     pub fn mix_item(&mut self, item: &Item) {
+        far!(self, MixItem { item: item.clone() });
         let seed = match item {
             Item::Artist(a) => MixSeed::Artist {
                 name: a.name.clone(),
@@ -84,6 +85,7 @@ impl Browser {
     }
 
     pub fn mix_selected(&mut self) {
+        far!(self, MixSelected {});
         match self.selected_item() {
             Some(item) => self.mix_item(&item),
             None => self.note("Pick an artist, an album, a song or a genre to mix from"),
@@ -130,6 +132,7 @@ impl Browser {
 
     /// Mark a genre for a mix, or unmark it.
     pub fn toggle_genre_mark(&mut self, g: &GenreRow) {
+        far!(self, ToggleGenreMark { g: g.clone() });
         if self.genre_marked(&g.norm) {
             self.genre_marks.retain(|x| x.norm != g.norm);
         } else {
@@ -151,6 +154,7 @@ impl Browser {
     }
 
     pub fn clear_genre_marks(&mut self) {
+        far!(self, ClearGenreMarks {});
         self.genre_marks.clear();
         self.touch();
     }
@@ -158,6 +162,7 @@ impl Browser {
     /// Play a mix of the marked genres, or of the selected genre when none
     /// are marked.
     pub fn play_genre_mix(&mut self) {
+        far!(self, PlayGenreMix {});
         let mut genres = self.genre_marks.clone();
         if genres.is_empty()
             && let Some(Item::Genre(g)) = self.selected_item()
@@ -289,6 +294,7 @@ impl Browser {
 
     /// Keep the mix playing, so it's one click away in the sidebar.
     pub fn save_mix(&mut self) {
+        far!(self, SaveMix {});
         let Some(m) = self.mix.clone() else {
             return self.note("No mix is playing");
         };
@@ -334,6 +340,13 @@ impl Browser {
     }
 
     pub fn rename_mix(&mut self, id: i64, name: &str) {
+        far!(
+            self,
+            RenameMix {
+                id,
+                name: name.to_string()
+            }
+        );
         let name = name.trim();
         if name.is_empty() {
             return;
@@ -347,6 +360,7 @@ impl Browser {
     }
 
     pub fn delete_mix(&mut self, id: i64) {
+        far!(self, DeleteMix { id });
         let was = self
             .lib
             .as_ref()

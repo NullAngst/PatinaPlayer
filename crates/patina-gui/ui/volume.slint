@@ -1,0 +1,158 @@
+// The volume, as the bottom bar's sideways slider and as a touch screen's
+// popup. While another player is controlled there are two of either: this
+// device's own, and the other one's.
+
+import { IconButton } from "controls.slint";
+import { Bar, VBar } from "fields.slint";
+import { Icons, P } from "theme.slint";
+import { VolumeState } from "types.slint";
+
+// A loudspeaker for this device, a remote control for the other one.
+component MuteButton inherits IconButton {
+    in property <bool> remote;
+    in property <bool> muted;
+    // " on <device>", with one for each of two devices.
+    in property <string> on-device;
+    icon: root.remote ? (root.muted ? Icons.remote-muted : Icons.remote) : (root.muted ? Icons.muted : Icons.volume);
+    idle: root.remote ? P.remote : P.muted;
+    tip: (root.muted ? "Unmute" : "Mute") + root.on-device;
+    active: root.muted;
+}
+
+// Mute, a slider and the number, side by side.
+export component VolumeLine inherits HorizontalLayout {
+    in property <VolumeState> volume;
+    in property <string> on-device;
+    // It's the other device's.
+    in property <bool> remote;
+    in property <length> bar-width;
+    in property <length> button: 36px;
+    callback set-volume(float);
+    callback toggle-mute();
+    property <float> shown: root.volume.locked ? 1.0 : root.volume.level;
+    spacing: 8px;
+    MuteButton {
+        height: root.button;
+        remote: root.remote;
+        muted: root.volume.muted;
+        on-device: root.on-device;
+        clicked => { root.toggle-mute(); }
+    }
+    Bar {
+        width: root.bar-width;
+        y: (parent.height - self.height) / 2;
+        label: "Volume" + root.on-device + (root.volume.locked ? ", fixed at 100% for bit-perfect" : "");
+        value: root.shown;
+        enabled: !root.volume.locked;
+        fill: root.volume.muted ? P.wave : (P.kawaii ? P.mint : P.verdigris);
+        knob: 12px;
+        live: true;
+        changed(v) => { root.set-volume(v); }
+    }
+    Text {
+        width: 40px;
+        text: round(clamp(root.shown, 0, 1) * 100) + "%";
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        font-family: P.mono;
+        font-size: 11.5px;
+        color: root.volume.muted ? P.wave : P.muted;
+    }
+}
+
+// The number, a tall slider and mute, one under another.
+component VolumeColumn inherits VerticalLayout {
+    in property <VolumeState> volume;
+    in property <string> on-device;
+    // It's the other device's.
+    in property <bool> remote;
+    // Whose it is, written under it. Empty with only one here.
+    in property <string> whose;
+    callback set-volume(float);
+    callback toggle-mute();
+    property <float> shown: root.volume.locked ? 1.0 : root.volume.level;
+    width: 76px;
+    spacing: 8px;
+    Text {
+        text: round(clamp(root.shown, 0, 1) * 100) + "%";
+        horizontal-alignment: center;
+        font-family: P.mono;
+        font-size: 18px;
+        color: root.volume.muted ? P.muted : P.text;
+    }
+    VBar {
+        vertical-stretch: 1;
+        label: "Volume" + root.on-device + (root.volume.locked ? ", fixed at 100% for bit-perfect" : "");
+        value: root.shown;
+        enabled: !root.volume.locked;
+        fill: root.volume.muted ? P.wave : (P.kawaii ? P.mint : P.verdigris);
+        changed(v) => { root.set-volume(v); }
+    }
+    VerticalLayout {
+        vertical-stretch: 0;
+        HorizontalLayout {
+            alignment: center;
+            MuteButton {
+                width: 44px;
+                height: 44px;
+                icon-size: 20px;
+                remote: root.remote;
+                muted: root.volume.muted;
+                on-device: root.on-device;
+                enabled: !root.volume.locked;
+                clicked => { root.toggle-mute(); }
+            }
+        }
+        if root.whose != "": Text {
+            text: root.whose;
+            horizontal-alignment: center;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: P.remote;
+        }
+    }
+}
+
+// The touch screen's: tall sliders over the bottom bar's right end.
+export component VolumePopup inherits Rectangle {
+    // Another player is controlled, by this name.
+    in property <bool> remote;
+    in property <string> remote-name;
+    // The volume of the player in the window.
+    in property <VolumeState> volume;
+    callback set-volume(float);
+    callback toggle-mute();
+    // This device's own, while that's another player.
+    in property <VolumeState> own;
+    callback set-own-volume(float);
+    callback toggle-own-mute();
+
+    width: cols.preferred-width;
+    border-radius: 12px * P.round;
+    border-width: 1px;
+    border-color: P.border;
+    background: P.raised;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: P.shadow;
+    // Swallow presses on the panel itself, so they don't close it.
+    TouchArea {}
+    cols := HorizontalLayout {
+        padding: 10px;
+        spacing: 8px;
+        if root.remote: VolumeColumn {
+            volume: root.own;
+            on-device: " on this device";
+            whose: "local";
+            set-volume(v) => { root.set-own-volume(v); }
+            toggle-mute => { root.toggle-own-mute(); }
+        }
+        VolumeColumn {
+            volume: root.volume;
+            remote: root.remote;
+            on-device: root.remote ? " on " + root.remote-name : "";
+            whose: root.remote ? "remote" : "";
+            set-volume(v) => { root.set-volume(v); }
+            toggle-mute => { root.toggle-mute(); }
+        }
+    }
+}

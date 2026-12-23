@@ -248,6 +248,33 @@ pub fn cached_file(track: &Path, size: u32) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// The same for [`load_dir`].
+pub fn cached_dir_file(dir: &Path, size: u32) -> Option<PathBuf> {
+    let path = match crate::cover::chosen(dir) {
+        Some(c) => cache_path(&Origin::File(c), size),
+        None if crate::remote::is_remote(dir) => remote_cache_path(dir, size)?.0,
+        None => cache_path(&Origin::File(folder_image(dir)?), size),
+    };
+    if !path.exists() {
+        load_dir(dir, size)?;
+    }
+    path.exists().then_some(path)
+}
+
+/// A file in the cache for a picture that came from another device.
+pub(crate) fn keep(bytes: &[u8]) -> Option<PathBuf> {
+    let ext = image::guess_format(bytes).ok()?.extensions_str().first()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    let dir = cache_dir();
+    let path = dir.join(format!("far-{:016x}.{ext}", h.finish()));
+    if !path.exists() {
+        std::fs::create_dir_all(dir).ok()?;
+        std::fs::write(&path, bytes).ok()?;
+    }
+    Some(path)
+}
+
 pub fn load_origin(origin: &Origin, size: u32) -> Option<RgbaImage> {
     let cached = cache_path(origin, size);
     if let Ok(img) = image::open(&cached) {

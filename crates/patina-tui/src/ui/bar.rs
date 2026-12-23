@@ -52,7 +52,10 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         None => left.push(Span::styled(
-            "Nothing playing",
+            match app.b.link() {
+                Some(l) => format!("Nothing playing on {}", l.name()),
+                None => "Nothing playing".into(),
+            },
             Style::default().fg(t.muted),
         )),
     }
@@ -73,7 +76,7 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
 
     let mut right = Vec::new();
     // The source being browsed; B steps through them.
-    if app.b.lib.is_some() {
+    if app.b.has_library() {
         let scope = app.b.scope();
         right.push(Span::styled(
             format!(" {} ", scope.label()),
@@ -105,7 +108,7 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
     // Playing on another device (Ctrl+T).
     if let Some(to) = app.b.casting() {
         right.push(Span::styled(
-            format!(" → {} ", to.label()),
+            format!(" → {} ", app.b.cast_name(&to)),
             Style::default().fg(t.verdigris).bg(t.raised),
         ));
         right.push(Span::raw(" "));
@@ -205,7 +208,10 @@ pub(super) fn draw_bar(f: &mut Frame, app: &mut App, area: Rect) {
         ));
         right.push(Span::raw(" "));
     }
-    if let Some(out) = &s.output {
+    // Playing on another device, that's said already.
+    if let Some(out) = &s.output
+        && s.cast.is_none()
+    {
         right.push(Span::styled(
             format!(" {out} "),
             Style::default().fg(t.muted),

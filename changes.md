@@ -1,5 +1,107 @@
 # Changes
 
+2026.12.23 - Remote control: players remembered, one to start with, and five at once
+
+* Settings, Other devices is called Remote control now, since that's what is in it.
+* Control another player remembers every player you've controlled, the last one first, each with its code. The small x beside one takes it off the list (`x` in the terminal app). The one remembered before is on it. If a player has another address now, it's found again by its name.
+* Control player on startup, under that: pick a remembered player, and the app goes straight into controlling it when it starts, with "Starting remote control" on screen until it answers. It tries for 12 seconds, as long as remote control waits for a player that's out of touch, then stays on this device; a tap, a click or a key does so at once. Not when it's started with files to play. None by default.
+* Up to five devices can control a player at once, and a sixth is told so. There was room for two or three before their connections ran out. Each hears what the others do, and what one asked for (a search for DLNA servers, a page to sign in on) goes to that one only.
+* Stream to the controlling device plays on the first one that connected, not on whichever came when nothing else was playing there. Every connected device is in Play on, and two with the same name are numbered.
+* A device that stops controlling is off the Play on list at once, one whose app was closed or crashed within about a second, and one that lost the network after 6 seconds instead of 12. One that was only out of touch is back on it by itself; it used to be missing until it connected again.
+* Both devices need this version to control each other.
+
+Reasons for changes: requests to have one device always control another, and several control the same one.
+
+2026.12.23 - Remote control: the other player's theme, and bug fixes
+
+* While controlling another player, the window has all of that player's Appearance settings: theme, sidebar, cover backdrop and accent, Minimal UX and visualizer (the terminal, its theme). Changing them, on either device, shows on both right away, and so do the sidebar's own fold buttons and a click on the cover for the next visualizer. An Android phone's Material You colors come along too. On exit this device's own are back; nothing about them is changed or saved. The Drive screen comes up only while controlling an Android device, if it's on there.
+* Pause when controlling another player, at the bottom of Settings, Other devices: this device's own music waits while you control another player, and goes on when you exit (`pause_when_controlling` under `[remote]`). Off by default, so it keeps playing, as before.
+* The headings in the sidebar (Listening, Sources, Play on) fold and open right away during remote control. They only did once something else changed. The button that folds the sidebar to icons shows every group again there too.
+* The bottom bar stays in one row wherever that fits. With Minimal UX off it went to two rows at some widths and back to one at narrower ones, and a long output name was enough to set it off, so picking another output or controlling another player could too. The output's name is cut short first, then the format and the name go, then the status badges; two rows are for narrow windows only. The volume is no longer cut off at the edge at some of those widths.
+* When the other player stops answering just as something is pressed, the window waits for three seconds at the most. It could be five or more, and at five Android offers to close the app.
+* Times far past anything real, from a broken player at the other end, can't stop the app: a song's length, its position or a podcast's speed.
+* Both devices need this version to control each other.
+
+Reasons for changes: requests to see the controlled player as it looks itself and to pause for it, bugs seen on a tablet and the desktop, and a last look for crashes.
+
+2026.12.23 - Remote control: held to what it's for
+
+* A command with an odd number in it (a skip of a billion years, a knob the amp hasn't got, a sleep timer past the end of the calendar) could stop the player being controlled. It took the code to send one. They're refused now, or taken as far as they go.
+* Someone with the code could have a playlist or a library backup written over any file of yours, and a backup deletes what's there first. What's written for a controller has to be a playlist (`.m3u8`, `.smart.toml`) or a backup (`.db`) by its name, and a backup never replaces anything.
+* Guessing the code gets a hundred tries a minute from everyone together, besides ten from each address, so someone with a whole network of addresses isn't quicker. A device that had the right code lately still gets in meanwhile.
+* `config.toml` can only be read by you once there's a remote control code in it. Before, others with an account on the same computer could, unless your home folder kept them out.
+* The controller doesn't take everything from the player it controls either: a sign-in page has to be a web page to be opened, names are cut to one short line, and it doesn't keep more than a set amount of text.
+* A connection that hasn't shown it has the code is closed after 10 seconds with nothing said, not 20.
+
+Reasons for changes: an audit of the remote control.
+
+2026.12.23 - Two volumes in remote control, and bug fixes
+
+* While controlling another player there's a volume for each of the two devices. On a touch screen the volume popup has a second tall slider on the left, and small orange text under each says "local" or "remote". On the desktop the bottom bar has a second slider under the first. In both, the loudspeaker is this device's and the orange remote control is the controlled player's. Each has its own mute. On a phone, local is the phone's media volume, as ever.
+* The local volume and mute also count for the other player's sound while it plays on this device. Before, only that player's own volume did.
+* Android: the sleep timer's menu ended under the system's navigation bar or taskbar, with its last entries out of reach. So could a podcast's speed menu and the menu of a favorite low in the sidebar. They end above it now.
+* Settings: the heading of an open group stays lit, and the group's panel starts behind it. The panel used to begin under the heading, with its square corners showing.
+* The buttons beside a page's title (Open all and Fold all in Settings, Play and Shuffle in a folder) keep clear of the list under them. They sat right on it.
+
+Reasons for changes: a feature request to set both volumes from the controlling device, and bugs seen on a tablet.
+
+2026.12.23 - A name for each player in remote control
+
+* Player name, in Settings, Other devices, between Remote control and its code, is what a player is called on the other device: "Browsing on Living room", "Changing settings for Living room", its place in Play on, and the list of players to control. It counts both ways round, whether the player is controlled or controls another (`name` under `[remote]`). A new name shows at the other end right away.
+* Left empty, a player goes by the device's own name: the one in Android's settings (or the model), the device name in a Linux desktop's settings, or else the hostname. Phones were all called "Android phone", and computers without /proc, like those with FreeBSD, "PatinaPlayer".
+* The list of players to control says the name first and then the address: "Living room - 192.168.1.5:7373". The player controlled last is remembered by its name too. It only had its address.
+* Two devices with the same name see each other in that list. A player left out any that was called the same as itself.
+* Both devices need this version to control each other.
+
+Reasons for changes: a feature request to tell players apart by a name of your own.
+
+2026.12.22 - Playing on the device that controls this one
+
+* Play on has a new entry while a player is being remotely controlled: the device that's controlling it. On the controller it says This device. The controlled player still does everything, with its EQ, amp, leveling and volume, and the sound comes out where you are, about a third of a second behind. The entry isn't there when nobody is controlling the player.
+* Stream to the controlling device, at the bottom of Settings, Other devices, does that by itself whenever another player starts controlling this one. Off unless you turn it on (`stream_to_controller` under `[remote]`).
+* When the controller exits or can't be reached any more, the sound goes back to the controlled player. It plays on there if it was playing there before, and pauses if it wasn't.
+* The controller's own music pauses while the other player's comes out of the same speakers, and goes on after. Meanwhile the media keys, the tray and Android's lock screen show and control the player you hear, which also keeps it playing on a phone with its screen off.
+* The sound goes through the encrypted remote control connection, as 48 kHz 16-bit stereo, about 1.5 Mbit/s. The controller asks for more as its sound card plays it, so the two don't drift apart, and a slow network makes the music wait instead of skipping ahead. After a gap it keeps more in hand, up to two seconds.
+* A radio station that's playing moves when you pick another device in Play on. It stayed where it was until you started it again. A paused one stops, since what it was saying is over.
+* Terminal app: the status bar names the device it's playing on once, not twice, which leaves room for the song.
+
+Reasons for changes: a feature request to hear a remotely controlled player on the device you control it from.
+
+2026.12.22 - Remote control: clearer about which device it's on, and bug fixes
+
+* Exiting remote control with nothing playing on this device brings its own colors back. The other player's blurred cover and cover accent stayed, since the backdrop was only made again for a song. The same went for controlling a player with nothing playing while this one had a song.
+* Going over to another player and coming back clears the whole window for a moment and says so: "Starting remote control" or "Exiting remote control", and the device's name. The page fades into the app after about a second in all, and takes the clicks until then, so a second one on Exit remote control doesn't land on something else. The terminal app does the same.
+* While controlling another player, every page says in orange over its title what it does and on which device: "Browsing on", "Searching on", "Changing settings for", "Changing the EQ on", "The queue on". So do Now Playing, the Drive screen, the search box, and the bar when nothing's playing.
+* No loops: a player that's in remote control mode can't be remotely controlled itself. Trying says "it's in remote control mode itself. Exit that there first." If a player that's being controlled goes into remote control mode, whoever controlled it goes back to their own app and is told why. So two players never control each other, nor three in a ring, and a player given its own address says that's itself.
+* Terminal app: PatinaPlayer is over the sidebar at all times, not only during remote control. Ctrl+X, the way out, shows over every page during remote control, on a narrow terminal too, where only the bar used to say it.
+
+Reasons for changes: bug reports and requests from trying the remote control.
+
+2026.12.22 - Bug fixes (the end of the queue, and seeking)
+
+* Seeking in the last couple of seconds of a song stays in that song. By then the decoder is into the next one, and the seek went there instead. Back near the end did the same.
+* The last bit of the last song always plays. If it reached the output at just the wrong moment, up to a few hundredths of a second were thrown away as already played. Most likely with bit-perfect output.
+* Skipping back or forth several times quickly adds up. A skip pressed before the one before it had landed counted from 0:00, or from where an earlier one had got to.
+* The position no longer shows 0:00 for a moment after a seek, a changed output setting, or the output going away (a Bluetooth headset switching off).
+
+Reasons for changes: two tests that failed now and then, found while checking the remote control, and what turned up while looking into them.
+
+2026.12.22 - Remote control of the whole app
+
+* Remote control covers the whole app now. Control another player (Settings, Other devices) puts that player's app in place of this one's window: its library, folders, search, playlists, radio, podcasts, servers, downloads, queue, EQ, amp and settings, all working as they do on the device itself. The small Now Playing panel it used to open is gone.
+* The controlled player does all of it. The controller draws it with its own theme, window size and layout, so the window, the terminal app and Android can each control any of the others.
+* "remote" shows in small orange text under PatinaPlayer in the sidebar, and Exit remote control, outlined in orange, is at the very bottom. It brings back this device's own player where it was left. That one keeps playing meanwhile, and keeps the media keys and the tray.
+* The terminal app can control another player too (Ctrl+R, or from Settings; Ctrl+X exits).
+* Everything between the two players is encrypted, with a key they work out from the code each time they connect (SPAKE2, then ChaCha20-Poly1305). The code itself is never sent; it used to go along with every request, for anyone on the network to read. A recorded command can't be sent again, and each connection allows one guess at the code.
+* Same server, port, code, discovery and commands as before, with more of them, inside the encryption. Both players need this version: an older one can't control it any more, not even the song and the volume, since it would send the code in the open.
+* Covers and the visualizer come from the controlled player. Saved server passwords and tokens never leave it.
+* Turning remote control off from a controller asks first, since it ends there.
+* A controller asks what's new right after you do something, then less and less often, down to once a second as the old panel did. With nothing being asked, being controlled costs a player nothing: it's woken for each question rather than looking out for them.
+* Terminal app: the sidebar scrolls when it's longer than the screen.
+* The cover at the top of an album's page shows as soon as it has loaded. It stayed blank until something else on the page changed.
+
+Reasons for changes: a feature request to control the entire app from another device, not only what's playing, and one to encrypt the link with the pairing code.
+
 2026.12.10 - Security patches / Backend overhaul (4.4.0)
 
 * The version the apps report comes from the release tag: `--version`, the User-Agent on every request, Plex, ListenBrainz and Snapcast all said 0.1.0 before. Tags with a capital V work, and the release's smoke test checks the version.

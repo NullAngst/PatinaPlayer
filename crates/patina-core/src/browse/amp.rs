@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use super::Browser;
+use super::far::SoundState;
 use super::settings::{Change, Control, Key, Setting};
 use crate::amp::{self, AmpConfig, AmpSettings, Presets};
 use crate::audio::output::BitPerfect;
@@ -44,6 +45,23 @@ impl AmpState {
             presets,
             dirty: None,
         }
+    }
+
+    /// All a front end shows of it, for one on another device.
+    pub(super) fn shown(&self) -> SoundState<AmpSettings> {
+        SoundState {
+            active: self.active.clone(),
+            loaded: self.loaded.clone(),
+            device: self.device.clone(),
+            linked: self.linked.clone(),
+        }
+    }
+
+    pub(super) fn show(&mut self, s: SoundState<AmpSettings>) {
+        self.active = s.active;
+        self.loaded = s.loaded;
+        self.device = s.device;
+        self.linked = s.linked;
     }
 
     pub fn changed(&self) -> bool {
@@ -395,6 +413,7 @@ impl Browser {
     // ----- Changes -----
 
     pub fn amp_toggle(&mut self) {
+        far!(self, AmpToggle {});
         if self.amp_greyed() {
             return self.note(AMP_BIT_PERFECT);
         }
@@ -410,14 +429,18 @@ impl Browser {
     }
 
     pub fn amp_set_param(&mut self, k: Kind, i: usize, v: f64) {
-        if let Some(u) = self.amp_unit(k) {
-            u.p[i] = v;
+        far!(self, AmpSetParam { k, i, v });
+        if let Some(u) = self.amp_unit(k)
+            && let Some(p) = u.p.get_mut(i)
+        {
+            *p = v;
             *u = u.clamped();
             self.amp_apply();
         }
     }
 
     pub fn amp_set_unit_on(&mut self, k: Kind, on: bool) {
+        far!(self, AmpSetUnitOn { k, on });
         if let Some(u) = self.amp_unit(k) {
             u.on = on;
             // Switching a device on is asking for the stack.
@@ -429,6 +452,7 @@ impl Browser {
     }
 
     pub fn amp_add(&mut self, k: Kind) {
+        far!(self, AmpAdd { k });
         if self.amp.active.units.iter().any(|u| u.kind == k) {
             return;
         }
@@ -438,12 +462,14 @@ impl Browser {
     }
 
     pub fn amp_remove(&mut self, k: Kind) {
+        far!(self, AmpRemove { k });
         self.amp.active.units.retain(|u| u.kind != k);
         self.amp_apply();
     }
 
     /// Move a device `by` places along the chain.
     pub fn amp_move(&mut self, k: Kind, by: isize) {
+        far!(self, AmpMove { k, by });
         let u = &mut self.amp.active.units;
         let Some(i) = u.iter().position(|x| x.kind == k) else {
             return;
@@ -468,6 +494,12 @@ impl Browser {
     }
 
     pub fn amp_save_preset(&mut self, name: &str) {
+        far!(
+            self,
+            AmpSavePreset {
+                name: name.to_string()
+            }
+        );
         let name = name.trim();
         let s = AmpSettings {
             preset: name.to_string(),

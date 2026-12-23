@@ -1,6 +1,6 @@
 //! The [appearance] section: theme, backdrop, visualizer, sidebar.
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AppearanceConfig {
     pub theme: Theme,
     /// The GUI's sidebar with the window wider than it's tall.
@@ -47,7 +47,9 @@ impl Default for AppearanceConfig {
 
 /// Where the GUI draws the blurred cover of the song playing, over the
 /// theme's own colors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Backdrop {
     #[default]
     Off,
@@ -99,7 +101,9 @@ impl std::str::FromStr for Backdrop {
 
 /// What Now Playing shows over its cover. Clicking the cover steps
 /// through them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Visualizer {
     /// Just the cover.
     #[default]
@@ -169,7 +173,9 @@ impl std::str::FromStr for Visualizer {
 pub const BACKDROP_STRENGTH: u8 = 60;
 
 /// How the GUI's sidebar shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum SidebarMode {
     /// By the window's width: names when there's room, icons when not,
     /// and a drawer behind the menu button on a phone.
@@ -226,7 +232,9 @@ impl std::str::FromStr for SidebarMode {
 }
 
 /// How both apps look. The TUI follows it as well as the GUI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Theme {
     /// Dark verdigris and copper, Runout's palette.
     #[default]

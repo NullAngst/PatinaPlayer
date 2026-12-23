@@ -27,12 +27,40 @@ pub struct CastConfig {
 pub struct RemoteConfig {
     /// Let other players on the network control this one.
     pub enabled: bool,
+    /// What this player is called on the other device. Empty for the
+    /// device's own name: see [`Self::player_name`].
+    pub name: String,
     pub port: u16,
     /// What they have to give. Made up when it's first turned on.
     pub code: String,
-    /// The player this one controlled last, "host:port", and its code.
-    pub control: Option<String>,
-    pub control_code: String,
+    /// Play on the one that controls this one from when it starts to.
+    pub stream_to_controller: bool,
+    /// While this one controls another, what it plays itself waits.
+    pub pause_when_controlling: bool,
+    /// The players this one has controlled, the last one first.
+    pub players: Vec<KnownPlayer>,
+    /// The one of them to control when the app starts, by its address.
+    pub control_on_start: Option<String>,
+}
+
+/// A player this one has controlled, to pick again without its code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownPlayer {
+    pub name: String,
+    /// "host:port".
+    pub addr: String,
+    pub code: String,
+}
+
+impl RemoteConfig {
+    /// What this player is called on the other device, both ways round.
+    pub fn player_name(&self) -> &str {
+        if self.name.is_empty() {
+            crate::control::name::device_name()
+        } else {
+            &self.name
+        }
+    }
 }
 
 /// Where the remote control listens unless told otherwise.
@@ -42,10 +70,13 @@ impl Default for RemoteConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            name: String::new(),
             port: REMOTE_PORT,
             code: String::new(),
-            control: None,
-            control_code: String::new(),
+            stream_to_controller: false,
+            pause_when_controlling: false,
+            players: Vec::new(),
+            control_on_start: None,
         }
     }
 }
@@ -159,7 +190,7 @@ pub struct MixConfig {
     pub by_track: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Station {
     pub name: String,
     pub url: String,

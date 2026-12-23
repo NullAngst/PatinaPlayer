@@ -9,7 +9,7 @@ impl State {
     /// (Android) it's written to the cache and the dialog takes it from
     /// there; elsewhere it goes to the path typed.
     pub(super) fn open_export(&mut self, ui: &AppWindow, kind: ExportKind) {
-        if let Some(hooks) = platform::hooks() {
+        if let Some(hooks) = platform::hooks().filter(|_| !self.b.is_far()) {
             return self.export_through_dialog(hooks, kind);
         }
         if kind == ExportKind::SmartRules {
@@ -21,7 +21,7 @@ impl State {
             open_text(
                 ui,
                 &format!("Export the rules of \"{}\"", s.name),
-                "Save as",
+                &self.on_there("Save as"),
                 &path.display().to_string(),
                 None,
                 "Export",
@@ -34,7 +34,7 @@ impl State {
         let name = if kind == ExportKind::Queue {
             Some("Queue".to_string())
         } else {
-            self.b.export_subject().map(|(n, _)| n)
+            self.b.export_name()
         };
         let Some(name) = name else {
             return self
@@ -46,7 +46,7 @@ impl State {
         open_text(
             ui,
             &format!("Export \"{name}\""),
-            "Save as (M3U8)",
+            &self.on_there("Save as (M3U8)"),
             &path.display().to_string(),
             None,
             "Export",
@@ -92,7 +92,10 @@ impl State {
     /// Read an M3U, M3U8 or PLS file into a new playlist, or a smart
     /// playlist file into smart playlists: the system's file picker
     /// (DocumentsUI on Android), or a typed path where there isn't one.
-    pub(super) fn import_playlist(&mut self) {
+    pub(super) fn import_playlist(&mut self, ui: &AppWindow) {
+        if self.b.is_far() {
+            return self.import_path_dialog(ui);
+        }
         if self.import_pick.is_some() {
             return;
         }
@@ -111,7 +114,7 @@ impl State {
         open_text(
             ui,
             "Import a playlist",
-            "Path to an .m3u, .m3u8, .pls or .smart.toml file",
+            &self.on_there("Path to an .m3u, .m3u8, .pls or .smart.toml file"),
             "~/",
             None,
             "Import",

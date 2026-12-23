@@ -13,7 +13,6 @@ impl State {
         let scope = self.b.player.scope();
         let showing = style != patina_core::config::Visualizer::Off
             && ui.get_np_open()
-            && self.remote.is_none()
             && self.snap.track.is_some();
         if scope.is_on() != showing {
             scope.set_on(showing);

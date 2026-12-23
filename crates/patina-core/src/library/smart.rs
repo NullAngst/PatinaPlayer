@@ -468,7 +468,7 @@ impl fmt::Display for ParseError {
 impl std::error::Error for ParseError {}
 
 /// A smart playlist, as Playlists lists it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SmartRow {
     pub id: i64,
     pub name: String,

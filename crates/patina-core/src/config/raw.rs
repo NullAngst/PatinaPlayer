@@ -49,10 +49,28 @@ pub(super) struct RawCast {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawRemote {
     pub(super) enabled: Option<bool>,
+    pub(super) name: Option<String>,
     pub(super) port: Option<u16>,
     pub(super) code: Option<String>,
+    pub(super) stream_to_controller: Option<bool>,
+    pub(super) pause_when_controlling: Option<bool>,
+    pub(super) control_on_start: Option<String>,
+    #[serde(default)]
+    pub(super) player: Vec<RawPlayer>,
+    /// The one player there was room for before that list.
     pub(super) control: Option<String>,
     pub(super) control_code: Option<String>,
+    pub(super) control_name: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawPlayer {
+    #[serde(default)]
+    pub(super) name: String,
+    pub(super) addr: String,
+    #[serde(default)]
+    pub(super) code: String,
 }
 
 #[derive(Deserialize, Default)]

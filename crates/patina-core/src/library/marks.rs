@@ -11,7 +11,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{Library, Result, bytes_path, now_secs, path_bytes};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum FavKind {
     Folder,
     Album,
@@ -43,7 +43,7 @@ impl FavKind {
 }
 
 /// One favorite.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Favorite {
     pub id: i64,
     pub kind: FavKind,

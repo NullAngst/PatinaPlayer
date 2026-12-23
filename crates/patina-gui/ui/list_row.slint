@@ -89,32 +89,38 @@ export component ListRow inherits Rectangle {
     // lifted, so a fast scroll left several rows lit at once.
     property <bool> hovered: !Ui.touch && (ta.has-hover || root.label-hover || root.note-hover || root.value-hover || root.other-hover);
     // Inside an open Settings group the ground is already the idle
-    // selection color, so hover and selection go a step up from it.
+    // selection color, so hover and selection go a step up from it. The
+    // group's own row is always that step up while it's open.
     property <bool> nested: item.nest > 0;
-    property <color> state-bg: root.nested
-        ? (selected || (root.hovered && item.selectable) ? P.raised : transparent)
+    property <bool> open-group: item.kind == 19 && item.on;
+    property <bool> on-panel: root.nested || root.open-group;
+    property <color> state-bg: root.open-group ? (root.hovered ? P.chip-hover : P.raised)
+        : root.nested ? (selected || (root.hovered && item.selectable) ? P.raised : transparent)
         : (root.dragging ? transparent : (item.playing ? P.playing-bg : (item.marked || root.lifted ? P.raised : (selected ? (focused ? P.raised : P.sel-idle) : (root.hovered && item.selectable ? P.hover : transparent)))));
-    background: root.nested ? transparent : root.state-bg;
+    background: root.on-panel ? transparent : root.state-bg;
     border-radius: 6px * P.round;
     border-width: item.playing && P.kawaii ? 2px : 0px;
     border-color: P.verdigris;
 
-    // An open Settings group's rows sit on one panel in the idle selection
-    // color, its bottom corners rounded under the last row. Hover and
-    // selection are drawn on it, inset, since the row's own background is
+    // An open Settings group sits on one panel in the idle selection
+    // color, which starts behind the group's own row and has its bottom
+    // corners rounded under the last one. Hover and selection are drawn on
+    // it, inset under the group's row, since a row's own background is
     // under the panel.
-    if root.nested: Rectangle {
+    if root.on-panel: Rectangle {
         width: parent.width;
         height: parent.height;
         background: P.sel-idle;
+        border-top-left-radius: root.open-group ? 6px * P.round : 0px;
+        border-top-right-radius: root.open-group ? 6px * P.round : 0px;
         border-bottom-left-radius: item.nest == 2 ? 6px * P.round : 0px;
         border-bottom-right-radius: item.nest == 2 ? 6px * P.round : 0px;
     }
-    if root.nested: Rectangle {
-        x: 4px;
-        y: 2px;
-        width: parent.width - 8px;
-        height: parent.height - 4px;
+    if root.on-panel: Rectangle {
+        x: root.open-group ? 0px : 4px;
+        y: root.open-group ? 0px : 2px;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
         background: root.state-bg;
         border-radius: 6px * P.round;
         border-width: selected && focused ? 1px : 0px;

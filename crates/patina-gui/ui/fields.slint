@@ -12,6 +12,10 @@ export component SpeedMenu inherits Rectangle {
     callback clicked;
     callback set-speed(float);
     callback toggle-trim;
+    function open() {
+        // Nine entries and a line, below.
+        cma.show({ x: ta.mouse-x, y: min(ta.mouse-y, Ui.menu-top(9, 1) - root.absolute-position.y) });
+    }
     cma := ContextMenuArea {
         Menu {
             for v in [0.8, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0]: MenuItem {
@@ -31,7 +35,7 @@ export component SpeedMenu inherits Rectangle {
                 self.running = false;
                 if ta.pressed {
                     ta.held = true;
-                    cma.show({ x: ta.mouse-x, y: ta.mouse-y });
+                    root.open();
                 }
             }
         }
@@ -43,7 +47,7 @@ export component SpeedMenu inherits Rectangle {
                 if e.kind == PointerEventKind.down {
                     self.held = false;
                     if e.button == PointerEventButton.right {
-                        cma.show({ x: self.mouse-x, y: self.mouse-y });
+                        root.open();
                     } else if e.button == PointerEventButton.left && Ui.touch && !root.tap-opens {
                         hold.running = false;
                         hold.running = true;
@@ -57,7 +61,7 @@ export component SpeedMenu inherits Rectangle {
                 if self.held {
                     self.held = false;
                 } else if root.tap-opens {
-                    cma.show({ x: self.mouse-x, y: self.mouse-y });
+                    root.open();
                 } else {
                     root.clicked();
                 }

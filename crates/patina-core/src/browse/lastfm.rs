@@ -42,7 +42,10 @@ fn unix_now() -> i64 {
 
 /// Open a page in the desktop's browser. Tests set PATINA_NO_BROWSER.
 pub fn open_url(url: &str) -> bool {
-    if std::env::var_os("PATINA_NO_BROWSER").is_some() {
+    // It can come from the player being controlled, and xdg-open opens
+    // anything: a file, or whatever another app has put itself up for.
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    if !web || std::env::var_os("PATINA_NO_BROWSER").is_some() {
         return false;
     }
     std::process::Command::new("xdg-open")
@@ -295,6 +298,10 @@ impl Browser {
         for ev in events {
             match ev {
                 ScrobbleEvent::Approve(url) => {
+                    if self.page_for_controller(&url) {
+                        self.note(format!("Approve PatinaPlayer on the Last.fm page: {url}"));
+                        continue;
+                    }
                     let opened = open_url(&url);
                     self.note(if opened {
                         format!("Approve PatinaPlayer on the Last.fm page that just opened. If it didn't: {url}")
@@ -350,6 +357,7 @@ impl Browser {
 
     /// Love the song playing, or stop loving it.
     pub fn toggle_love(&mut self) {
+        far!(self, Love {});
         let Some(info) = self.player.snapshot().track else {
             return self.note("Nothing's playing to love");
         };
@@ -438,6 +446,7 @@ impl Browser {
     // ----- Settings -----
 
     pub fn lastfm_link(&mut self) {
+        far!(self, LastfmLink {});
         let Some(svc) = &self.scrobble else {
             return self.note("Last.fm needs the library (for the scrobble queue)");
         };

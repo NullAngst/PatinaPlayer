@@ -86,9 +86,12 @@ impl App {
             InputPurpose::SetValue { key, .. } => self.change_setting(key, Change::Set(text)),
             InputPurpose::EqPresetName => self.b.eq_save_preset(&text),
             InputPurpose::AmpPresetName => self.b.amp_save_preset(&text),
-            InputPurpose::EqImport => self
-                .b
-                .eq_import(&patina_core::config::expand_tilde(text.trim())),
+            // "~" is a different folder on another device: that one's
+            // expanded there.
+            InputPurpose::EqImport if self.b.is_far() => {
+                self.b.eq_import(std::path::Path::new(&text))
+            }
+            InputPurpose::EqImport => self.b.eq_import(&patina_core::config::expand_tilde(&text)),
             // Enter keeps the results on screen for browsing.
             InputPurpose::Search => {}
             InputPurpose::NewPlaylist { add } => self.b.create_playlist(&text, &add),
@@ -229,6 +232,19 @@ impl App {
                     .b
                     .note("Type the snapserver's address: host or host:port"),
             },
+            InputPurpose::PlayerAddr => {
+                if !text.is_empty() {
+                    match self.b.player_code(&text) {
+                        Some(code) => self.b.call_player(&text, &code, &text),
+                        None => self.ask_player_code(text.clone(), text),
+                    }
+                }
+            }
+            InputPurpose::PlayerCode { addr, name } => {
+                if !text.is_empty() {
+                    self.b.call_player(&addr, &text, &name);
+                }
+            }
             InputPurpose::Sleep => {
                 if self.b.set_sleep_text(&text).is_err() {
                     // Keep the box up to fix it; the note says what's wrong.

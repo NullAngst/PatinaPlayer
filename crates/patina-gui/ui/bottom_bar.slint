@@ -2,10 +2,12 @@
 // seek bar, volume, and the badges for the sound chain (limiter, EQ,
 // amp, gain, format), the output device, casting and the sleep timer.
 
-import { Badge, Chip, IconButton, PeekArea, SleepButton, Tip } from "controls.slint";
+import { Badge, Chip, IconButton, PeekArea, RemoteLine, SleepButton, Tip } from "controls.slint";
 import { Cover } from "cover.slint";
 import { Bar, SpeedMenu } from "fields.slint";
 import { FilledIcon, Icons, P, Tint, Ui } from "theme.slint";
+import { VolumeState } from "types.slint";
+import { VolumeLine } from "volume.slint";
 
 export component BottomBar inherits Rectangle {
     callback amp-chip();
@@ -43,6 +45,8 @@ export component BottomBar inherits Rectangle {
     in property <string> np-title;
     callback output-clicked();
     in property <string> output-label;
+    // This device's own volume, while one is controlled.
+    in property <VolumeState> own-volume;
     callback play-pause();
     in property <bool> playing;
     in property <float> position;
@@ -50,9 +54,12 @@ export component BottomBar inherits Rectangle {
     callback queue-button();
     in property <bool> queue-panel;
     in property <string> remaining;
+    // The device being controlled, while one is.
+    in property <string> remote-name;
     in property <int> repeat;
     in property <string> resample-label;
     callback seek(float);
+    callback set-own-volume(float);
     callback set-volume(float);
     in property <bool> shuffle;
     callback sleep-act(string);
@@ -67,6 +74,7 @@ export component BottomBar inherits Rectangle {
     in property <bool> tight;
     in property <bool> tiny;
     callback toggle-mute();
+    callback toggle-own-mute();
     callback toggle-shuffle();
     callback trim-toggle();
     in property <float> volume;
@@ -83,19 +91,29 @@ export component BottomBar inherits Rectangle {
     // The transport's five buttons are 212px.
     property <length> np-min: 160px;
     property <length> t-min: 220px;
-    // The controls that always stay: lyrics, queue, mute and
-    // the volume slider.
-    property <length> keep-w: Ui.touch ? 3 * 36px + 40px + 3 * 8px : 3 * 36px + 96px + 40px + 4 * 8px;
-    // One row, short of room for the badges: leave out the ones
-    // that are only status, or open what the sidebar opens too.
-    // Measured on the badges as they'd be (the probe below),
-    // since what's on screen is what this decides.
-    out property <bool> lean: !root.tight && self.width < 2 * bp + np-min + 2 * gap + t-min + keep-w + probe.preferred-width + 8px;
+    // The volume slider.
+    property <length> volume-w: root.tight ? 80px : 96px;
+    // The controls that always stay: cast, the sleep timer, lyrics, queue,
+    // mute and the volume slider.
+    property <length> keep-w: Ui.touch ? 5 * 36px + 40px + 5 * 8px : 5 * 36px + 96px + 40px + 6 * 8px;
+    // What one row has for them and the badges.
+    property <length> room: self.width - 2 * bp - np-min - 2 * gap - t-min;
+    // The output chip is there, and the least it takes: its name is cut
+    // short before anything else gives way, so a long one changes nothing.
+    property <bool> has-output: root.output-label != "" && !root.compact && !root.minimal;
+    property <length> output-min: 80px;
+    // One row, short of room: first the format goes and the output is only
+    // its icon. Measured on what they'd take (the probes below), since
+    // what's on screen is what this decides.
+    property <bool> brief: !root.tight && room < keep-w + status.preferred-width + facts.preferred-width + 16px;
+    // Then the badges that are only status, or open what the sidebar opens
+    // too.
+    out property <bool> lean: !root.tight && room < keep-w + status.preferred-width + (has-output ? 47px : 0px) + 8px;
     // Two rows on a tight window, or when one row still won't
     // fit what's left.
-    out property <bool> two-row: root.tight || self.width < 2 * bp + np-min + 2 * gap + t-min + rgt.preferred-width;
+    out property <bool> two-row: root.tight || room < rgt.min-width;
     // Controls on the right: as wide as they need, within reason.
-    property <length> rw: min(rgt.preferred-width, self.width * 0.6);
+    property <length> rw: max(rgt.min-width, min(rgt.preferred-width, self.width * 0.6));
     // One row: the transport sits in the middle where it fits,
     // and moves right of center when the now-playing side needs room.
     // two-row makes sure np-min and t-min always fit.
@@ -104,9 +122,9 @@ export component BottomBar inherits Rectangle {
     property <length> row-h: two-row ? 66px : self.height;
     Rectangle { height: 1px; y: 0; background: P.border; }
 
-    // Never shown: the badges a lean bar leaves out, laid out
-    // as they would be, for their width.
-    probe := HorizontalLayout {
+    // Never shown: what a lean bar leaves out, and what a brief one does,
+    // laid out as they would be, for their width.
+    status := HorizontalLayout {
         visible: false;
         spacing: 8px;
         if root.speed-label != "": Badge { text: root.speed-label; }
@@ -115,6 +133,13 @@ export component BottomBar inherits Rectangle {
         if !root.minimal: Badge { text: "EQ"; }
         if !root.minimal: Badge { text: "AMP"; }
         if root.level-label != "" && !root.minimal: Badge { text: root.level-label; }
+    }
+    facts := HorizontalLayout {
+        visible: false;
+        spacing: 8px;
+        if root.badge != "" && !root.compact && !root.minimal: Badge { text: root.badge; }
+        if root.resample-label != "" && !root.compact && !root.minimal: Badge { text: root.resample-label; }
+        if root.has-output: Rectangle { width: root.output-min; }
     }
 
         // Now playing.
@@ -161,6 +186,7 @@ export component BottomBar inherits Rectangle {
                         color: root.has-track ? P.text : P.muted;
                         PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
                     }
+                    if !root.has-track && root.remote-name != "": RemoteLine { text: "on " + root.remote-name; font-size: 12px; }
                     Text { text: root.np-sub; overflow: elide; font-size: 12px; color: P.muted; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
                     if root.status-line != "": Text {
                         text: root.status-line;
@@ -415,17 +441,19 @@ export component BottomBar inherits Rectangle {
                     clicked => { root.level-clicked(); }
                 }
             }
-            if root.badge != "" && !root.compact && !root.minimal: Badge {
+            if root.badge != "" && !root.compact && !root.brief && !root.minimal: Badge {
                 y: (parent.height - self.height) / 2;
                 text: root.badge;
             }
-            if root.resample-label != "" && !root.compact && !root.minimal: Badge {
+            if root.resample-label != "" && !root.compact && !root.brief && !root.minimal: Badge {
                 y: (parent.height - self.height) / 2;
                 text: root.resample-label;
                 fg: P.copper;
             }
-            if root.output-label != "" && !root.compact && !root.minimal: Chip {
+            if root.has-output: Chip {
+                min-width: min(self.preferred-width, root.output-min);
                 y: (parent.height - self.height) / 2;
+                icon-only: root.brief;
                 icon: Icons.output;
                 text: root.output-label;
                 clicked => { root.output-clicked(); }
@@ -472,47 +500,49 @@ export component BottomBar inherits Rectangle {
                 active: root.queue-panel;
                 clicked => { root.queue-button(); root.refocus(); }
             }
-            // Desktop: the button mutes and the slider sits beside
-            // it. Touch: the button opens a tall slider, since a
-            // short sideways one is too fiddly for a finger.
-            if !root.tiny: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: root.muted ? Icons.muted : Icons.volume;
-                tip: Ui.touch ? "Volume" : (root.muted ? "Unmute" : "Mute");
-                active: Ui.touch ? root.volume-open : root.muted;
-                clicked => {
-                    if Ui.touch {
-                        root.volume-open = !root.volume-open;
-                    } else {
-                        root.toggle-mute();
-                    }
-                    root.refocus();
+            // Desktop: the button mutes and the slider sits beside it. This
+            // device's own is on top while another player is controlled.
+            if !Ui.touch && !root.tiny: VerticalLayout {
+                alignment: center;
+                if root.remote-name != "": VolumeLine {
+                    volume: root.own-volume;
+                    on-device: " on this device";
+                    bar-width: root.volume-w;
+                    button: 30px;
+                    set-volume(v) => { root.set-own-volume(v); }
+                    toggle-mute => { root.toggle-own-mute(); root.refocus(); }
+                }
+                VolumeLine {
+                    volume: { level: root.volume, locked: root.volume-locked, muted: root.muted };
+                    remote: root.remote-name != "";
+                    on-device: self.remote ? " on " + root.remote-name : "";
+                    bar-width: root.volume-w;
+                    button: self.remote ? 30px : 36px;
+                    set-volume(v) => { root.set-volume(v); }
+                    toggle-mute => { root.toggle-mute(); root.refocus(); }
                 }
             }
-            if !Ui.touch && !root.tiny: Bar {
-                width: root.tight ? 80px : 96px;
+            // Touch: the button opens a tall slider, since a short sideways
+            // one is too fiddly for a finger.
+            if Ui.touch && !root.tiny: IconButton {
                 y: (parent.height - self.height) / 2;
-                label: root.volume-locked ? "Volume, fixed at 100% for bit-perfect" : "Volume";
-                value: root.volume-locked ? 1.0 : root.volume;
-                enabled: !root.volume-locked;
-                fill: root.muted ? P.wave : (P.kawaii ? P.mint : P.verdigris);
-                knob: 12px;
-                live: true;
-                changed(v) => { root.set-volume(v); }
+                icon: root.muted ? Icons.muted : Icons.volume;
+                tip: "Volume";
+                active: root.volume-open;
+                clicked => { root.volume-open = !root.volume-open; root.refocus(); }
             }
-            if !root.tiny: Rectangle {
+            if Ui.touch && !root.tiny: Rectangle {
                 width: 40px;
                 Text {
                     width: parent.width;
                     height: parent.height;
                     text: root.volume-pct;
-                    horizontal-alignment: Ui.touch ? left : right;
                     vertical-alignment: center;
                     font-family: P.mono;
                     font-size: 11.5px;
                     color: root.muted ? P.wave : P.muted;
                 }
-                if Ui.touch: TouchArea {
+                TouchArea {
                     clicked => { root.volume-open = !root.volume-open; root.refocus(); }
                 }
             }

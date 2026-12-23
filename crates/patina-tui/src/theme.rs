@@ -22,7 +22,14 @@ pub struct Theme {
     pub copper: Color,
     pub copper_dim: Color,
     pub wave_raw: Color,
+    /// Controlling another player: orange whatever the theme, so it stands
+    /// out the same way in all of them.
+    pub remote: Color,
 }
+
+const REMOTE: (u8, u8, u8) = (0xf5, 0x92, 0x3e);
+/// The same on a light background, dark enough to read.
+const REMOTE_ON_LIGHT: (u8, u8, u8) = (0xc2, 0x56, 0x0c);
 
 type Palette = [(u8, u8, u8); 11];
 
@@ -132,14 +139,15 @@ impl Theme {
             Kind::Dark | Kind::System => &DARK,
             Kind::Oled => &OLED,
         };
-        let c = |i: usize| {
-            let (r, g, b) = pal[i];
+        let color = |(r, g, b): (u8, u8, u8)| {
             if truecolor {
                 Color::Rgb(r, g, b)
             } else {
                 Color::Indexed(nearest_256(r, g, b))
             }
         };
+        let c = |i: usize| color(pal[i]);
+        let light = matches!(kind, Kind::Light | Kind::KawaiiLight);
         Self {
             kind,
             bg: c(0),
@@ -153,6 +161,7 @@ impl Theme {
             copper: c(8),
             copper_dim: c(9),
             wave_raw: c(10),
+            remote: color(if light { REMOTE_ON_LIGHT } else { REMOTE }),
         }
     }
 }

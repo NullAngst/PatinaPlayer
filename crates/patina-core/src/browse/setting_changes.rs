@@ -7,6 +7,13 @@ impl Browser {
     /// Apply a change from the Settings view: write it to config.toml
     /// (comments kept) and put it into effect now where that's possible.
     pub fn change_setting(&mut self, key: &Key, change: Change) {
+        far!(
+            self,
+            ChangeSetting {
+                key: key.clone(),
+                change
+            }
+        );
         if key.is_eq() {
             return self.change_eq(key, change);
         }
@@ -274,7 +281,14 @@ impl Browser {
                 ) => self.change_lastfm_setting(key, &new)?,
                 (Key::IpodFormat, _) => self.change_ipod_setting(&new)?,
                 (
-                    Key::CastSnapcast | Key::RemoteEnabled | Key::RemoteCode | Key::ControlAnother,
+                    Key::CastSnapcast
+                    | Key::RemoteEnabled
+                    | Key::PlayerName
+                    | Key::RemoteCode
+                    | Key::ControlAnother
+                    | Key::ControlOnStart
+                    | Key::RemoteStream
+                    | Key::RemotePause,
                     _,
                 ) => self.change_cast_setting(key, &new)?,
                 (Key::CaFile | Key::TrustPhoneCerts, _) => {

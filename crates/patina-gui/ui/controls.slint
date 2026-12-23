@@ -57,6 +57,16 @@ export component PeekArea inherits TouchArea {
     }
 }
 
+// Over a page's title while another player is controlled: what the page
+// does, and on which device.
+export component RemoteLine inherits Text {
+    color: P.remote;
+    font-size: 12.5px;
+    font-weight: 600;
+    overflow: elide;
+    PeekArea { full: root.text; cut: root.preferred-width > root.width + 0.5px; }
+}
+
 // ----- Data from Rust -----
 
 // A tooltip with the window's own look, for buttons that only show an
@@ -84,6 +94,8 @@ export component IconButton inherits Rectangle {
     in property <bool> active: false;
     // The color it lights up in when active.
     in property <color> tint: P.verdigris;
+    // And the one it has when it isn't.
+    in property <color> idle: P.muted;
     in property <bool> enabled: true;
     in property <length> icon-size: 18px;
     in property <string> tip;
@@ -101,14 +113,14 @@ export component IconButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         d: icon;
         size: icon-size;
-        stroke: !enabled ? P.border : (active ? root.tint : (ta.has-hover ? P.text : P.muted));
+        stroke: !enabled ? P.border : (active ? root.tint : (ta.has-hover ? P.text : root.idle));
     }
     if filled: FilledIcon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         d: icon;
         size: icon-size;
-        fill: !enabled ? P.border : (active ? root.tint : (ta.has-hover ? P.text : P.muted));
+        fill: !enabled ? P.border : (active ? root.tint : (ta.has-hover ? P.text : root.idle));
     }
     ta := TouchArea {
         mouse-cursor: enabled ? pointer : default;
@@ -382,6 +394,8 @@ export component SleepButton inherits Rectangle {
     // A live stream has no end, so no "End of this song".
     in property <bool> live;
     callback act(string);
+    // How many the menu has, for its height. Keep in step with it.
+    property <int> entries: 6 + (root.live ? 0 : 1) + (root.active ? 2 : 0);
     width: 36px;
     height: 36px;
     scm := ContextMenuArea {
@@ -402,7 +416,7 @@ export component SleepButton inherits Rectangle {
             icon: Icons.sleep;
             tip: root.active ? "Sleep timer: " + root.label : "Sleep timer";
             active: root.active;
-            clicked => { scm.show({ x: 0px, y: 0px }); }
+            clicked => { scm.show({ x: 0px, y: min(0px, Ui.menu-top(root.entries, root.active ? 2 : 0) - root.absolute-position.y) }); }
         }
     }
 }

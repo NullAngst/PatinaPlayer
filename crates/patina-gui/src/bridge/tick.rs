@@ -16,6 +16,7 @@ impl State {
                 self.follow = true;
             }
         }
+        self.controlling_tick(ui);
         self.snap = self.b.player.snapshot();
         // Answers from the system's text dialogs first, so what they change
         // shows in this same tick.
@@ -25,12 +26,12 @@ impl State {
         self.poll_eq_pick(ui);
         self.poll_import_pick(ui);
         for id in platform::take_media_ids() {
-            self.b.auto_play(&id);
+            self.home_mut().auto_play(&id);
             self.follow = true;
         }
         for a in platform::take_outside_actions() {
             match a.as_str() {
-                "love" => self.b.toggle_love(),
+                "love" => self.heard_mut().toggle_love(),
                 // Android's Back, from its callback: it goes through the
                 // window as the Back key, so a dialog, the drawer or a
                 // panel closes first, as with the key.
@@ -55,7 +56,7 @@ impl State {
                 _ => {}
             }
         }
-        platform::set_now_loved(self.b.loved_now);
+        platform::set_now_loved(self.heard().loved_now);
         if let Some(found) = self.b.take_dlna_found() {
             self.open_dlna(ui, found);
         }
@@ -73,7 +74,7 @@ impl State {
                 .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
         {
             self.system_checked = Some(Instant::now());
-            let colors = platform::system_colors();
+            let colors = self.system_colors();
             if self.system_shown.as_ref() != Some(&colors) {
                 let (pal, light) = crate::system_theme::palette(colors.as_ref());
                 ui.global::<P>().set_system(pal);
@@ -87,8 +88,13 @@ impl State {
             // The sidebar's Japanese names and the album kicker change too.
             self.last_gen = u64::MAX;
         }
-        self.sync_widget_colors(ui);
+        if self.home.is_none() {
+            self.sync_widget_colors(ui);
+        }
         self.other_devices_tick(ui);
+        for t in self.b.take_new_covers() {
+            self.forget_cover(&t);
+        }
         let art_arrived = self.art.collect();
         let qv = self.b.player.queue().version;
         let gen_changed = self.b.generation() != self.last_gen;
@@ -127,6 +133,9 @@ impl State {
         // come into view or leave it.
         self.update_row_art(ui, art_arrived);
         self.update_queue_art(ui, art_arrived);
+        if art_arrived {
+            self.update_hero_art(ui);
+        }
         self.sync_grid(ui);
         self.sync_playback(ui);
         self.sync_backdrop(ui);

@@ -82,14 +82,29 @@ snapcast = ""
 
 [remote]
 # Let PatinaPlayer on a phone or another computer on this network control
-# this one: what's playing, volume, the queue. Off until you turn it on.
+# this one, all of it. Off until you turn it on.
 enabled = false
+# What this player is called on the other device, whichever controls the
+# other. Empty for the device's own name, or its hostname.
+name = ""
 port = 7373
-# The code the other player asks for. Made up when you first turn this on.
+# The code the other player asks for, and what encrypts all they say to
+# each other. Made up when you first turn this on.
 code = ""
-# The player this one last controlled, and its code. Set from the app.
-control = ""
-control_code = ""
+# When another player starts controlling this one, play on that one instead
+# of here. "Play on" in the app changes it at any time.
+stream_to_controller = false
+# Pause this one's own music while it controls another player.
+pause_when_controlling = false
+# Control another player as soon as the app starts: the address of one of
+# those below. Empty for none.
+control_on_start = ""
+# The players this one has controlled, the last one first, to pick again
+# without their code. The app keeps this list.
+# [[remote.player]]
+# name = "Living room"
+# addr = "192.168.1.5:7373"
+# code = "12345678"
 
 [network]
 # A PEM file with your own certificate authority, for servers whose HTTPS

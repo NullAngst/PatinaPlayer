@@ -42,6 +42,7 @@ impl Browser {
 
     /// Enter on the selected row: open it, or play it in context.
     pub fn activate(&mut self) -> Activated {
+        far!(self, Activate {});
         let Some(item) = self.selected_item() else {
             return Activated::Nothing;
         };

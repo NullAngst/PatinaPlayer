@@ -9,6 +9,10 @@
 //!   a body at whatever the caller allows.
 //! - At most `max_conns` connections at once. One more gets a 503 and is
 //!   closed, instead of another thread.
+//!
+//! A [`Conn`] can take one request after another, for a client that has
+//! many: a new connection for each takes several trips over the network,
+//! and up to [`ACCEPT_EVERY`] to be noticed.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
@@ -21,6 +25,13 @@ use std::time::{Duration, Instant};
 pub const DEADLINE: Duration = Duration::from_secs(10);
 /// The request line and every header, together.
 pub const HEAD_MAX: usize = 16 * 1024;
+/// How often a listener is looked at for a new connection.
+const ACCEPT_EVERY: Duration = Duration::from_millis(50);
+/// How often a connection waiting for its next request looks whether the
+/// server has stopped.
+const STOP_EVERY: Duration = Duration::from_secs(1);
+/// How long to wait for a client to close its end.
+const PART: Duration = Duration::from_secs(1);
 /// Headers past this many are a client up to no good.
 const MAX_HEADERS: usize = 100;
 
@@ -29,6 +40,8 @@ pub struct Request {
     pub method: String,
     /// The path, with the query string cut off.
     pub path: String,
+    /// The query string: what's after the "?".
+    pub query: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
@@ -41,62 +54,190 @@ impl Request {
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
     }
+
+    /// A value from the query string. As bytes, since it can be a file's
+    /// name.
+    pub fn param(&self, name: &str) -> Option<Vec<u8>> {
+        self.query
+            .split('&')
+            .filter_map(|p| p.split_once('='))
+            .find(|(k, _)| *k == name)
+            .map(|(_, v)| percent_decode(v))
+    }
+
+    /// The client is done after this one.
+    fn last(&self) -> bool {
+        self.header("connection")
+            .is_some_and(|c| c.eq_ignore_ascii_case("close"))
+    }
+}
+
+/// A query string's value, as it was before [`percent_encode`].
+fn percent_decode(v: &str) -> Vec<u8> {
+    let b = v.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%')
+            .then(|| v.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(c) => {
+                out.push(c);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Bytes as a query string's value: everything but letters, digits and a
+/// few marks as "%" and two hex digits.
+pub fn percent_encode(v: &[u8]) -> String {
+    let mut out = String::with_capacity(v.len());
+    for &c in v {
+        if c.is_ascii_alphanumeric() || b"-._~/".contains(&c) {
+            out.push(char::from(c));
+        } else {
+            out.push_str(&format!("%{c:02X}"));
+        }
+    }
+    out
 }
 
 /// Read one request from `sock`, taking a body of up to `body_max`
 /// bytes. None for anything malformed, too big or too slow.
 pub fn read_request(sock: &TcpStream, body_max: usize) -> Option<Request> {
-    let start = Instant::now();
-    let mut r = BufReader::new(Deadline { sock, start });
-    let mut head_left = HEAD_MAX;
-    let mut line = |r: &mut BufReader<Deadline>| -> Option<String> {
-        let mut buf = Vec::new();
-        let n = r
-            .by_ref()
-            .take(head_left as u64)
-            .read_until(b'\n', &mut buf)
-            .ok()?;
-        if n == 0 || !buf.ends_with(b"\n") {
-            // Closed early, or the head ran past HEAD_MAX.
-            return None;
-        }
-        head_left -= n;
-        String::from_utf8(buf).ok()
-    };
-    let first = line(&mut r)?;
-    let mut parts = first.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.split('?').next()?.to_string();
-    let mut headers = Vec::new();
-    loop {
-        let l = line(&mut r)?;
-        let l = l.trim_end_matches(['\r', '\n']);
-        if l.is_empty() {
-            break;
-        }
-        if headers.len() == MAX_HEADERS {
-            return None;
-        }
-        if let Some((k, v)) = l.split_once(':') {
-            headers.push((k.trim().to_string(), v.trim().to_string()));
-        }
-    }
-    let mut req = Request {
-        method,
-        path,
-        headers,
-        body: Vec::new(),
-    };
-    let len: usize = match req.header("content-length") {
-        Some(v) => v.parse().ok()?,
-        None => 0,
-    };
-    if len > body_max {
-        return None;
-    }
-    req.body = vec![0; len];
-    r.read_exact(&mut req.body).ok()?;
+    let mut c = Conn::new(sock);
+    let mut req = c.head()?;
+    c.body(&mut req, body_max)?;
     Some(req)
+}
+
+/// A connection, read one request at a time.
+pub struct Conn<'a> {
+    r: BufReader<Deadline<'a>>,
+}
+
+impl<'a> Conn<'a> {
+    pub fn new(sock: &'a TcpStream) -> Self {
+        let start = Instant::now();
+        Self {
+            r: BufReader::new(Deadline { sock, start }),
+        }
+    }
+
+    /// Wait up to `idle` for the next request to begin. False when it's
+    /// over: closed, idle too long, or `stop` was set.
+    pub fn wait(&mut self, idle: Duration, stop: &AtomicBool) -> bool {
+        let start = Instant::now();
+        let sock = self.r.get_ref().sock;
+        while self.r.buffer().is_empty() {
+            if stop.load(Ordering::Relaxed) || start.elapsed() >= idle {
+                return false;
+            }
+            if sock.set_read_timeout(Some(STOP_EVERY)).is_err() {
+                return false;
+            }
+            match sock.peek(&mut [0u8; 1]) {
+                Ok(0) => return false,
+                Ok(_) => break,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
+                    ) => {}
+                Err(_) => return false,
+            }
+        }
+        !stop.load(Ordering::Relaxed)
+    }
+
+    /// The next request, but for its body: who's asking is checked before
+    /// taking that in. The whole request has [`DEADLINE`] from here.
+    pub fn head(&mut self) -> Option<Request> {
+        self.r.get_mut().start = Instant::now();
+        let r = &mut self.r;
+        let mut head_left = HEAD_MAX;
+        let mut line = |r: &mut BufReader<Deadline>| -> Option<String> {
+            let mut buf = Vec::new();
+            let n = r
+                .by_ref()
+                .take(head_left as u64)
+                .read_until(b'\n', &mut buf)
+                .ok()?;
+            if n == 0 || !buf.ends_with(b"\n") {
+                // Closed early, or the head ran past HEAD_MAX.
+                return None;
+            }
+            head_left -= n;
+            String::from_utf8(buf).ok()
+        };
+        let first = line(r)?;
+        let mut parts = first.split_whitespace();
+        let method = parts.next()?.to_string();
+        let target = parts.next()?;
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let mut headers = Vec::new();
+        loop {
+            let l = line(r)?;
+            let l = l.trim_end_matches(['\r', '\n']);
+            if l.is_empty() {
+                break;
+            }
+            if headers.len() == MAX_HEADERS {
+                return None;
+            }
+            if let Some((k, v)) = l.split_once(':') {
+                headers.push((k.trim().to_string(), v.trim().to_string()));
+            }
+        }
+        Some(Request {
+            method,
+            path: path.to_string(),
+            query: query.to_string(),
+            headers,
+            body: Vec::new(),
+        })
+    }
+
+    /// And its body, of up to `max` bytes.
+    pub fn body(&mut self, req: &mut Request, max: usize) -> Option<()> {
+        let len: usize = match req.header("content-length") {
+            Some(v) => v.parse().ok()?,
+            None => 0,
+        };
+        if len > max {
+            return None;
+        }
+        req.body = vec![0; len];
+        self.r.read_exact(&mut req.body).ok()
+    }
+}
+
+/// End a connection whose last request may not have been read whole. Just
+/// closing it then throws the answer away before the client has it.
+pub fn part(mut sock: &TcpStream) {
+    if sock.shutdown(std::net::Shutdown::Write).is_err() {
+        return;
+    }
+    let start = Instant::now();
+    let mut left = HEAD_MAX * 4;
+    let mut buf = [0u8; 4096];
+    while left > 0 && start.elapsed() < PART {
+        let _ = sock.set_read_timeout(Some(PART));
+        match sock.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => left = left.saturating_sub(n),
+        }
+    }
 }
 
 /// Reads from the socket with what's left of [`DEADLINE`] as the timeout.
@@ -119,13 +260,46 @@ impl Read for Deadline<'_> {
 
 /// A whole response, then the connection closes.
 pub fn respond(sock: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
-    let head = format!(
+    let _ = write_response(sock, status, kind, "Connection: close\r\n", body);
+}
+
+/// A whole response to one request of a [`Conn`]. With `stay`, the
+/// connection can be used again; without, the client is told it can't, or
+/// its next request would go to one that's closed. True if it stays open.
+pub fn respond_and_stay(
+    mut sock: &TcpStream,
+    req: &Request,
+    stay: bool,
+    status: &str,
+    kind: &str,
+    body: &[u8],
+) -> bool {
+    let stay = stay && !req.last();
+    let extra = if stay {
+        "Connection: keep-alive\r\n"
+    } else {
+        "Connection: close\r\n"
+    };
+    write_response(&mut sock, status, kind, extra, body).is_ok() && stay
+}
+
+/// In one write: a small body on its own after the head would wait for the
+/// other side to say it got that, which it puts off for 40 ms.
+fn write_response(
+    sock: &mut impl Write,
+    status: &str,
+    kind: &str,
+    extra: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let mut out = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+         Cache-Control: no-store\r\n{extra}\r\n",
         body.len()
-    );
-    let _ = sock.write_all(head.as_bytes());
-    let _ = sock.write_all(body);
+    )
+    .into_bytes();
+    out.extend_from_slice(body);
+    sock.write_all(&out)
 }
 
 /// Accept connections on `listener` until `stop` is set, each on a thread
@@ -169,7 +343,7 @@ pub fn serve(
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(50));
+                        std::thread::sleep(ACCEPT_EVERY);
                     }
                     Err(e) => {
                         log::warn!("{name}: accept failed: {e}");
@@ -210,6 +384,43 @@ mod tests {
         assert_eq!(r.path, "/api/cmd");
         assert_eq!(r.header("x-code"), Some("12"));
         assert_eq!(r.body, b"body");
+    }
+
+    #[test]
+    fn takes_one_request_after_another() {
+        let (mut c, s) = pair();
+        c.write_all(b"GET /a HTTP/1.1\r\n\r\nPOST /b HTTP/1.1\r\nContent-Length: 2\r\n\r\nhi")
+            .unwrap();
+        let stop = AtomicBool::new(false);
+        let mut conn = Conn::new(&s);
+        assert!(conn.wait(Duration::from_secs(1), &stop));
+        assert_eq!(conn.head().unwrap().path, "/a");
+        assert!(conn.wait(Duration::from_secs(1), &stop));
+        let mut b = conn.head().unwrap();
+        conn.body(&mut b, 64).unwrap();
+        assert_eq!((b.path.as_str(), b.body.as_slice()), ("/b", &b"hi"[..]));
+        // Nothing more comes.
+        assert!(!conn.wait(Duration::from_millis(10), &stop));
+        drop(c);
+        assert!(!conn.wait(Duration::from_secs(5), &stop));
+    }
+
+    #[test]
+    fn any_file_name_fits_in_a_query() {
+        let name = b"/music/Bj\xf6rk & co/100% = \"Yes\"?.flac";
+        let (mut c, s) = pair();
+        c.write_all(
+            format!(
+                "GET /art?size=9&path={} HTTP/1.1\r\n\r\n",
+                percent_encode(name)
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let r = read_request(&s, 0).unwrap();
+        assert_eq!(r.param("path").unwrap(), name);
+        assert_eq!(r.param("size").unwrap(), b"9");
+        assert_eq!(r.param("nope"), None);
     }
 
     #[test]

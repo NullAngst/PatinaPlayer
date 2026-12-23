@@ -40,7 +40,7 @@ pub struct HwDevice {
 }
 
 /// What the bit-perfect output is doing, for the badge and Settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExclusiveInfo {
     pub device: String,
     /// The ALSA sample format in use: "S24_3LE".

@@ -20,6 +20,11 @@ pub fn hex<const N: usize>() -> String {
     hex::encode(bytes::<N>())
 }
 
+/// A random number.
+pub fn number() -> u64 {
+    u64::from_le_bytes(bytes())
+}
+
 /// `len` random decimal digits, every digit equally likely.
 pub fn digits(len: usize) -> String {
     let mut out = String::with_capacity(len);

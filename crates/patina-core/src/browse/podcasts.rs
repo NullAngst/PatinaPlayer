@@ -5,6 +5,12 @@ use super::*;
 
 impl Browser {
     pub fn subscribe(&mut self, url: &str) {
+        far!(
+            self,
+            Subscribe {
+                url: url.to_string()
+            }
+        );
         let url = url.trim().to_string();
         if url.is_empty() {
             return;
@@ -26,6 +32,12 @@ impl Browser {
     }
 
     pub fn unsubscribe(&mut self, url: &str) {
+        far!(
+            self,
+            Unsubscribe {
+                url: url.to_string()
+            }
+        );
         if url.starts_with(crate::remote::SCHEME) {
             return self.note("That podcast comes from your server; unsubscribe from it there");
         }
@@ -47,6 +59,7 @@ impl Browser {
 
     /// Start a download, or cancel the one running or queued.
     pub fn toggle_download(&mut self, e: &EpisodeRow) {
+        far!(self, ToggleDownload { e: e.clone() });
         let Some(cache) = &self.cache else {
             return self.error("Downloads need the library");
         };
@@ -72,6 +85,7 @@ impl Browser {
     }
 
     pub fn delete_download(&mut self, id: i64) {
+        far!(self, DeleteDownload { id });
         if let Some(lib) = &self.lib {
             match crate::podcast::delete_download(lib, id) {
                 Ok(()) => self.note("Download deleted"),
@@ -83,6 +97,7 @@ impl Browser {
     }
 
     pub fn toggle_played(&mut self, e: &EpisodeRow) {
+        far!(self, TogglePlayed { e: e.clone() });
         if let Some(lib) = &self.lib
             && let Err(err) = lib.set_episode_played(e.id, !e.played)
         {
@@ -99,6 +114,7 @@ impl Browser {
     }
 
     pub fn set_podcast_playback(&mut self, tempo: f64, trim: bool) {
+        far!(self, SetPodcastPlayback { tempo, trim });
         let tempo = ((tempo * 10.0).round() / 10.0).clamp(0.5, 3.0);
         self.player.send(Command::SetPodcastPlayback {
             tempo,
@@ -114,6 +130,7 @@ impl Browser {
     }
 
     pub fn nudge_tempo(&mut self, d: f64) {
+        far!(self, NudgeTempo { d });
         let t = self.podcast_tempo + d;
         self.set_podcast_playback(t, self.podcast_trim);
         let t = self.podcast_tempo;
@@ -121,6 +138,7 @@ impl Browser {
     }
 
     pub fn toggle_trim(&mut self) {
+        far!(self, ToggleTrim {});
         let trim = !self.podcast_trim;
         self.set_podcast_playback(self.podcast_tempo, trim);
         self.note(if trim {

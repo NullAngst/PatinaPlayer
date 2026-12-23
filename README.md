@@ -177,11 +177,18 @@ It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` o
 
 ### Other devices
 
-- **Play on** another device: the cast button on the bottom bar or on Now Playing, or the last entry in the output picker (Ctrl+T in the terminal app, which then shows where it's playing in the status bar). It lists Chromecasts, DLNA renderers (network speakers, AV receivers, TVs, Kodi) and Snapcast servers found on the network. The sound still comes from this app's player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades all carry on. Chromecasts and DLNA renderers fetch it from the app as a live 48 kHz WAV stream; a snapserver gets it over TCP. Pick This device to come back.
+- **Play on** another device: the cast button on the bottom bar or on Now Playing, or the last entry in the output picker (Ctrl+T in the terminal app, which then shows where it's playing in the status bar). It lists Chromecasts, DLNA renderers (network speakers, AV receivers, TVs, Kodi) and Snapcast servers found on the network, and while another player is controlling this one, that player too. The sound still comes from this app's player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades all carry on. Chromecasts and DLNA renderers fetch it from the app as a live 48 kHz WAV stream; a snapserver gets it over TCP. Pick This device to come back.
 - For Snapcast, nothing has to change on the snapserver. When you pick it, PatinaPlayer asks the snapserver over its control API (port 1705, or 1780) for a TCP source on port 4953 and adds one called "Patina" if there isn't one, then checks it can connect, and says what's wrong if it can't. Then turn rooms on from the Snapcast page (below), or set them to the Patina stream in Snapweb or the Snapcast app. A source added that way lasts until the snapserver restarts, and PatinaPlayer adds it again the next time. To keep it for good, put `source = tcp://0.0.0.0:4953?name=Patina&mode=server` in the `[stream]` section of the `snapserver.conf` the snapserver actually reads (in Docker, the one mounted into the container), and publish port 4953 if it runs in Docker. A snapserver that doesn't announce itself goes in by address, from the same list or the Snapcast page.
 - **Listening to Snapcast**: the Snapcast page also lists the snapserver's streams (all but Patina's own). Listen here plays one on this device and puts it in Radio as a station, `snapcast://host:1704/<stream>`, to come back to. PatinaPlayer connects as one more snapclient and plays what the server sends: FLAC, Ogg, PCM or Opus. It doesn't keep in step with the rooms the way a real snapclient does, so it runs about a buffer's length (a second, by default) ahead of them, and Snapweb's volume for it does nothing; the app's own volume does. It shows in Snapweb as "<your machine> (PatinaPlayer)" and never in PatinaPlayer's own room list, so it can't end up playing itself. Playing to a snapserver and listening to it at once would loop the sound, so Listen here stops playing to that one first. Icecast is the other way round from Snapcast: an Icecast server is something you listen to, so it's under Sources.
 - **Snapcast rooms**: the Snapcast page lists the snapclients the snapserver knows. Turn one on and PatinaPlayer plays in that room, with nothing else changing: a room that shares a Snapcast group with others is moved into a group of its own first, so the others keep what they were playing. Turning it off puts it back on the stream it had. If the snapserver has no stream but Patina's, PatinaPlayer adds a silent one called "Patina-idle" (a TCP source on port 4954 that nothing sends to) and parks the room there, so its own volume and mute stay as they were. Like the Patina stream, it lasts until the snapserver restarts. Each room has its own volume there too. Turning the first room on starts playing on that snapserver if PatinaPlayer isn't already. It all goes through the snapserver's control API (`Group.SetClients`, `Group.SetStream`, `Client.SetVolume`).
-- **Remote control**: turn it on in Settings, Other devices, and PatinaPlayer on a phone (or another computer) on the same network can steer this one: the song, its cover, play, pause, skip, seek, volume, shuffle, repeat, the heart, and the queue, where tapping a song plays it. It asks for the code shown there (eight digits; one made before this was six, and still works); New code makes a fresh one and shuts out whoever had the old one, without restarting the server. Ten wrong codes from one address make that address wait a minute, without locking out the phone that has the right code, and the server takes 16 connections at most. On the other side, Settings, Other devices, Control another player lists the players on the network (or takes an address) and opens their Now Playing. Back or Escape leaves it. The code from last time is kept, so the second time it's one tap.
+- **Remote control**: run the whole app on another device from here: its library, playlists, radio, queue, EQ and settings. It takes on that player's Appearance settings, at this window's own size. A phone, a desktop window and a terminal can each control any of the others.
+  - To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control another player in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
+  - Control player on startup picks a remembered player to control as soon as the app starts. If it doesn't answer within 12 seconds, or you tap or press a key, the app stays on this device.
+  - While it lasts, the sidebar says "remote" and every page says which player it's for. **Exit remote control**, at the bottom of the sidebar (Ctrl+X in the terminal app), brings back this device's own.
+  - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
+  - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
+  - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
+  - Player name is what a player is called on other devices. New code shuts out whoever had the old one.
 
 ### The desktop
 
@@ -441,10 +448,16 @@ snapcast = ""            # a snapserver that doesn't announce itself: "host" or 
 
 [remote]
 enabled = false          # let other players on the network control this one
+name = ""                # what it's called on other devices; empty for the device's own name
 port = 7373
 code = ""                # made up when you first turn it on
-control = ""             # the player this one last controlled, and its code
-control_code = ""
+stream_to_controller = false    # play on the device that controls this one
+pause_when_controlling = false  # pause its own music while it controls another
+control_on_start = ""    # control this one when the app starts: the address of a player below
+# [[remote.player]]      # the players this one has controlled; the app keeps this list
+# name = "Living room"
+# addr = "192.168.1.5:7373"
+# code = "12345678"
 
 [network]
 ca_file = ""             # a PEM file of your own CA, trusted on top of the system's
@@ -557,7 +570,8 @@ HEADS UP IF YOU'VE USED THE TERMINAL APP BEFORE: Space in a list now picks the r
 | Ctrl+P | Send the selection, the picked rows or the whole view to the iPod |
 | < / > | Import a playlist file or a smart playlist file / export the selection or view as M3U8 |
 | } | Export the selected or open smart playlist's rules, to import elsewhere |
-| Ctrl+T | Play on another device: a Chromecast, a DLNA renderer or a Snapcast server |
+| Ctrl+T | Play on another device: a Chromecast, a DLNA renderer, a Snapcast server, or the player controlling this one |
+| Ctrl+R / Ctrl+X | Control another player, whose app takes over this screen / exit remote control |
 | Ctrl+Z | Undo: put back what was just deleted or taken out (for 10 seconds) |
 | : | Command palette: find any command by name and run it |
 | o / O | Sort Albums or Songs / reverse Songs |
@@ -639,8 +653,8 @@ A crash writes what happened, with a backtrace, to `crash.txt` in the app's data
 - The iPod sync covers what libgpod covers: iPod classic, the older nanos (up to the 5th generation), minis, and shuffles up to the 2nd generation. The 6th and 7th generation nanos and the iPod touch don't work. It's desktop only. Play counts and ratings made on the iPod don't come back.
 - In the terminal app, smart playlists are typed rules, not a form of drop-downs. The dialog checks them as you type and the examples are one click away, but it's still a small language to learn. The window's rows go one group deep; anything deeper is text there too.
 - FFmpeg doesn't check certificates on HTTPS radio and podcast streams. Server, Last.fm and lyrics calls go through the app's own HTTP client, which does.
-- Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
-- The remote control is plain HTTP on your network. The code keeps out the curious, not someone watching the network, and it sits in `config.toml` as written. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
+- Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. A player controlling this one is about a third of a second behind. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
+- Whoever has the remote control code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
 - Crossfeed is a simple bs2b-style crossfeed, not a measured head model. Width, balance and crossfeed only touch stereo; anything with more channels passes through untouched.
 
 ## License

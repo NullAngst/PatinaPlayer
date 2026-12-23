@@ -3,6 +3,9 @@
 //! and draw what it holds; neither one decides what a key does to the
 //! library, the queue or the config. That's how the two stay identical.
 
+#[macro_use]
+pub mod far;
+
 pub mod amp;
 pub mod auto;
 mod cast;
@@ -27,6 +30,8 @@ pub mod undo;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -34,6 +39,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use crate::audio::output::BitPerfect;
 use crate::audio::output::exclusive::{self, HwDevice};
 use crate::config::{self, Config, Station};
+use crate::control::wire;
 use crate::library::podcasts::EpisodeRow;
 use crate::library::{
     ArtistMode, HEARTED, LibEvent, Library, LibraryService, PlaylistRow, TrackRow,
@@ -66,20 +72,21 @@ mod stations;
 mod whole_view;
 
 /// A message for the person, shown however the frontend shows them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Note {
     Info(String),
     Error(String),
 }
 
 /// A row in the sidebar.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum SideEntry {
     Section(Section),
     /// A library folder root. `present` is false while it's missing (an
     /// unmounted drive), checked every few seconds rather than on every
     /// draw, since a stat on a dead network mount can hang.
     Source {
+        #[serde(with = "crate::control::wire::path")]
         path: PathBuf,
         tracks: i64,
         present: bool,
@@ -97,13 +104,26 @@ pub enum SideEntry {
         label: String,
         kind: crate::library::marks::FavKind,
     },
-    Label(&'static str),
+    Label(#[serde(deserialize_with = "crate::control::wire::fixed")] crate::control::wire::Fixed),
     Gap,
 }
 
+impl SideEntry {
+    /// It opens the same thing, whatever else about it has changed.
+    fn same_place(&self, other: &SideEntry) -> bool {
+        match (self, other) {
+            (SideEntry::Source { path: a, .. }, SideEntry::Source { path: b, .. }) => a == b,
+            (SideEntry::Mix { id: a, .. }, SideEntry::Mix { id: b, .. })
+            | (SideEntry::Favorite { id: a, .. }, SideEntry::Favorite { id: b, .. }) => a == b,
+            _ => self == other,
+        }
+    }
+}
+
 /// What [`Browser::activate`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Activated {
+    #[default]
     Nothing,
     Opened,
     Played,
@@ -229,7 +249,11 @@ pub struct Browser {
     cast_job: Option<Receiver<Vec<crate::cast::Target>>>,
     /// A snapserver just picked, being checked and set up.
     cast_check: Option<Receiver<Result<String, String>>>,
-    /// Bumped when `cast_found` changes or a search starts or ends.
+    /// Who's controlling this player, to play on, and the one that has the
+    /// sound.
+    controllers: Vec<crate::cast::Target>,
+    lent: Option<cast::Lent>,
+    /// Bumped when either list changes or a search starts or ends.
     pub cast_generation: u64,
     /// Other players controlling this one: the server, what it asks the
     /// browser to do, and the heart it reports.
@@ -238,10 +262,15 @@ pub struct Browser {
         crossbeam_channel::Sender<crate::control::Ask>,
         Receiver<crate::control::Ask>,
     ),
-    remote_loved: std::sync::Arc<std::sync::Mutex<Option<bool>>>,
+    remote_waker: crate::control::Waker,
+    /// This player is controlling another one ([`Self::go_over`]).
+    away: Arc<AtomicBool>,
+    /// What it was playing itself waits for that to be over.
+    hushed: bool,
     /// Players found to control.
     control_found: Vec<crate::control::Found>,
     control_job: Option<Receiver<Vec<crate::control::Found>>>,
+    call: Option<far::Call>,
     pub control_generation: u64,
     /// A section opened from the sidebar whose first build waits a moment,
     /// so the window can draw placeholder rows while it's read.
@@ -270,6 +299,17 @@ pub struct Browser {
     pub ipod: crate::ipod::IpodState,
     /// Servers away, as the source scope last heard.
     scope_away: Vec<String>,
+    /// Set when this stands for the app of a player on another device:
+    /// what's here is a copy of what's there, and what's done goes there.
+    far: Option<far::Far>,
+    /// Albums and artists given a new picture, for the front end to load
+    /// again.
+    new_covers: Vec<covers::CoverTarget>,
+    /// The system's colors on the device this is on, for the System theme,
+    /// as its window has them. Kept for a controller, whose own are others.
+    pub system_colors: Option<Vec<i32>>,
+    /// The other way around: other players controlling this app.
+    answering: far::Answering,
 }
 
 fn plural(n: usize) -> &'static str {
@@ -388,12 +428,17 @@ impl Browser {
             cast_found: Vec::new(),
             cast_job: None,
             cast_check: None,
+            controllers: Vec::new(),
+            lent: None,
             cast_generation: 0,
             remote_server: None,
             remote_asks: unbounded(),
-            remote_loved: Default::default(),
+            remote_waker: Default::default(),
+            away: Arc::default(),
+            hushed: false,
             control_found: Vec::new(),
             control_job: None,
+            call: None,
             control_generation: 0,
             refresh_cost: Duration::ZERO,
             devices_job: None,
@@ -406,6 +451,10 @@ impl Browser {
             listenbrainz: s.listenbrainz,
             ipod: crate::ipod::IpodState::default(),
             scope_away: Vec::new(),
+            far: None,
+            new_covers: Vec::new(),
+            system_colors: None,
+            answering: far::Answering::default(),
         };
         b.apply_scope();
         b.rebuild_sidebar();
@@ -435,6 +484,7 @@ impl Browser {
 
     /// Start the sleep timer, or with `None`, turn it off, and say so.
     pub fn set_sleep(&mut self, t: Option<crate::sleep::SleepTimer>) {
+        far!(self, SetSleep { t });
         self.player.send(crate::player::Command::SetSleep(t));
         match t {
             Some(t) => self.note(t.describe()),
@@ -464,12 +514,18 @@ impl Browser {
 
     /// Messages since the last call.
     pub fn take_notes(&mut self) -> Vec<Note> {
+        self.log_notes();
+        self.notes_taken();
         std::mem::take(&mut self.notes)
     }
 
     /// Handle everything the background threads reported. Returns the
     /// player's events, which frontends may want too (track changes).
     pub fn poll(&mut self) -> Vec<Event> {
+        if self.far.is_some() {
+            return self.poll_far();
+        }
+        self.build_for_controller();
         let events: Vec<Event> = self.player.events().try_iter().collect();
         let mut queue_moved = false;
         for ev in &events {

@@ -377,6 +377,16 @@ final class Native {
         }
     }
 
+    /**
+     * The phone's name, for another player it controls or is controlled by:
+     * the one in Android's settings (About phone), or the model.
+     */
+    static String deviceName() {
+        String name = android.provider.Settings.Global.getString(
+            app.getContentResolver(), android.provider.Settings.Global.DEVICE_NAME);
+        return name == null || name.trim().isEmpty() ? android.os.Build.MODEL : name;
+    }
+
     static int[] systemColors() {
         if (android.os.Build.VERSION.SDK_INT < 31 || app == null) {
             return null;

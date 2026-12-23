@@ -472,7 +472,7 @@ pub(super) fn item_row<'a>(
                 }
                 Control::Choice { .. } | Control::Number { .. } => (
                     Span::styled(st.label.clone(), text),
-                    Span::styled(format!("‹ {} ›", st.control.display()), text),
+                    Span::styled(format!("‹ {} ›", st.display()), text),
                 ),
                 Control::Action(a) => (
                     Span::styled(st.label.clone(), text),

@@ -50,6 +50,7 @@ impl Browser {
 
     /// Start or stop measuring the whole library.
     pub fn toggle_measure_library(&mut self) {
+        far!(self, ToggleMeasureLibrary {});
         let Some(svc) = &self.level else {
             return self.note("Leveling needs the library");
         };

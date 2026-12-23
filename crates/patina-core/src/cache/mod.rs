@@ -135,7 +135,9 @@ impl Default for CacheConfig {
 pub const MB: u64 = 1024 * 1024;
 
 /// One song on one server.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct SongKey {
     pub server: String,
     pub id: String,

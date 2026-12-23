@@ -5,6 +5,7 @@ use super::*;
 impl Browser {
     /// Open (or reuse) a search level. Returns the query already there.
     pub fn start_search(&mut self) -> String {
+        far!(self, StartSearch {});
         if self.section.source_group().is_some()
             || matches!(
                 self.section,
@@ -37,6 +38,7 @@ impl Browser {
     }
 
     pub fn set_search(&mut self, q: &str) {
+        far!(self, SetSearch { q: q.to_string() });
         if let Some(l) = self.level_mut()
             && let Source::Search(_) = l.source
         {

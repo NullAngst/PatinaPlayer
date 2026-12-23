@@ -64,6 +64,7 @@ impl Browser {
     /// Browse another source. Views inside the old one go back to the top,
     /// since what they showed may not be in the new one.
     pub fn set_scope(&mut self, pick: Pick) {
+        far!(self, SetScope { pick });
         if pick == self.config.library.scope {
             return;
         }
@@ -78,6 +79,7 @@ impl Browser {
 
     /// The next source in the picker, for a key that steps through them.
     pub fn cycle_scope(&mut self) {
+        far!(self, CycleScope {});
         let choices = self.scope_choices();
         let at = choices
             .iter()

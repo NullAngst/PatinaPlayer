@@ -25,7 +25,7 @@ use patina_core::config::Theme;
 use patina_core::library::PlaylistRow;
 use patina_core::remote::ServerState;
 use patina_core::track::MediaKind;
-use patina_core::{Command, Event, PlayState, Repeat, Snapshot, TrackInfo};
+use patina_core::{Command, Event, PlayState, Player, Repeat, Snapshot, TrackInfo};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
@@ -34,7 +34,7 @@ use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
     AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, Tint, Ui,
+    Row, SheetItem, SideItem, SmartRule, Tint, Ui, VolumeState,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -44,6 +44,7 @@ mod actions;
 mod amp_panel;
 mod backdrop;
 mod chrome;
+mod controlling;
 mod cover_choice;
 mod cover_color;
 mod desktop_panels;
@@ -77,7 +78,9 @@ mod sources;
 mod tick;
 mod view;
 mod visualizer;
+mod volume;
 
+use controlling::Home;
 use cover_color::*;
 use file_pickers::*;
 pub use install::install;
@@ -88,6 +91,7 @@ use sheet::*;
 use sidebar::*;
 use smart_edit::*;
 use visualizer::*;
+use volume::DeviceVolume;
 
 enum Dlg {
     None,
@@ -157,8 +161,6 @@ enum Dlg {
     PlayerCode(String, String),
     /// Typing a player's address and code.
     PlayerAddr,
-    /// The controlled player's queue, by entry id.
-    RemoteQueue(Vec<u64>),
 }
 
 /// A row of the Play on picker.
@@ -190,7 +192,11 @@ enum Confirm {
 }
 
 pub struct State {
+    /// The app the window shows: this device's own, or the one of the
+    /// player being controlled.
     b: Browser,
+    /// This device's own, while `b` is another one's.
+    home: Option<Home>,
     art: ArtCache,
     snap: Snapshot,
     rows: Rc<VecModel<Row>>,
@@ -254,12 +260,8 @@ pub struct State {
     /// The screen an Undo note was shown on: leaving it takes the note
     /// down (Ctrl+Z still works while the offer stands).
     toast_screen: Option<(Section, usize)>,
-    /// On a phone the volume is the system's media volume (its volume
-    /// buttons set it): the last read of it, and when.
-    sys_volume: Option<f32>,
-    sys_volume_at: Option<Instant>,
-    /// The app's own volume has been moved into the system's, once.
-    sys_volume_moved: bool,
+    /// This device's own volume, whichever player the window shows.
+    own_volume: DeviceVolume,
     /// Recent searches, newest first, kept in recent-searches.txt in the
     /// data folder. Offered under the search box while it's empty.
     recent: Vec<String>,
@@ -279,6 +281,8 @@ pub struct State {
     queue_art: Vec<Option<Req>>,
     /// Row ranges that have art set right now.
     row_shown: Vec<Range<usize>>,
+    /// The song whose cover the album page is waiting for.
+    hero_wait: Option<PathBuf>,
     queue_shown: Vec<Range<usize>>,
     /// A native folder picker running on its own thread, and when it was
     /// opened.
@@ -352,9 +356,10 @@ pub struct State {
     covers_model: Rc<VecModel<CoverPick>>,
     /// An image being picked for a cover, and the album it's for.
     cover_file_pick: Option<(crossbeam_channel::Receiver<Picked>, CoverTarget)>,
-    /// The blurred cover behind Now Playing, by the song and whether its
-    /// cover had arrived.
-    blur_key: Option<(PathBuf, bool)>,
+    /// The blurred cover behind Now Playing, by the song (or none) and
+    /// whether its cover had arrived. None: to be made again, whatever is
+    /// playing.
+    blur_key: Option<(Option<PathBuf>, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
     /// is on, and the theme's ground color.
     look_flags: (bool, bool, u32, u8),
@@ -364,8 +369,8 @@ pub struct State {
     /// finishes while they're open.
     cast_shown: u64,
     players_shown: u64,
-    /// Another player being steered from here.
-    remote: Option<crate::remote_view::RemoteView>,
+    /// Remote control starts with the app, once the other player answers.
+    starting: bool,
     /// The smart playlist editor, while it's open as rows.
     smart_edit: Option<SmartEdit>,
     /// Now Playing's visualizer: the analyzer and its bars' model.
@@ -471,10 +476,11 @@ fn date(ts: i64) -> String {
 
 impl State {
     fn new(b: Browser, hide_on_close: Rc<std::cell::Cell<bool>>) -> Self {
-        let desktop = crate::desktop::Desktop::start(b.player.clone(), b.config.desktop.tray);
+        let desktop = crate::desktop::Desktop::start(b.heard(), b.config.desktop.tray);
         Self {
             b,
-            art: ArtCache::new(),
+            home: None,
+            art: ArtCache::new(None),
             snap: Snapshot::default(),
             rows: Rc::new(VecModel::default()),
             eq_bands: Rc::new(VecModel::default()),
@@ -512,9 +518,7 @@ impl State {
             back_from_left: Rc::default(),
             toast_until: None,
             toast_screen: None,
-            sys_volume: None,
-            sys_volume_at: None,
-            sys_volume_moved: false,
+            own_volume: DeviceVolume::default(),
             recent: load_recent(),
             recent_model: Rc::new(VecModel::default()),
             search_q: None,
@@ -523,6 +527,7 @@ impl State {
             row_art: Vec::new(),
             queue_art: Vec::new(),
             row_shown: Vec::new(),
+            hero_wait: None,
             queue_shown: Vec::new(),
             folder_pick: None,
             eq_pick: None,
@@ -562,7 +567,7 @@ impl State {
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,
-            remote: None,
+            starting: false,
             smart_edit: None,
             vis: patina_core::visual::Analyzer::new(VIS_BARS),
             vis_bars: Rc::new(VecModel::default()),
@@ -629,22 +634,24 @@ impl Bridge {
         self._state.borrow_mut().back_out = Some(Box::new(f));
     }
 
-    /// The player, for the platform glue around the window (Android's media
-    /// session).
-    pub fn player(&self) -> patina_core::Player {
-        self._state.borrow().b.player.clone()
+    /// The player heard on this device, for the platform glue around the
+    /// window (Android's media session).
+    pub fn heard(&self) -> patina_core::browse::far::Heard {
+        self._state.borrow().heard().heard()
     }
 
     /// Look through the library folders and feeds again, as the Rescan
     /// action does (Android, once the app may read music).
     pub fn rescan(&self) {
-        self._state.borrow_mut().b.rescan();
+        self._state.borrow_mut().home_mut().rescan();
     }
 
     /// Save the queue to its server if it's a server's, then stop the
     /// player with a fade.
     pub fn shutdown(&self, fade_ms: u32) {
-        patina_core::session::shutdown(&mut self._state.borrow_mut().b, fade_ms);
+        let mut s = self._state.borrow_mut();
+        s.b.let_go();
+        patina_core::session::shutdown(s.home_mut(), fade_ms);
     }
 }
 

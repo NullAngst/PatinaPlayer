@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use super::{Library, Result, bytes_path, now_secs, path_bytes};
 use crate::track::{MediaKind, TrackInfo};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PodcastRow {
     pub id: i64,
     pub feed_url: String,
@@ -22,7 +22,7 @@ pub struct PodcastRow {
     pub last_error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EpisodeRow {
     pub id: i64,
     pub podcast_id: i64,
@@ -39,6 +39,7 @@ pub struct EpisodeRow {
     pub position: Duration,
     pub played: bool,
     /// Local copy, if downloaded and still on disk.
+    #[serde(with = "crate::control::wire::path_opt")]
     pub download: Option<PathBuf>,
 }
 

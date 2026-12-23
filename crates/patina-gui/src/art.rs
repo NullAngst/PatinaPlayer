@@ -8,9 +8,12 @@
 //! that pile up past a limit are dropped, oldest first, and asked for
 //! again if their rows come back on screen.
 
+use patina_core::control::Picture;
+use patina_core::control::link::Link;
 use patina_core::locks::LockExt;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crossbeam_channel::{Receiver, unbounded};
@@ -28,6 +31,15 @@ pub enum Req {
 }
 
 impl Req {
+    /// The same, as it's asked of another player.
+    fn picture(&self) -> Picture {
+        match self {
+            Req::Track(p) => Picture::Track(p.clone()),
+            Req::Dir(p) => Picture::Dir(p.clone()),
+            Req::Artist(n) => Picture::Artist(n.clone()),
+        }
+    }
+
     /// Whether a cover saved for the album in `dir` is what this shows.
     fn under(&self, dir: &Path) -> bool {
         match self {
@@ -52,12 +64,15 @@ const WAITING: usize = 300;
 
 type Key = (Req, u32);
 
-type Done = (Key, Option<SharedPixelBuffer<Rgba8Pixel>>);
+/// What was found, or an error when that couldn't be told, to ask again.
+type Done = (Key, Result<Option<SharedPixelBuffer<Rgba8Pixel>>, String>);
 
 /// Requests waiting, newest at the back.
 struct Waiting {
     keys: Mutex<VecDeque<Key>>,
     ready: Condvar,
+    /// The cache is gone: nobody waits for these any more.
+    over: AtomicBool,
 }
 
 thread_local! {
@@ -85,16 +100,32 @@ pub struct ArtCache {
     rx: Receiver<Done>,
 }
 
+impl Drop for ArtCache {
+    fn drop(&mut self) {
+        // Under the lock, so a worker about to wait can't miss it.
+        let mut q = self.waiting.keys.locked();
+        q.clear();
+        self.waiting.over.store(true, Ordering::Relaxed);
+        drop(q);
+        self.waiting.ready.notify_all();
+    }
+}
+
 impl ArtCache {
-    pub fn new() -> Self {
+    /// The covers of this device's library, or with `link`, of the player
+    /// being controlled.
+    pub fn new(link: Option<Arc<Link>>) -> Self {
         let waiting = Arc::new(Waiting {
             keys: Mutex::new(VecDeque::new()),
             ready: Condvar::new(),
+            over: AtomicBool::new(false),
         });
         let (done_tx, rx) = unbounded::<Done>();
         // Two workers: enough to keep up with scrolling, few enough that a
-        // first visit to a huge album grid doesn't hog the disk.
+        // first visit to a huge album grid doesn't hog the disk, here or
+        // on the player being controlled.
         for n in 0..2 {
+            let link = link.clone();
             let waiting = waiting.clone();
             let done = done_tx.clone();
             std::thread::Builder::new()
@@ -104,25 +135,31 @@ impl ArtCache {
                         let key = {
                             let mut q = waiting.keys.locked();
                             loop {
+                                if waiting.over.load(Ordering::Relaxed) {
+                                    return;
+                                }
                                 if let Some(k) = q.pop_back() {
                                     break k;
                                 }
                                 q = waiting.ready.wait(q).unwrap();
                             }
                         };
-                        let img = match &key.0 {
-                            Req::Track(p) => patina_core::art::load(p, key.1),
-                            Req::Dir(d) => patina_core::art::load_dir(d, key.1),
-                            Req::Artist(name) => {
-                                with_library(|lib| patina_core::artist_art::load(lib, name, key.1))
-                            }
+                        let img = match (&link, &key.0) {
+                            (Some(l), r) => l.picture(&r.picture(), key.1),
+                            (None, Req::Track(p)) => Ok(patina_core::art::load(p, key.1)),
+                            (None, Req::Dir(d)) => Ok(patina_core::art::load_dir(d, key.1)),
+                            (None, Req::Artist(name)) => Ok(with_library(|lib| {
+                                patina_core::artist_art::load(lib, name, key.1)
+                            })),
                         };
                         let buf = img.map(|i| {
-                            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-                                i.as_raw(),
-                                i.width(),
-                                i.height(),
-                            )
+                            i.map(|i| {
+                                SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                                    i.as_raw(),
+                                    i.width(),
+                                    i.height(),
+                                )
+                            })
                         });
                         if done.send((key, buf)).is_err() {
                             return;
@@ -175,6 +212,7 @@ impl ArtCache {
             if !self.pending.remove(&key) {
                 continue;
             }
+            let Ok(buf) = buf else { continue };
             self.images.insert(key.clone(), buf.map(Image::from_rgba8));
             self.order.push_back(key);
             any = true;

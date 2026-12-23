@@ -20,7 +20,7 @@ use crate::remote::{ServerConfig, ServerKind, StreamFormat};
 const PIN_POLL: Duration = Duration::from_secs(2);
 
 /// Where a Plex sign-in is.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PlexSignIn {
     /// Asking plex.tv for a code.
     Starting,
@@ -34,7 +34,7 @@ pub enum PlexSignIn {
 }
 
 /// A server on the Plex account.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlexChoice {
     pub name: String,
     /// Its machine identifier.
@@ -176,12 +176,19 @@ impl Browser {
         self.plex.shown.as_ref()
     }
 
+    /// The sign-in on the device this one controls.
+    pub(super) fn show_plex(&mut self, generation: u64, s: Option<PlexSignIn>) {
+        self.plex.shown = s;
+        self.plex.generation = generation;
+    }
+
     /// Changes whenever [`Self::plex_sign_in_state`] does.
     pub fn plex_generation(&self) -> u64 {
         self.plex.generation
     }
 
     pub fn cancel_plex_sign_in(&mut self) {
+        far!(self, CancelPlexSignIn {});
         if let Some(c) = self.plex.cancel.take() {
             c.store(true, Ordering::Relaxed);
         }
@@ -198,6 +205,7 @@ impl Browser {
 
     /// Add one of the servers the sign-in found.
     pub fn add_plex_choice(&mut self, id: &str) {
+        far!(self, AddPlexChoice { id: id.to_string() });
         let Some((login, account, servers)) = self.plex.found.clone() else {
             return;
         };
@@ -245,6 +253,14 @@ impl Browser {
     /// Add a Plex server by its address and a token, without plex.tv.
     /// An empty name becomes "Plex" (or "Plex 2"…).
     pub fn add_plex_by_token(&mut self, name: &str, url: &str, token: &str) {
+        far!(
+            self,
+            AddPlexByToken {
+                name: name.to_string(),
+                url: url.to_string(),
+                token: token.to_string()
+            }
+        );
         let name = if name.trim().is_empty() {
             self.unique_server_name("Plex")
         } else {
@@ -276,6 +292,13 @@ impl Browser {
 
     /// Add an Icecast server; its streams show once it answers.
     pub fn add_icecast(&mut self, name: &str, url: &str) {
+        far!(
+            self,
+            AddIcecast {
+                name: name.to_string(),
+                url: url.to_string()
+            }
+        );
         let url = url.trim();
         let name = if name.trim().is_empty() {
             self.unique_server_name(

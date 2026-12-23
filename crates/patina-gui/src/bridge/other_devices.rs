@@ -1,6 +1,7 @@
-//! Other devices: playing on one (Play on), and controlling another
-//! PatinaPlayer.
+//! Other devices: playing on one (Play on), and picking another
+//! PatinaPlayer to control.
 
+use super::controlling::EXIT_FIRST;
 use super::*;
 
 impl State {
@@ -28,12 +29,15 @@ impl State {
             rows.push(CastRow::Looking);
         }
         rows.push(CastRow::Snapcast);
+        let here = self.there().unwrap_or_else(|| "This device".into());
         let items = rows.iter().map(|r| {
             ss(match r {
-                CastRow::Here if on.is_none() => "This device   (playing)".to_string(),
-                CastRow::Here => "This device".to_string(),
-                CastRow::To(t) if on.as_ref() == Some(t) => format!("{}   (playing)", t.label()),
-                CastRow::To(t) => t.label(),
+                CastRow::Here if on.is_none() => format!("{here}   (playing)"),
+                CastRow::Here => here.clone(),
+                CastRow::To(t) if on.as_ref() == Some(t) => {
+                    format!("{}   (playing)", self.b.cast_label(t))
+                }
+                CastRow::To(t) => self.b.cast_label(t),
                 CastRow::Looking => "Looking for devices…".to_string(),
                 CastRow::Snapcast => "A Snapcast server, by address…".to_string(),
             })
@@ -73,6 +77,9 @@ impl State {
 
     /// Control another player: the ones that answer on the network.
     pub(super) fn open_players(&mut self, ui: &AppWindow) {
+        if self.b.is_far() {
+            return self.b.note(EXIT_FIRST);
+        }
         self.b.look_for_players();
         ui.set_dlg_title(ss("Control another player"));
         ui.set_dlg_new_first(false);
@@ -99,7 +106,7 @@ impl State {
         rows.push(PlayerRow::Type);
         let items = rows.iter().map(|r| {
             ss(match r {
-                PlayerRow::Found(f) => format!("{}  ·  {}", f.name, f.addr),
+                PlayerRow::Found(f) => f.label(),
                 PlayerRow::Looking => "Looking for players…".to_string(),
                 PlayerRow::Type => "By address…".to_string(),
             })
@@ -113,19 +120,9 @@ impl State {
             PlayerRow::Found(f) => match self.b.player_code(&f.addr) {
                 Some(code) => {
                     ui.set_dialog(0);
-                    self.connect_player(&f.addr, &code, &f.name);
+                    self.b.call_player(&f.addr, &code, &f.name);
                 }
-                None => {
-                    self.dlg = Dlg::PlayerCode(f.addr.clone(), f.name.clone());
-                    open_text(
-                        ui,
-                        &format!("Control {}", f.name),
-                        "Its code (Settings, Other devices, on that one)",
-                        "",
-                        None,
-                        "Connect",
-                    );
-                }
+                None => self.ask_player_code(ui, f.addr, f.name),
             },
             PlayerRow::Looking => {
                 self.dlg = Dlg::Players(Vec::new());
@@ -134,7 +131,8 @@ impl State {
             }
             PlayerRow::Type => {
                 self.dlg = Dlg::PlayerAddr;
-                let last = self.b.config.remote.control.clone().unwrap_or_default();
+                let last = self.b.config.remote.players.first();
+                let last = last.map(|p| p.addr.clone()).unwrap_or_default();
                 open_text(
                     ui,
                     "Control another player",
@@ -147,92 +145,23 @@ impl State {
         }
     }
 
-    pub(super) fn connect_player(&mut self, addr: &str, code: &str, name: &str) {
-        match patina_core::control::Client::new(addr, code) {
-            Ok(c) => {
-                self.remote = Some(crate::remote_view::RemoteView::start(
-                    c,
-                    name.trim_end_matches(" (last time)").to_string(),
-                    code.to_string(),
-                ));
-            }
-            Err(e) => self.b.error(format!("Can't control {addr}: {e}")),
+    /// The x on a row of the player picker: it isn't remembered any more.
+    pub(super) fn player_forget(&mut self, i: usize) {
+        if let Dlg::Players(rows) = &self.dlg
+            && let Some(PlayerRow::Found(f)) = rows.get(i)
+        {
+            self.b.forget_player(&f.addr);
         }
     }
 
-    /// Every tick: pickers whose search finished, and the player being
-    /// steered.
+    /// Every tick: pickers whose search finished.
     pub(super) fn other_devices_tick(&mut self, ui: &AppWindow) {
         self.fill_cast();
         self.fill_players();
-        let Some(r) = &mut self.remote else {
-            ui.set_rm_open(false);
-            return;
-        };
-        for h in r.poll() {
-            match h {
-                crate::remote_view::Heard::Connected => {
-                    let (addr, code, name) = (r.addr.clone(), r.code.clone(), r.name.clone());
-                    self.b.remember_player(&addr, &code);
-                    self.b.note(format!("Controlling {name}"));
-                }
-                crate::remote_view::Heard::Error(e) if e == "wrong code" => {
-                    let (addr, name) = (r.addr.clone(), r.name.clone());
-                    self.remote = None;
-                    ui.set_rm_open(false);
-                    self.b.error(format!("{name} says that's the wrong code"));
-                    self.dlg = Dlg::PlayerCode(addr, name.clone());
-                    open_text(
-                        ui,
-                        &format!("Control {name}"),
-                        "Its code (Settings, Other devices, on that one)",
-                        "",
-                        None,
-                        "Connect",
-                    );
-                    return;
-                }
-                crate::remote_view::Heard::Error(e) => self.b.error(e),
-            }
-        }
-        if let Some(r) = &self.remote {
-            r.show(ui);
-            ui.set_rm_open(true);
-        }
-    }
-
-    pub(super) fn remote_cmd(&mut self, name: &str) {
-        use patina_core::control::Cmd;
-        let c = match name {
-            "toggle" => Cmd::Toggle,
-            "next" => Cmd::Next,
-            "prev" => Cmd::Prev,
-            "shuffle" => Cmd::Shuffle,
-            "repeat" => Cmd::Repeat,
-            "mute" => Cmd::Mute,
-            "love" => Cmd::Love,
-            _ => return,
-        };
-        if let Some(r) = &mut self.remote {
-            r.send(c);
-        }
-    }
-
-    pub(super) fn open_remote_queue(&mut self, ui: &AppWindow) {
-        let Some(r) = &self.remote else { return };
-        let q = &r.queue;
-        let items = q.items.iter().map(|i| {
-            let mark = if Some(i.id) == q.current { "▶  " } else { "" };
-            ss(if i.artist.is_empty() {
-                format!("{mark}{}", i.title)
-            } else {
-                format!("{mark}{}  ·  {}", i.title, i.artist)
-            })
+        let known = |r: &&PlayerRow| matches!(r, PlayerRow::Found(f) if f.known);
+        ui.set_dlg_known(match &self.dlg {
+            Dlg::Players(rows) => rows.iter().take_while(known).count() as i32,
+            _ => 0,
         });
-        set_strings(&self.dlg_items, items);
-        ui.set_dlg_title(ss(format!("Queue on {}", r.name)));
-        ui.set_dlg_new_first(false);
-        self.dlg = Dlg::RemoteQueue(q.items.iter().map(|i| i.id).collect());
-        ui.set_dialog(2);
     }
 }

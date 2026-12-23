@@ -68,7 +68,7 @@ impl AtomicF64 {
 #[derive(Debug)]
 pub struct Shared {
     /// Linear volume gain applied in the render callback.
-    pub volume: AtomicF64,
+    pub volume: Arc<AtomicF64>,
     /// True while the user wants sound. False ramps the output down to
     /// silence and then stops pulling from the ring.
     pub playing: AtomicBool,
@@ -129,12 +129,15 @@ pub struct Shared {
     pub channel_gen: AtomicU64,
     /// What goes out, for a visualizer.
     pub scope: Arc<scope::Scope>,
+    /// What goes out, for a player controlling this one, while it plays on
+    /// that.
+    pub outlet: Arc<crate::cast::controller::Outlet>,
 }
 
 impl Default for Shared {
     fn default() -> Self {
         Self {
-            volume: AtomicF64::new(1.0),
+            volume: Arc::new(AtomicF64::new(1.0)),
             playing: AtomicBool::new(false),
             fade_ms: AtomicU32::new(100),
             silent: AtomicBool::new(true),
@@ -163,6 +166,7 @@ impl Default for Shared {
             channel: std::sync::Mutex::new(crate::dsp::channel::ChannelParams::default()),
             channel_gen: AtomicU64::new(0),
             scope: Arc::default(),
+            outlet: Arc::default(),
         }
     }
 }

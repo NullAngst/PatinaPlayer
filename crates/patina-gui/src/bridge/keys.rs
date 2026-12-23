@@ -51,12 +51,6 @@ impl State {
             }
             return true;
         }
-        // Steering another player: Escape and Back come back here.
-        if self.remote.is_some() && (is(Key::Escape) || is(Key::Back)) {
-            self.remote = None;
-            ui.set_rm_open(false);
-            return true;
-        }
         let queue = self.b.section == Section::Queue;
         if is(Key::Escape) {
             // Picked rows, or a lifted one, let go first.
@@ -124,6 +118,9 @@ impl State {
             } else if self.back_from_left.get() && ui.get_drawer() && !ui.get_drawer_open() {
                 // A swipe in from the left at the top pulls the sidebar out.
                 ui.set_drawer_open(true);
+            } else if self.b.is_far() {
+                // Out of the other player's app first.
+                self.exit_remote(ui);
             } else if let Some(out) = &self.back_out {
                 out();
             } else {

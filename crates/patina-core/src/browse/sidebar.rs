@@ -132,6 +132,13 @@ impl Browser {
 
     /// Open a sidebar entry. A source opens its folder tree under Folders.
     pub fn activate_sidebar(&mut self, index: usize) {
+        if self.far.is_some() {
+            if let Some(entry) = self.sidebar.get(index).cloned() {
+                self.sidebar_sel = index;
+                self.ask::<()>(far::Cmd::ActivateSidebar { entry });
+            }
+            return;
+        }
         match self.sidebar.get(index).cloned() {
             Some(SideEntry::Section(s)) => self.switch_soon(s),
             Some(SideEntry::Source { path, .. }) => {
@@ -159,6 +166,7 @@ impl Browser {
 
     /// Fold a sidebar group to its heading, or open it, and keep it so.
     pub fn set_sidebar_folded(&mut self, folded: Vec<String>) {
+        far!(self, SetSidebarFolded { folded });
         let arr: toml_edit::Array = folded.iter().map(String::as_str).collect();
         if let Err(e) = config::set_value(&self.config_path, "appearance", "sidebar_folded", arr) {
             self.error(format!("couldn't save the sidebar: {e}"));
@@ -168,6 +176,7 @@ impl Browser {
     }
 
     pub fn set_sidebar(&mut self, landscape: bool, fold: bool) {
+        far!(self, SetSidebar { landscape, fold });
         let mode = if fold {
             config::SidebarMode::Folded
         } else {

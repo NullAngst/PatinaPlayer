@@ -5,11 +5,14 @@ use super::*;
 impl State {
     /// MPRIS and the tray: publish the state, and do what they asked.
     pub(super) fn desktop_tick(&mut self, ui: &AppWindow) {
-        let d = &self.b.config.desktop;
-        self.desktop.set_tray(d.tray);
-        self.hide_on_close
-            .set(d.close_to_tray && self.desktop.has_tray());
-        for a in self.desktop.tick(&self.snap) {
+        let own = &self.home().config.desktop;
+        let (tray, close) = (own.tray, own.close_to_tray);
+        self.desktop.set_tray(tray);
+        self.hide_on_close.set(close && self.desktop.has_tray());
+        // Media keys and the tray go with what's heard on this device,
+        // whatever the window shows.
+        let heard = self.heard().heard();
+        for a in self.desktop.tick(heard) {
             match a {
                 Action::Show => show_window(ui),
                 Action::Toggle => {

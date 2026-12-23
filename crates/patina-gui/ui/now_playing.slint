@@ -3,7 +3,7 @@
 
 import { P, Tint, Icon, FilledIcon, Icons } from "theme.slint";
 import { ChainRow } from "types.slint";
-import { PeekArea, IconButton, Badge, SleepButton } from "controls.slint";
+import { PeekArea, IconButton, Badge, SleepButton, RemoteLine } from "controls.slint";
 import { Cover, Wash, Visualizer, CoverMenu } from "cover.slint";
 import { SpeedMenu, Bar } from "fields.slint";
 
@@ -91,6 +91,8 @@ export component NpInfo inherits VerticalLayout {
 // The Now Playing page: the cover large, what's playing, how it's
 // reaching the speakers, and the sound chain it goes through.
 export component NowPlayingPage inherits Rectangle {
+    // The device this is on, while it's controlled from here.
+    in property <string> remote-name;
     in property <bool> has-track;
     in property <string> title;
     in property <string> artist;
@@ -146,7 +148,11 @@ export component NowPlayingPage inherits Rectangle {
             padding: root.pad;
             spacing: 18px;
             HorizontalLayout {
-                Text {
+                if root.remote-name != "": RemoteLine {
+                    text: "Now playing on " + root.remote-name;
+                    vertical-alignment: center;
+                }
+                if root.remote-name == "": Text {
                     text: P.kawaii ? "NOW PLAYING · いま きいてる" : "NOW PLAYING";
                     font-size: 11px;
                     letter-spacing: 1.2px;
@@ -233,6 +239,8 @@ export component NowPlayingPage inherits Rectangle {
 // ----- Driving -----
 
 export component NowPlayingPhone inherits Rectangle {
+    // The device this is on, while it's controlled from here.
+    in property <string> remote-name;
     in property <bool> has-track;
     in property <string> title;
     in property <string> artist;
@@ -269,12 +277,9 @@ export component NowPlayingPhone inherits Rectangle {
     in property <string> vis-ring;
     callback vis-next;
 
-    // Steering another player: no sleep timer, menu, lyrics or casting
-    // here, and the heading names it.
-    in property <bool> remote;
-    in property <string> heading: P.kawaii ? "いま きいてる" : "Now Playing";
     // Playing on another device: the cast button lights up.
     in property <bool> casting;
+    in property <string> cast-name;
     callback cast;
     // A podcast's speed ("1.5x trim"); empty for music.
     in property <string> speed-label;
@@ -349,23 +354,23 @@ export component NowPlayingPhone inherits Rectangle {
                 }
                 Text {
                     horizontal-stretch: 1;
-                    text: root.heading;
+                    text: root.remote-name != "" ? "Playing on " + root.remote-name
+                        : (P.kawaii ? "いま きいてる" : "Now Playing");
                     overflow: elide;
                     font-size: 14px;
                     font-weight: 600;
-                    color: P.text;
+                    color: root.remote-name != "" ? P.remote : P.text;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                if root.remote: Rectangle { width: 44px; }
-                if !root.remote: SleepButton {
+                SleepButton {
                     y: (parent.height - self.height) / 2;
                     active: root.sleep-on;
                     label: root.sleep-label;
                     live: root.live;
                     act(a) => { root.sleep(a); }
                 }
-                if !root.remote: Rectangle {
+                Rectangle {
                     width: 44px;
                     more := ContextMenuArea {
                         Menu {
@@ -430,7 +435,7 @@ export component NowPlayingPhone inherits Rectangle {
                         drop-shadow-blur: 24px;
                         drop-shadow-offset-y: 6px;
                         drop-shadow-color: P.shadow;
-                        if !root.remote && root.has-track && root.vis-style > 0: Visualizer {
+                        if root.has-track && root.vis-style > 0: Visualizer {
                             width: parent.width;
                             height: parent.height;
                             radius: 14px;
@@ -439,7 +444,7 @@ export component NowPlayingPhone inherits Rectangle {
                             wave: root.vis-wave;
                             ring: root.vis-ring;
                         }
-                        if !root.remote: CoverMenu {
+                        CoverMenu {
                             width: parent.width;
                             height: parent.height;
                             act(a) => { root.act(a); }
@@ -729,7 +734,7 @@ export component NowPlayingPhone inherits Rectangle {
             // Lyrics, playing on another device, and the queue.
             HorizontalLayout {
                 height: 44px;
-                if !root.remote: IconButton {
+                IconButton {
                     tint: Tint.accent;
                     width: 44px;
                     height: 44px;
@@ -739,8 +744,8 @@ export component NowPlayingPhone inherits Rectangle {
                     active: root.lyrics-open;
                     clicked => { root.lyrics(); }
                 }
-                if !root.remote && !root.live: Rectangle { horizontal-stretch: 1; }
-                if !root.remote && !root.live: IconButton {
+                if !root.live: Rectangle { horizontal-stretch: 1; }
+                if !root.live: IconButton {
                     tint: Tint.accent;
                     width: 44px;
                     height: 44px;
@@ -751,17 +756,17 @@ export component NowPlayingPhone inherits Rectangle {
                     clicked => { root.info(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.remote: IconButton {
+                IconButton {
                     tint: Tint.accent;
                     width: 44px;
                     height: 44px;
                     icon: Icons.cast;
                     icon-size: 20px;
-                    tip: root.casting ? "Playing on another device" : "Play on another device";
+                    tip: root.casting ? "Playing on " + root.cast-name : "Play on another device";
                     active: root.casting;
                     clicked => { root.cast(); }
                 }
-                if !root.remote: Rectangle { horizontal-stretch: 1; }
+                Rectangle { horizontal-stretch: 1; }
                 IconButton {
                     tint: Tint.accent;
                     width: 44px;

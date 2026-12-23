@@ -101,7 +101,6 @@ impl State {
 
     /// The Mix button at the top of a genre, artist or album page.
     pub(super) fn mix_view(&mut self) {
-        let lib = self.b.lib.as_ref();
         let item = match self.b.level().map(|l| l.source.clone()) {
             // A genre mix only needs the genre's name.
             Some(Source::Genre { norm, name }) => {
@@ -112,9 +111,7 @@ impl State {
                     tracks: 0,
                 }))
             }
-            Some(Source::Album { key }) => lib
-                .and_then(|l| l.album(&key).ok().flatten())
-                .map(Item::Album),
+            Some(Source::Album { key }) => self.b.album(&key).map(Item::Album),
             Some(Source::ArtistAlbums(_)) => self.b.view_item(),
             _ => None,
         };
@@ -138,7 +135,7 @@ impl State {
                 let paths = self.b.view_playlist_paths();
                 self.open_pick(ui, "", paths);
             }
-            "refresh" => self.refresh_view(),
+            "refresh" => self.b.look_again(),
             "sort" => self.b.cycle_sort(),
             "reverse" => self.b.reverse_songs(),
             "mode" => self.b.toggle_mode(),
@@ -166,7 +163,7 @@ impl State {
             "fold-groups" => self.b.set_settings_groups(false),
             "eq-toggle" => self.b.eq_toggle(),
             "eq-flat" => self.b.eq_flat(),
-            "eq-import" => self.pick_eq_file(),
+            "eq-import" => self.pick_eq_file(ui),
             "eq-save" => self.open_eq_save(ui),
             "amp-toggle" => self.b.amp_toggle(),
             "amp-save" => self.open_amp_save(ui),
@@ -182,7 +179,7 @@ impl State {
                     self.open_smart(ui, Some(p));
                 }
             }
-            "import" => self.import_playlist(),
+            "import" => self.import_playlist(ui),
             "export" => self.open_export(ui, ExportKind::List),
             "queue-export" => self.open_export(ui, ExportKind::Queue),
             "smart-export" => self.open_export(ui, ExportKind::SmartRules),
@@ -194,7 +191,7 @@ impl State {
     /// Choose a playlist, or a new one, for `paths`. `what` names them in
     /// the title ("the queue"); empty counts them instead.
     pub(super) fn open_pick(&mut self, ui: &AppWindow, what: &str, paths: Vec<PathBuf>) {
-        if self.b.lib.is_none() {
+        if !self.b.has_library() {
             return self.b.error("Playlists need the library");
         }
         if paths.is_empty() {

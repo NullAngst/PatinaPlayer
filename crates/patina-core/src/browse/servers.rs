@@ -122,6 +122,7 @@ impl Browser {
     /// Look for DLNA servers on the network, in the background. What
     /// answers comes back through [`take_dlna_found`](Self::take_dlna_found).
     pub fn find_dlna(&mut self) {
+        far!(self, FindDlna {});
         if self.dlna.rx.is_some() {
             return;
         }
@@ -181,11 +182,16 @@ impl Browser {
     /// The servers the last search found that aren't added yet, once. The
     /// apps show these as a list to pick from.
     pub fn take_dlna_found(&mut self) -> Option<Vec<Found>> {
-        self.dlna.found.take()
+        if self.far.is_some() {
+            return self.far_dlna();
+        }
+        let found = self.dlna.found.take()?;
+        self.dlna_for_here(found)
     }
 
     /// Add a DLNA server that a search found, named after itself.
     pub fn add_dlna_server(&mut self, f: &Found) {
+        far!(self, AddDlnaServer { f: f.clone() });
         if !f.udn.is_empty()
             && self
                 .config
@@ -256,6 +262,15 @@ impl Browser {
     /// answer comes back through [`poll`](Self::poll). An empty user means
     /// `secret` is an API key.
     pub fn add_server(&mut self, name: &str, url: &str, user: &str, secret: &str) {
+        far!(
+            self,
+            AddServer {
+                name: name.to_string(),
+                url: url.to_string(),
+                user: user.to_string(),
+                secret: secret.to_string()
+            }
+        );
         let name = name.trim();
         if let Err(e) = self.check_server_name(name, None) {
             return self.error(e);
@@ -293,6 +308,16 @@ impl Browser {
         user: &str,
         secret: Option<&str>,
     ) {
+        far!(
+            self,
+            EditServer {
+                old: old.to_string(),
+                name: name.to_string(),
+                url: url.to_string(),
+                user: user.to_string(),
+                secret: secret.map(str::to_string)
+            }
+        );
         let name = name.trim();
         if let Err(e) = self.check_server_name(name, Some(old)) {
             return self.error(e);
@@ -430,6 +455,12 @@ impl Browser {
 
     /// Forget a server: its songs leave the index, its password the keyring.
     pub fn remove_server(&mut self, name: &str) {
+        far!(
+            self,
+            RemoveServer {
+                name: name.to_string()
+            }
+        );
         let Some(cur) = self.config.servers.iter().find(|s| s.name == name).cloned() else {
             return;
         };
@@ -473,6 +504,12 @@ impl Browser {
 
     /// Read a server's library again now (or every server's).
     pub fn sync_server(&mut self, name: Option<&str>) {
+        far!(
+            self,
+            SyncServer {
+                name: name.map(str::to_string)
+            }
+        );
         if let Some(r) = &self.remote {
             r.sync(name);
             self.note(match name {
@@ -489,6 +526,7 @@ impl Browser {
 
     /// Servers that are connected now.
     pub fn connected_servers(&self) -> Vec<String> {
+        far_look!(self, ConnectedServers {});
         self.servers
             .iter()
             .filter(|s| matches!(s.state, ServerState::Ready | ServerState::Syncing { .. }))
@@ -608,6 +646,14 @@ impl Browser {
     /// A new playlist on a server, from these songs. Songs from elsewhere
     /// are left out.
     pub fn create_server_playlist(&mut self, server: &str, name: &str, paths: &[PathBuf]) {
+        far!(
+            self,
+            CreateServerPlaylist {
+                server: server.to_string(),
+                name: name.to_string(),
+                songs: crate::control::wire::paths(paths)
+            }
+        );
         let name = name.trim();
         if name.is_empty() {
             return;
@@ -632,6 +678,7 @@ impl Browser {
 
     /// Servers that keep a play queue, connected now.
     pub fn queue_servers(&self) -> Vec<String> {
+        far_look!(self, QueueServers {});
         self.servers
             .iter()
             .filter(|s| {
@@ -644,6 +691,12 @@ impl Browser {
 
     /// Replace the queue with the one saved on `server`.
     pub fn load_server_queue(&mut self, server: &str) {
+        far!(
+            self,
+            LoadServerQueue {
+                server: server.to_string()
+            }
+        );
         if let Some(r) = &self.remote {
             r.job(server, Job::LoadQueue);
             self.note(format!("Asking {server} for its queue"));

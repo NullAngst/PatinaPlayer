@@ -16,7 +16,7 @@ impl App {
 
     /// Choose a playlist, or a new one, for `add`.
     pub(super) fn open_pick(&mut self, title: &str, add: Vec<PathBuf>) {
-        if self.b.lib.is_none() {
+        if !self.b.has_library() {
             return self.b.error("Playlists need the library");
         }
         if add.is_empty() {

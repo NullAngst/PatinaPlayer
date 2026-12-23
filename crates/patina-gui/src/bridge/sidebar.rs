@@ -17,7 +17,7 @@ impl State {
         let kawaii = self.b.config.appearance.theme.is_kawaii();
         let np = ui.get_np_open();
         self.np_shown = np;
-        let status = self.b.service.as_ref().map(|s| s.status());
+        let status = self.b.library_status();
         let open_folder = match self.b.level().map(|l| &l.source) {
             Some(Source::Folder(p)) if self.b.section == Section::Folders => Some(p.clone()),
             _ => None,

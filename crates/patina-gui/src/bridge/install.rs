@@ -20,6 +20,14 @@ pub fn install(
     });
     // A phone: long presses for menus, sliders for the amp's dials.
     ui.global::<Ui>().set_touch(cfg!(target_os = "android"));
+    // Another player controlling this one asks from the network's threads:
+    // see to it now, not on the next tick, so its window doesn't lag.
+    {
+        let weak = ui.as_weak();
+        b.set_waker(move || {
+            let _ = weak.upgrade_in_event_loop(|u| u.invoke_woken());
+        });
+    }
     // The system's text dialogs, where the platform offers them.
     ui.set_native_text(platform::hooks().is_some());
     let st = Rc::new(RefCell::new(State::new(b, hide_on_close)));
@@ -94,6 +102,16 @@ pub fn install(
     on!(on_side_fold, |s, _u, landscape, fold| s
         .b
         .set_sidebar(landscape, fold));
+    on!(on_exit_remote, |s, u| s.exit_remote(&u));
+    on!(on_cross_cancel, |s, u| s.dont_start_remote(&u));
+    {
+        let st = st.clone();
+        ui.on_woken(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.home_mut().answer_controllers();
+            }
+        });
+    }
     on!(on_back, |s, u| {
         s.b.pop();
     });
@@ -302,6 +320,12 @@ pub fn install(
     on!(on_set_volume, |s, u, f| s
         .set_volume(f.clamp(0.0, 1.0) as f64));
     on!(on_toggle_mute, |s, u| s.b.player.send(Command::ToggleMute));
+    on!(on_set_own_volume, |s, u, f| s
+        .set_own_volume(f.clamp(0.0, 1.0) as f64));
+    on!(on_toggle_own_mute, |s, u| s
+        .home()
+        .player
+        .send(Command::ToggleMute));
     on!(on_toggle_queue, |s, u| s.toggle_queue_panel(&u));
     on!(on_speed_clicked, |s, u| {
         // Click cycles the common speeds.
@@ -443,27 +467,9 @@ pub fn install(
         let v = s.b.config.appearance.visualizer;
         s.b.note(format!("Visualizer: {}", v.label()));
     });
-    on!(on_rm_cmd, |s, _u, c| s.remote_cmd(c.as_str()));
-    on!(on_rm_seek, |s, _u, v| {
-        if let Some(r) = &mut s.remote {
-            let ms = (v.clamp(0.0, 1.0) as f64 * r.duration_ms() as f64) as u64;
-            r.send(patina_core::control::Cmd::Seek { ms });
-        }
-    });
-    on!(on_rm_set_volume, |s, _u, v| {
-        if let Some(r) = &mut s.remote {
-            r.send(patina_core::control::Cmd::Volume {
-                value: v.clamp(0.0, 1.0) as f64,
-            });
-        }
-    });
-    on!(on_rm_close, |s, u| {
-        s.remote = None;
-        u.set_rm_open(false);
-    });
-    on!(on_rm_queue, |s, u| s.open_remote_queue(&u));
     on!(on_sleep_act, |s, u, a| s.sleep_act(&u, a.as_str()));
     on!(on_dlg_pick, |s, u, i| s.dlg_pick(&u, i as usize));
+    on!(on_dlg_forget, |s, _u, i| s.player_forget(i as usize));
     on!(on_dlg_cancel, |s, u| {
         if matches!(s.dlg, Dlg::PlexCode(_) | Dlg::PlexChoose(_)) {
             s.b.cancel_plex_sign_in();
@@ -515,7 +521,14 @@ pub fn install(
             }
         });
     }
-    st.borrow_mut().tick(ui);
+    {
+        let mut s = st.borrow_mut();
+        // Files opened with the app are to be heard here.
+        if !playing_files {
+            s.start_remote(ui);
+        }
+        s.tick(ui);
+    }
     ui.invoke_focus_root();
     Bridge {
         _timer: timer,

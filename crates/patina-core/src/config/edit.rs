@@ -1,7 +1,10 @@
 //! Changing the file from the app: one value, a list, a section, with
 //! comments and layout outside what changes left as they were.
 
+use std::io::Write;
+
 use super::*;
+use crate::atomic_write::{Access, write_with};
 
 /// Load the config file as an editable document, let `f` change it, and
 /// write it back if `f` says it changed something. Comments and layout
@@ -29,9 +32,27 @@ pub(super) fn edit(
         msg,
     })?;
     if changed {
-        crate::atomic_write::write(path, doc.to_string()).map_err(|source| ConfigError::Io {
-            path: path.to_path_buf(),
-            source,
+        // With a remote control code in it, it's nobody else's to read: a
+        // code opens the whole app, here or on the other device.
+        let remote = doc.get("remote");
+        let code = |k| remote?.get(k)?.as_str();
+        let players = remote.and_then(|r| r.get("player")?.as_array_of_tables());
+        let theirs = players
+            .into_iter()
+            .flatten()
+            .map(|p| p.get("code")?.as_str());
+        let mut codes = theirs.chain(["code", "control_code"].map(code)).flatten();
+        let access = if codes.any(|c| !c.is_empty()) {
+            Access::Private
+        } else {
+            Access::Keep
+        };
+        let text = doc.to_string();
+        write_with(path, access, |f| f.write_all(text.as_bytes())).map_err(|source| {
+            ConfigError::Io {
+                path: path.to_path_buf(),
+                source,
+            }
         })?;
     }
     Ok(changed)
@@ -190,6 +211,34 @@ pub fn set_stations(path: &Path, stations: &[Station]) -> Result<bool, ConfigErr
             radio.remove("station");
         } else {
             radio.insert("station", toml_edit::Item::ArrayOfTables(arr));
+        }
+        Ok(true)
+    })
+}
+
+/// Replace the players this one has controlled, and the one of them it
+/// controls from the start.
+pub fn set_players(path: &Path, remote: &RemoteConfig) -> Result<bool, ConfigError> {
+    edit(path, |doc| {
+        let t = table(doc, "remote")?;
+        // From when it was only the last one.
+        for old in ["control", "control_code", "control_name"] {
+            t.remove(old);
+        }
+        let start = remote.control_on_start.as_deref().unwrap_or_default();
+        t.insert("control_on_start", toml_edit::value(start));
+        let mut arr = toml_edit::ArrayOfTables::new();
+        for p in &remote.players {
+            let mut t = toml_edit::Table::new();
+            t.insert("name", toml_edit::value(&p.name));
+            t.insert("addr", toml_edit::value(&p.addr));
+            t.insert("code", toml_edit::value(&p.code));
+            arr.push(t);
+        }
+        if arr.is_empty() {
+            t.remove("player");
+        } else {
+            t.insert("player", toml_edit::Item::ArrayOfTables(arr));
         }
         Ok(true)
     })

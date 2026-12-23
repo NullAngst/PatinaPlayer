@@ -17,10 +17,10 @@ import "fonts/ZenMaruGothic-Black.ttf";
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
-import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero } from "types.slint";
-import { PeekArea, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
+import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
 import { Cover, Wash, PanelGround, CoverMenu } from "cover.slint";
-import { SpeedMenu, Bar, VBar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
+import { SpeedMenu, Bar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
 import { RuleRow } from "smart_rules.slint";
 import { ListRow } from "list_row.slint";
 import { AlbumTile } from "album_tile.slint";
@@ -33,12 +33,15 @@ import { BottomBar } from "bottom_bar.slint";
 import { DialogBox } from "dialog_box.slint";
 import { TouchSheet } from "touch_sheet.slint";
 import { Sidebar } from "sidebar.slint";
+import { Crossing } from "crossing.slint";
+import { VolumePopup } from "volume.slint";
 
 export { Palette, P, Ui, Tint, Icons } from "theme.slint";
-export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero } from "types.slint";
+export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
-    title: "PatinaPlayer";
+    in property <string> app-title: "PatinaPlayer";
+    title: root.app-title;
     icon: @image-url("../../../assets/patinaplayer.png");
     preferred-width: 1360px;
     preferred-height: 860px;
@@ -461,29 +464,28 @@ export component AppWindow inherits Window {
     in property <bool> casting;
     in property <string> cast-name;
     callback cast-clicked;
-    // Steering another player: its Now Playing over everything.
-    in property <bool> rm-open;
-    in property <string> rm-name;
-    in property <bool> rm-has-track;
-    in property <string> rm-title;
-    in property <string> rm-artist;
-    in property <image> rm-art;
-    in property <bool> rm-has-art;
-    in property <bool> rm-playing;
-    in property <bool> rm-live;
-    in property <float> rm-position;
-    in property <string> rm-elapsed;
-    in property <string> rm-remaining;
-    in property <bool> rm-shuffle;
-    in property <int> rm-repeat;
-    in property <float> rm-volume;
-    in property <bool> rm-muted;
-    in property <int> rm-love-state;
-    callback rm-cmd(string);
-    callback rm-seek(float);
-    callback rm-set-volume(float);
-    callback rm-close;
-    callback rm-queue;
+    // Another player's app shows here, controlled from this one.
+    in property <bool> remote;
+    // Its name, and what the open page does there: "Browsing on Den".
+    // Both empty for this device's own app.
+    in property <string> remote-name;
+    in property <string> remote-doing;
+    callback exit-remote;
+    // The app in the window changes: remote control of a device starts, or
+    // ends.
+    public function cross(going: bool, name: string) {
+        crossing.show(going, name);
+    }
+    // It starts with this one, once that answers.
+    public function cross-wait(name: string) {
+        crossing.wait(name);
+    }
+    public function cross-give-up() {
+        crossing.give-up();
+    }
+    callback cross-cancel <=> crossing.cancel;
+    // Another player asked this one for something.
+    callback woken;
     // Click the output chip to pick a device.
     callback output-clicked;
     // "44.1→48k" while the song is resampled.
@@ -502,6 +504,11 @@ export component AppWindow inherits Window {
     // The volume popup on a touch screen, opened from the volume button.
     in-out property <bool> volume-open;
     in property <bool> muted;
+    // This device's own volume while another player is controlled. It has a
+    // slider of its own then, beside that one's.
+    in property <VolumeState> own-volume;
+    callback set-own-volume(float);
+    callback toggle-own-mute;
     callback play-pause;
     callback prev;
     callback next;
@@ -548,6 +555,9 @@ export component AppWindow inherits Window {
     // A code to read off and type elsewhere (dialog 7): Plex's PIN.
     in property <string> dlg-code;
     in property <[string]> dlg-items;
+    // How many of them, from the top, have an x that takes them off.
+    in property <int> dlg-known;
+    callback dlg-forget(int);
     // The pick list starts with "New playlist…", drawn in the accent.
     in property <bool> dlg-new-first;
     callback dlg-accept;
@@ -638,6 +648,11 @@ export component AppWindow inherits Window {
         width: root.width - root.inset-left - root.inset-right;
         height: root.height - root.inset-top - root.inset-bottom;
         key-pressed(e) => {
+            // Before remote control starts by itself, there's only not to.
+            if crossing.waiting {
+                if e.text == Key.Escape || e.text == Key.Back { crossing.cancel(); }
+                return accept;
+            }
             // A text shown whole closes first.
             if Peek.open && (e.text == Key.Escape || e.text == Key.Back) {
                 Peek.open = false;
@@ -774,7 +789,8 @@ export component AppWindow inherits Window {
                                             x: 0;
                                             width: parent.width;
                                             overflow: elide;
-                                            text: root.search-settings ? "Find a setting" : (root.tight ? "Search" : "Search artists, albums, songs");
+                                            text: (root.search-settings ? "Find a setting" : (root.tight || root.remote ? "Search" : "Search artists, albums, songs"))
+                                                + (root.remote ? " on " + root.remote-name : "");
                                             color: P.wave;
                                             vertical-alignment: center;
                                         }
@@ -839,6 +855,8 @@ export component AppWindow inherits Window {
                             padding-top: root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px);
                             spacing: 0px;
 
+                            if root.remote: RemoteLine { text: root.remote-doing; }
+                            if root.remote: Rectangle { height: root.hero.show ? 12px : 2px; }
                             if root.hero.show: Rectangle {
                                 // Kawaii: the hero is a rounded card with sparkles.
                                 property <length> pad: P.kawaii ? 18px : 0px;
@@ -1012,7 +1030,7 @@ export component AppWindow inherits Window {
                                 }
                                 if !root.tight: HScroll {
                                     horizontal-stretch: 1;
-                                    y: parent.height - self.height;
+                                    y: parent.height - parent.padding-bottom - self.height;
                                     align: end;
                                     for a[i] in root.actions: Chip {
                                         text: root.action-labels[i];
@@ -1191,6 +1209,7 @@ export component AppWindow inherits Window {
                                     spacing: 2px;
                                     min-width: 0px;
                                     horizontal-stretch: 1;
+                                    if root.remote: RemoteLine { text: root.remote-doing; }
                                     if root.crumbs.length > 1: HorizontalLayout {
                                         spacing: 6px;
                                         alignment: start;
@@ -1224,7 +1243,7 @@ export component AppWindow inherits Window {
                                 }
                                 if !root.tight: HScroll {
                                     horizontal-stretch: 1;
-                                    y: parent.height - self.height;
+                                    y: parent.height - parent.padding-bottom - self.height;
                                     align: end;
                                     for a[i] in root.actions: Chip {
                                         text: root.action-labels[i];
@@ -1295,6 +1314,7 @@ export component AppWindow inherits Window {
                                 padding-bottom: root.tight ? 10px : 18px;
                                 spacing: 8px;
                                 VerticalLayout {
+                                    if root.remote: RemoteLine { text: root.remote-doing; }
                                     Text { text: "Queue"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 28px; color: P.text; }
                                     Text { text: root.queue-summary; font-size: 12.5px; color: P.muted; overflow: elide; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
                                 }
@@ -1376,6 +1396,7 @@ export component AppWindow inherits Window {
 
                         // The Now Playing page, over the view.
                         if root.np-open && !root.tiny: NowPlayingPage {
+                            remote-name: root.remote-name;
                             blur: root.np-blur;
                             show-wash: root.wash-np;
                             wash: root.backdrop-strength;
@@ -1436,6 +1457,7 @@ export component AppWindow inherits Window {
             // whole width). Nothing in it may overlap: a row that's short of
             // room first leaves out the badges, then goes to two rows.
             bar := BottomBar {
+                remote-name: root.remote-name;
                 height: root.bar-h;
                 background: P.panel;
                 amp-chip() => { root.amp-chip(); }
@@ -1471,6 +1493,7 @@ export component AppWindow inherits Window {
                 np-rating: root.np-rating;
                 np-sub: root.np-sub;
                 np-title: root.np-title;
+                own-volume: root.own-volume;
                 output-clicked() => { root.output-clicked(); }
                 output-label: root.output-label;
                 play-pause() => { root.play-pause(); }
@@ -1483,6 +1506,7 @@ export component AppWindow inherits Window {
                 repeat: root.repeat;
                 resample-label: root.resample-label;
                 seek(a0) => { root.seek(a0); }
+                set-own-volume(a0) => { root.set-own-volume(a0); }
                 set-volume(a0) => { root.set-volume(a0); }
                 shuffle: root.shuffle;
                 sleep-act(a0) => { root.sleep-act(a0); }
@@ -1497,6 +1521,7 @@ export component AppWindow inherits Window {
                 tight: root.tight;
                 tiny: root.tiny;
                 toggle-mute() => { root.toggle-mute(); }
+                toggle-own-mute() => { root.toggle-own-mute(); }
                 toggle-shuffle() => { root.toggle-shuffle(); }
                 trim-toggle() => { root.trim-toggle(); }
                 volume: root.volume;
@@ -1609,6 +1634,8 @@ export component AppWindow inherits Window {
             side-clicked(a0) => { root.side-clicked(a0); }
             side-fold(a0, a1) => { root.side-fold(a0, a1); }
             side-folded: root.side-folded;
+            remote: root.remote;
+            exit-remote => { root.exit-remote(); }
             side-tip <=> root.side-tip;
             side-tip-y <=> root.side-tip-y;
             refocus => { keys.focus(); }
@@ -1633,6 +1660,7 @@ export component AppWindow inherits Window {
         // The whole screen, over the bar too. Lyrics and the queue open
         // over it, full height.
         if root.np-phone: NowPlayingPhone {
+            remote-name: root.remote-name;
             width: keys.width;
             height: keys.height;
             has-track: root.has-track;
@@ -1674,6 +1702,7 @@ export component AppWindow inherits Window {
             speed-set(v) => { root.speed-set(v); }
             trim-toggle => { root.trim-toggle(); }
             casting: root.casting;
+            cast-name: root.cast-name;
             cast => { root.cast-clicked(); keys.focus(); }
             close => { root.np-open = false; keys.focus(); }
             act(a) => { root.np-act(a); keys.focus(); }
@@ -1997,57 +2026,23 @@ export component AppWindow inherits Window {
         }
 
         // ----- Volume popup (touch) -----
-        // A tall slider over the bottom bar's right end. A tap anywhere
-        // else, or Back, closes it.
+        // A tap anywhere else, or Back, closes it.
         if root.volume-open && Ui.touch: Rectangle {
             width: parent.width;
             height: parent.height;
             TouchArea { clicked => { root.volume-open = false; keys.focus(); } }
-            Rectangle {
-                width: 96px;
-                height: min(340px, keys.height - root.bar-h - 24px);
+            VolumePopup {
+                height: min(root.remote ? 360px : 340px, keys.height - root.bar-h - 24px);
                 x: parent.width - self.width - 12px;
                 y: parent.height - root.bar-h - self.height - 8px;
-                border-radius: 12px * P.round;
-                border-width: 1px;
-                border-color: P.border;
-                background: P.raised;
-                drop-shadow-blur: 16px;
-                drop-shadow-color: P.shadow;
-                // Swallow presses on the panel itself, so they don't close it.
-                TouchArea {}
-                VerticalLayout {
-                    padding: 10px;
-                    spacing: 8px;
-                    Text {
-                        text: root.volume-pct;
-                        horizontal-alignment: center;
-                        font-family: P.mono;
-                        font-size: 18px;
-                        color: root.muted ? P.muted : P.text;
-                    }
-                    VBar {
-                        vertical-stretch: 1;
-                        label: root.volume-locked ? "Volume, fixed at 100% for bit-perfect" : "Volume";
-                        value: root.volume-locked ? 1.0 : root.volume;
-                        enabled: !root.volume-locked;
-                        fill: root.muted ? P.wave : (P.kawaii ? P.mint : P.verdigris);
-                        changed(v) => { root.set-volume(v); }
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        IconButton {
-                            width: 44px;
-                            height: 44px;
-                            icon-size: 20px;
-                            icon: root.muted ? Icons.muted : Icons.volume;
-                            tip: root.muted ? "Unmute" : "Mute";
-                            active: root.muted;
-                            enabled: !root.volume-locked;
-                            clicked => { root.toggle-mute(); }
-                        }
-                    }
-                }
+                remote: root.remote;
+                remote-name: root.remote-name;
+                volume: { level: root.volume, locked: root.volume-locked, muted: root.muted };
+                set-volume(v) => { root.set-volume(v); }
+                toggle-mute => { root.toggle-mute(); }
+                own: root.own-volume;
+                set-own-volume(v) => { root.set-own-volume(v); }
+                toggle-own-mute => { root.toggle-own-mute(); }
             }
         }
 
@@ -2089,7 +2084,8 @@ export component AppWindow inherits Window {
         }
 
         // ----- Driving -----
-        if root.drive && !root.drive-hidden && !root.rm-open: DriveView {
+        if root.drive && !root.drive-hidden: DriveView {
+            remote-name: root.remote-name;
             x: 0;
             y: 0;
             width: keys.width;
@@ -2116,7 +2112,7 @@ export component AppWindow inherits Window {
             leave => { root.drive-hidden = true; keys.focus(); }
         }
         // Back to the Drive screen from the whole app, while driving.
-        if root.drive && root.drive-hidden && !root.rm-open: Rectangle {
+        if root.drive && root.drive-hidden: Rectangle {
             x: parent.width - self.width - 14px;
             y: 10px;
             width: 112px;
@@ -2135,42 +2131,6 @@ export component AppWindow inherits Window {
                 color: P.on-accent;
             }
             dra := TouchArea { clicked => { root.drive-hidden = false; } }
-        }
-
-        // ----- Steering another player -----
-        if root.rm-open: NowPlayingPhone {
-            x: 0;
-            y: 0;
-            width: keys.width;
-            height: keys.height;
-            remote: true;
-            heading: "On " + root.rm-name;
-            has-track: root.rm-has-track;
-            title: root.rm-title;
-            artist: root.rm-artist;
-            art: root.rm-art;
-            has-art: root.rm-has-art;
-            playing: root.rm-playing;
-            live: root.rm-live;
-            position: root.rm-position;
-            elapsed: root.rm-elapsed;
-            remaining: root.rm-remaining;
-            shuffle: root.rm-shuffle;
-            repeat: root.rm-repeat;
-            volume: root.rm-volume;
-            muted: root.rm-muted;
-            love-state: root.rm-love-state;
-            close => { root.rm-close(); keys.focus(); }
-            play-pause => { root.rm-cmd("toggle"); }
-            prev => { root.rm-cmd("prev"); }
-            next => { root.rm-cmd("next"); }
-            toggle-shuffle => { root.rm-cmd("shuffle"); }
-            cycle-repeat => { root.rm-cmd("repeat"); }
-            toggle-mute => { root.rm-cmd("mute"); }
-            love => { root.rm-cmd("love"); }
-            seek(v) => { root.rm-seek(v); }
-            set-volume(v) => { root.rm-set-volume(v); }
-            queue => { root.rm-queue(); }
         }
 
         // ----- Dialogs -----
@@ -2198,6 +2158,8 @@ export component AppWindow inherits Window {
             dlg-edited(a0, a1) => { root.dlg-edited(a0, a1); }
             dlg-four-fields: root.dlg-four-fields;
             dlg-items: root.dlg-items;
+            dlg-known: root.dlg-known;
+            dlg-forget(a0) => { root.dlg-forget(a0); }
             dlg-label1: root.dlg-label1;
             dlg-label2: root.dlg-label2;
             dlg-label3: root.dlg-label3;
@@ -2323,5 +2285,11 @@ export component AppWindow inherits Window {
                 accessible-label: Peek.text;
             }
         }
+    }
+
+    // Over everything, while the app in the window changes.
+    crossing := Crossing {
+        width: parent.width;
+        height: parent.height;
     }
 }

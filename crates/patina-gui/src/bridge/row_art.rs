@@ -60,6 +60,22 @@ impl State {
         }
     }
 
+    /// The cover at the top of an album's page, once it has loaded.
+    pub(super) fn update_hero_art(&mut self, ui: &AppWindow) {
+        let Some(p) = self.hero_wait.take() else {
+            return;
+        };
+        let req = Req::Track(p.clone());
+        if let Some(art) = self.art.get(req.clone(), LARGE) {
+            let mut hero = ui.get_hero();
+            hero.art = art;
+            hero.has_art = true;
+            ui.set_hero(hero);
+        } else if self.art.loading(&req, LARGE) {
+            self.hero_wait = Some(p);
+        }
+    }
+
     pub(super) fn update_queue_art(&mut self, ui: &AppWindow, arrived: bool) {
         let shown = self.queue_ranges(ui, self.queue_art.len());
         if !arrived && shown == self.queue_shown {

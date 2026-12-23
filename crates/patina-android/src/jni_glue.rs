@@ -109,6 +109,7 @@ pub extern "system" fn Java_dev_patina_player_Native_nativeInit<'local>(
         let _ = NATIVE.set(g);
     }
     patina_core::extra_certs::set_phone_source(phone_certificates);
+    patina_core::control::name::set_phone_source(device_name);
 }
 
 /// The media service started with no window (a car connected with the
@@ -721,9 +722,20 @@ pub fn set_bit_perfect(device: i32, rate: u32, bits: u32, channels: u16) -> Resu
 /// The CA certificates installed in Android's settings, as PEM:
 /// Native.phoneCertificates.
 fn phone_certificates() -> Option<String> {
+    java_string("phoneCertificates")
+}
+
+/// The phone's name: Native.deviceName.
+fn device_name() -> Option<String> {
+    java_string("deviceName")
+}
+
+/// What a static method of Native that takes nothing says, unless it's
+/// null.
+fn java_string(method: &str) -> Option<String> {
     with_java(|env, class| {
         let r = env
-            .call_static_method(class, "phoneCertificates", "()Ljava/lang/String;", &[])?
+            .call_static_method(class, method, "()Ljava/lang/String;", &[])?
             .l()?;
         if r.is_null() {
             return Ok(None);

@@ -186,7 +186,10 @@ pub fn headers(client: &str) -> Vec<(&'static str, String)> {
         ("X-Plex-Version", crate::version::VERSION.into()),
         ("X-Plex-Platform", platform.into()),
         ("X-Plex-Device", platform.into()),
-        ("X-Plex-Device-Name", crate::control::machine_name()),
+        (
+            "X-Plex-Device-Name",
+            crate::control::name::device_name().into(),
+        ),
         ("X-Plex-Model", "PatinaPlayer".into()),
     ]
 }

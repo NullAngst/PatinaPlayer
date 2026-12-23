@@ -166,4 +166,13 @@ export struct Hero {
     has-art: bool,
 }
 
+// How loud a player is.
+export struct VolumeState {
+    // 0 to 1.
+    level: float,
+    // Bit-perfect on a DAC with no volume control: fixed at 100%.
+    locked: bool,
+    muted: bool,
+}
+
 // ----- Small parts -----

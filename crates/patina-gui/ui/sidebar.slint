@@ -15,6 +15,9 @@ export component Sidebar inherits Rectangle {
     callback side-act(int, string);
     callback side-clicked(int);
     callback side-fold(bool, bool);
+    // This is the app of another player, controlled from here.
+    in property <bool> remote;
+    callback exit-remote();
     in property <bool> side-folded;
     in-out property <string> side-tip;
     in-out property <length> side-tip-y;
@@ -40,6 +43,13 @@ export component Sidebar inherits Rectangle {
             font-weight: P.kawaii ? 900 : 700;
             font-size: 22px;
             color: P.accent-text;
+        }
+        if root.folded && root.remote: Text {
+            height: 16px;
+            text: "remote";
+            horizontal-alignment: center;
+            font-size: 11px;
+            color: P.remote;
         }
         if !root.folded: VerticalLayout {
             padding-left: 10px;
@@ -73,6 +83,13 @@ export component Sidebar inherits Rectangle {
                     }
                 }
                 Rectangle {}
+            }
+            if root.remote: Text {
+                text: "remote";
+                font-size: 11.5px;
+                font-weight: 600;
+                letter-spacing: 0.4px;
+                color: P.remote;
             }
             if P.kawaii: Text {
                 text: P.light ? "おんがく の じかん" : "よる の おんがく";
@@ -280,6 +297,12 @@ export component Sidebar inherits Rectangle {
                     property <bool> label-cut;
                     property <string> label-full: item.sub != "" ? item.label + "  " + item.sub : item.label;
                     property <bool> side-peeks: item.kind != 4 && label-cut && !root.folded;
+                    function open-menu() {
+                        scm.show({
+                            x: sta.mouse-x,
+                            y: min(sta.mouse-y, Ui.menu-top(label-cut ? 4 : 3, label-cut ? 1 : 0) - sta.absolute-position.y),
+                        });
+                    }
                     scm := ContextMenuArea {
                         enabled: item.kind == 4;
                         Menu {
@@ -298,7 +321,7 @@ export component Sidebar inherits Rectangle {
                                 if sta.pressed {
                                     long-fired = true;
                                     if item.kind == 4 {
-                                        scm.show({ x: sta.mouse-x, y: sta.mouse-y });
+                                        open-menu();
                                     } else {
                                         Peek.show(label-full, sta.absolute-position.x + sta.mouse-x, sta.absolute-position.y + sta.mouse-y);
                                     }
@@ -315,7 +338,7 @@ export component Sidebar inherits Rectangle {
                                     // Anything else whose name is cut short: the
                                     // whole name in a bubble.
                                     if e.button == PointerEventButton.right && item.kind == 4 {
-                                        scm.show({ x: self.mouse-x, y: self.mouse-y });
+                                        open-menu();
                                     } else if e.button == PointerEventButton.right && side-peeks {
                                         Peek.show(label-full, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                     } else if e.button == PointerEventButton.left && ((item.kind == 4 && Ui.touch) || side-peeks) {
@@ -366,6 +389,54 @@ export component Sidebar inherits Rectangle {
                         root.side-tip = "";
                         root.drawer-open = false;
                         root.side-fold(root.landscape, !root.folded);
+                        root.refocus();
+                    }
+                }
+            }
+        }
+        // The way back to this device's own player, at the very bottom.
+        if root.remote: Rectangle {
+            height: 42px;
+            exit := Rectangle {
+                y: 6px;
+                height: 36px;
+                border-radius: 6px * P.round;
+                border-width: 1px;
+                border-color: P.remote;
+                background: eta.pressed ? P.remote.with-alpha(0.22) : (eta.has-hover ? P.remote.with-alpha(0.12) : transparent);
+                accessible-role: button;
+                accessible-label: "Exit remote control";
+                accessible-action-default => { root.exit-remote(); }
+                if root.folded: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.exit;
+                    size: 18px;
+                    stroke: P.remote;
+                }
+                if !root.folded: Text {
+                    text: "Exit remote control";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    font-size: 13px;
+                    font-weight: P.kawaii ? 500 : 400;
+                    color: P.remote;
+                }
+                eta := TouchArea {
+                    mouse-cursor: pointer;
+                    changed has-hover => {
+                        if self.has-hover && root.folded {
+                            root.side-tip = "Exit remote control";
+                            root.side-tip-y = self.absolute-position.y + (self.height - 26px) / 2;
+                        } else if !self.has-hover {
+                            root.side-tip = "";
+                        }
+                    }
+                    clicked => {
+                        root.side-tip = "";
+                        root.drawer-open = false;
+                        root.exit-remote();
                         root.refocus();
                     }
                 }

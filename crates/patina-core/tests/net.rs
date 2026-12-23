@@ -13,10 +13,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use patina_core::audio::decoder::{OpenOptions, Source};
+use patina_core::cast::{Kind, Target};
 use patina_core::library::Library;
 use patina_core::player::Hooks;
 use patina_core::track::MediaKind;
-use patina_core::{Backend, Command, Event, OutputConfig, Player, PlayerConfig, TrackInfo};
+use patina_core::{
+    Backend, Command, Event, OutputConfig, PlayState, Player, PlayerConfig, TrackInfo,
+};
 
 fn ffmpeg(args: &[&str]) {
     let st = Proc::new("ffmpeg")
@@ -739,4 +742,47 @@ fn repeated_taps_dont_report_a_cut_short_open() {
         assert!(!matches!(e, Event::Error(_)), "{e:?}");
     }
     p.send(Command::Quit);
+}
+
+/// A station has no place in it to go on from, but goes on all the same on
+/// the device picked, and back.
+#[test]
+fn a_station_moves_to_another_device() {
+    let srv = start_server();
+    let p = null_player(Hooks::default());
+    p.send(Command::SetQueueTracks {
+        tracks: vec![TrackInfo {
+            kind: MediaKind::Radio,
+            url: Some(srv.url("/stream.aac")),
+            ..Default::default()
+        }],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    let phone = Target {
+        kind: Kind::Controller,
+        name: "Phone".into(),
+        addr: "1".into(),
+    };
+    let plays_on = |what: &str| {
+        wait(15, || {
+            let s = p.snapshot();
+            let there = s.output.is_some_and(|o| o.contains(what));
+            (there && s.state == PlayState::Playing && s.track.is_some()).then_some(())
+        })
+    };
+    plays_on("no output");
+    p.send(Command::SetCast(Some(phone.clone())));
+    plays_on("Phone");
+    p.send(Command::SetCast(None));
+    plays_on("no output");
+    // Paused, it stops: what it said by then is over.
+    p.send(Command::Pause);
+    wait(5, || {
+        (p.snapshot().state == PlayState::Paused).then_some(())
+    });
+    p.send(Command::SetCast(Some(phone)));
+    wait(5, || {
+        (p.snapshot().state == PlayState::Stopped).then_some(())
+    });
 }

@@ -62,6 +62,9 @@ impl Browser {
     /// What can be undone right now, as the note said it: None when
     /// nothing can, or the offer has run out.
     pub fn undo_offer(&self) -> Option<&str> {
+        if let Some(there) = self.far_undo() {
+            return there;
+        }
         match &self.undo {
             Some((_, until)) if Instant::now() < *until => Some(&self.undo_label),
             _ => None,
@@ -70,6 +73,7 @@ impl Browser {
 
     /// Put back the last thing done that can be.
     pub fn undo(&mut self) {
+        far!(self, Undo {});
         let Some((u, until)) = self.undo.take() else {
             return self.note("Nothing to undo");
         };
@@ -178,6 +182,7 @@ impl Browser {
     /// Whether deleting this playlist can be undone: it lives on this
     /// device only. A server's are gone for good.
     pub fn playlist_undoable(&self, id: i64) -> bool {
+        far_look!(self, PlaylistUndoable { id });
         id != super::HEARTED
             && self
                 .playlist_row(id)

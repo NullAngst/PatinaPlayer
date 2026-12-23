@@ -205,7 +205,7 @@ impl State {
                 r.kind = 12;
                 r.num = SharedString::new();
                 r.title = ss(&st.label);
-                r.sub = ss(st.control.display());
+                r.sub = ss(st.display());
                 r.meta = ss(st.help);
                 (r.ctl, r.on) = match &st.control {
                     Control::Toggle(on) => (1, *on),

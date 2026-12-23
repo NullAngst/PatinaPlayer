@@ -89,7 +89,9 @@ impl App {
                 Control::Toggle(_) => self.change_setting(st.key, Change::Toggle),
                 // A long list opens as a list to pick from; a short one
                 // just steps.
-                Control::Choice { options, index } if options.len() > 3 => {
+                Control::Choice { options, index }
+                    if options.len() > 3 || st.key == SettingKey::ControlOnStart =>
+                {
                     self.modal = Modal::PickChoice {
                         title: format!("{}. Enter picks it", st.label),
                         key: st.key.clone(),
@@ -129,9 +131,7 @@ impl App {
                 }
                 Control::Action(_) if st.key == SettingKey::FindDlna => self.b.find_dlna(),
                 Control::Action(_) if st.key == SettingKey::RemoteCode => self.b.new_remote_code(),
-                Control::Action(_) if st.key == SettingKey::ControlAnother => self
-                    .b
-                    .note("Controlling another player is in the window app"),
+                Control::Action(_) if st.key == SettingKey::ControlAnother => self.open_players(),
                 Control::Action(_)
                     if matches!(
                         st.key,

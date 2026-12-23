@@ -43,7 +43,7 @@ const MAX_DEPTH: usize = 16;
 const CRAWL_LIFE: Duration = Duration::from_secs(6 * 3600);
 
 /// A server that answered on the network.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Found {
     pub name: String,
     /// Its device description URL; what the config keeps as `url`.

@@ -32,7 +32,7 @@ const RETRY: [u64; 5] = [15, 30, 60, 120, 300];
 /// server that goes away greys out its songs in about this long.
 const PING_EVERY: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ServerState {
     Connecting,
     Syncing {

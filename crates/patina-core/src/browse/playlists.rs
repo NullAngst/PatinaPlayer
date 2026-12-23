@@ -6,6 +6,9 @@ use super::*;
 impl Browser {
     /// Library files the selection stands for, for adding to a playlist.
     pub fn playlist_paths_for_selection(&self) -> Vec<PathBuf> {
+        if self.far.is_some() {
+            return wire::unpaths(self.look(far::Cmd::PlaylistPathsForSelection {}));
+        }
         self.selection_tracks()
             .into_iter()
             .map(|t| t.path)
@@ -13,6 +16,7 @@ impl Browser {
     }
 
     pub fn playlists(&self) -> Vec<PlaylistRow> {
+        far_look!(self, Playlists {});
         self.lib
             .as_ref()
             .and_then(|l| l.playlists().ok())
@@ -22,6 +26,14 @@ impl Browser {
     /// Add files to an existing playlist. Files already in it are left
     /// out, and the note says so.
     pub fn add_to_playlist(&mut self, id: i64, name: &str, paths: &[PathBuf]) {
+        far!(
+            self,
+            AddToPlaylist {
+                id,
+                name: name.to_string(),
+                songs: crate::control::wire::paths(paths)
+            }
+        );
         if id == HEARTED {
             return self.note("Heart songs while they play to put them in Hearted songs");
         }
@@ -42,6 +54,13 @@ impl Browser {
     }
 
     pub fn create_playlist(&mut self, name: &str, paths: &[PathBuf]) {
+        far!(
+            self,
+            CreatePlaylist {
+                name: name.to_string(),
+                songs: crate::control::wire::paths(paths)
+            }
+        );
         let name = name.trim();
         if name.is_empty() {
             return;
@@ -66,6 +85,13 @@ impl Browser {
     }
 
     pub fn rename_playlist(&mut self, id: i64, name: &str) {
+        far!(
+            self,
+            RenamePlaylist {
+                id,
+                name: name.to_string()
+            }
+        );
         if name.is_empty() {
             return;
         }
@@ -87,6 +113,7 @@ impl Browser {
     }
 
     pub fn delete_playlist(&mut self, id: i64) {
+        far!(self, DeletePlaylist { id });
         if id == HEARTED {
             return self.note("Hearted songs is always there; unheart songs to empty it");
         }
@@ -129,6 +156,7 @@ impl Browser {
     /// Remove (`remove`) or move by `delta` the selected item of the open
     /// playlist.
     pub fn edit_playlist(&mut self, remove: bool, delta: isize) {
+        far!(self, EditPlaylist { remove, delta });
         let Some(id) = self.in_playlist() else { return };
         if id == HEARTED {
             return self.edit_hearted(remove);

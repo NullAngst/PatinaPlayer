@@ -17,10 +17,14 @@ use crate::audio::output::exclusive::{self, ExclusiveInfo, ExclusiveOutput};
 use crate::audio::output::{self, Backend, BitPerfect, Output, OutputConfig};
 use crate::audio::render::Renderer;
 use crate::audio::{Shared, SharedRef, gain_to_db, volume_to_gain};
+use crate::cast::controller::Outlet;
 use crate::queue::{EntryId, Queue, Repeat};
 use crate::track::TrackInfo;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+mod stand_in;
+pub use stand_in::StandIn;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum PlayState {
     #[default]
     Stopped,
@@ -110,6 +114,8 @@ pub enum Command {
     /// Play on another device, or back on this one (None). The output
     /// reopens at once, from where it was.
     SetCast(Option<crate::cast::Target>),
+    /// Say how the output is set now.
+    TellOutput(Sender<OutputConfig>),
     /// Podcast speed (0.5 to 3, pitch kept) and silence trimming. Takes
     /// effect at once on a playing episode.
     SetPodcastPlayback {
@@ -163,7 +169,7 @@ pub enum Event {
 }
 
 /// What the frontends draw. Cloned out on every read; it's small.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub state: PlayState,
     pub current: Option<EntryId>,
@@ -172,6 +178,7 @@ pub struct Snapshot {
     pub duration: Option<Duration>,
     /// Slider position, 0.0 to 1.0.
     pub volume: f64,
+    #[serde(with = "crate::control::wire::decibels")]
     pub volume_db: f64,
     pub muted: bool,
     pub shuffle: bool,
@@ -206,6 +213,7 @@ pub struct Snapshot {
     pub cast: Option<crate::cast::Target>,
     /// How hard the limiter worked lately, in dB of gain reduction. Held
     /// for a moment after it lets go, so it can be seen.
+    #[serde(with = "crate::control::wire::decibels")]
     pub limiting_db: f64,
     /// The playing song is resampled, from this rate to that one.
     pub resample: Option<(u32, u32)>,
@@ -214,8 +222,9 @@ pub struct Snapshot {
 }
 
 /// The leveling gain for the bottom bar: "-4.2 dB album".
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LevelView {
+    #[serde(with = "crate::control::wire::decibels")]
     pub gain_db: f64,
     pub source: crate::level::Source,
 }
@@ -244,9 +253,10 @@ impl LevelView {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Reconnect {
     pub attempt: u32,
+    #[serde(with = "crate::control::wire::instant")]
     pub at: Instant,
     pub error: String,
 }
@@ -310,6 +320,9 @@ pub struct Player {
     snapshot: Arc<Mutex<Snapshot>>,
     queue: Arc<Mutex<Queue>>,
     scope: Arc<crate::audio::scope::Scope>,
+    outlet: Arc<Outlet>,
+    /// Set when this handle stands for a player on another device.
+    guess: Option<Arc<Mutex<stand_in::Guess>>>,
 }
 
 impl Player {
@@ -324,6 +337,7 @@ impl Player {
         let queue = Arc::new(Mutex::new(Queue::new()));
         let core = Core::new(cfg, hooks, cmd_rx, ev_tx, snapshot.clone(), queue.clone());
         let scope = core.shared.scope.clone();
+        let outlet = core.shared.outlet.clone();
         std::thread::Builder::new()
             .name("patina-core".into())
             .spawn(move || core.run())
@@ -334,6 +348,8 @@ impl Player {
             snapshot,
             queue,
             scope,
+            outlet,
+            guess: None,
         }
     }
 
@@ -342,7 +358,28 @@ impl Player {
         &self.scope
     }
 
+    /// What goes out, for a player controlling this one.
+    pub(crate) fn outlet(&self) -> &Outlet {
+        &self.outlet
+    }
+
+    /// The output as it's set now, command line and all. None from a player
+    /// that's on another device, or stuck.
+    pub(crate) fn output_config(&self) -> Option<OutputConfig> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.cmds.send(Command::TellOutput(tx)).ok()?;
+        rx.recv_timeout(Duration::from_secs(1)).ok()
+    }
+
+    /// Both are handles to one player.
+    pub fn is(&self, other: &Player) -> bool {
+        Arc::ptr_eq(&self.snapshot, &other.snapshot)
+    }
+
     pub fn send(&self, cmd: Command) {
+        if let Some(g) = &self.guess {
+            g.locked().make(&mut self.snapshot.locked(), &cmd);
+        }
         let _ = self.cmds.send(cmd);
     }
 
@@ -358,6 +395,13 @@ impl Player {
     pub fn events(&self) -> &Receiver<Event> {
         &self.events
     }
+}
+
+/// `secs` on from `at`, or back. Within what a Duration takes, however far
+/// that is.
+fn moved(at: Duration, secs: f64) -> Duration {
+    let to = at.as_secs_f64() + secs;
+    Duration::from_secs_f64(to.clamp(0.0, f64::from(u32::MAX)))
 }
 
 pub type OutputFactory =
@@ -388,6 +432,12 @@ struct Core {
     feed_rx: Receiver<FeedMsg>,
     output: Option<Box<dyn Output>>,
     segments: VecDeque<Segment>,
+    /// The song the decoder was sent to, and where in it. That's what
+    /// plays until its segment comes.
+    heading: (EntryId, Duration),
+    /// Seeks the decoder hasn't taken up yet. What it says about the song
+    /// meanwhile is out of date.
+    seeks: usize,
     state: PlayState,
     current: Option<EntryId>,
     volume: f64,
@@ -473,6 +523,8 @@ impl Core {
             feed_rx,
             output: None,
             segments: VecDeque::new(),
+            heading: (0, Duration::ZERO),
+            seeks: 0,
             state: PlayState::Stopped,
             current: None,
             volume,
@@ -629,11 +681,21 @@ impl Core {
     /// play isn't sent there again.
     fn drop_cast(&mut self) {
         if self.cfg.output.cast.take().is_some() {
-            crate::cast::end();
+            self.set_out_cast();
             self.store_bit_perfect();
             self.store_device_rate();
             self.send_feed(FeedCmd::NewRing);
         }
+    }
+
+    /// Tell the ways out which of them is used now.
+    fn set_out_cast(&self) {
+        let cast = self.cfg.output.cast.as_ref();
+        let controller = cast.filter(|t| t.kind == crate::cast::Kind::Controller);
+        if cast.is_none() || controller.is_some() {
+            crate::cast::end();
+        }
+        self.shared.outlet.give(controller.map(|t| t.addr.clone()));
     }
 
     /// The output stopped under us. Most often the device changed: a
@@ -699,18 +761,21 @@ impl Core {
         let _ = self.feed_tx.send(cmd);
     }
 
-    fn position(&self) -> Duration {
-        let Some(seg) = self.segments.back() else {
-            return Duration::ZERO;
-        };
+    /// The segment that is actually playing, not the newest.
+    fn playing(&self) -> Option<&Segment> {
         let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
-        // Use the segment that is actually playing, not the newest.
-        let seg = self
-            .segments
+        self.segments
             .iter()
             .rev()
             .find(|s| s.start_frame <= consumed)
-            .unwrap_or(seg);
+            .or(self.segments.back())
+    }
+
+    fn position(&self) -> Duration {
+        let Some(seg) = self.playing() else {
+            return self.heading.1;
+        };
+        let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
         let rate = seg.rate.max(1) as f64;
         // Filtered playback: start from the newest mark already played.
         if seg.marked
@@ -741,16 +806,19 @@ impl Core {
         }
     }
 
-    fn clear_segments(&mut self) {
+    /// The decoder is to go on from `pos` in `entry`: what it said so far
+    /// is over.
+    fn clear_segments(&mut self, entry: EntryId, pos: Duration) {
         self.segments.clear();
         self.marks.clear();
+        self.heading = (entry, pos);
     }
 
     fn start_entry(&mut self, entry: EntryId, pos: Duration) {
         self.blank = false;
         self.fade_out_and_wait();
         self.flush_progress(false);
-        self.clear_segments();
+        self.clear_segments(entry, pos);
         self.live_title = None;
         self.reconnect = None;
         self.resume_on_segment = true;
@@ -778,9 +846,11 @@ impl Core {
         };
         let playing = self.state == PlayState::Playing;
         self.fade_out_and_wait();
-        self.clear_segments();
+        let entry = self.playing().map_or(self.heading.0, |s| s.entry);
+        self.clear_segments(entry, pos);
         self.resume_on_segment = playing;
-        self.send_feed(FeedCmd::Seek(pos));
+        self.seeks += 1;
+        self.send_feed(FeedCmd::Seek { entry, pos });
     }
 
     fn stop(&mut self) {
@@ -788,7 +858,7 @@ impl Core {
         self.flush_progress(false);
         self.resume_on_segment = false;
         self.send_feed(FeedCmd::Stop);
-        self.clear_segments();
+        self.clear_segments(0, Duration::ZERO);
         self.live_title = None;
         self.reconnect = None;
         self.set_state(PlayState::Stopped);
@@ -857,7 +927,7 @@ impl Core {
                     let entry = self.segments.front().unwrap().entry;
                     let playing = self.state == PlayState::Playing;
                     self.fade_out_and_wait();
-                    self.clear_segments();
+                    self.clear_segments(entry, pos);
                     self.resume_on_segment = playing;
                     self.send_feed(FeedCmd::Start { entry, pos });
                 }
@@ -908,7 +978,7 @@ impl Core {
                             let pos = self.position();
                             let playing = self.state == PlayState::Playing;
                             self.fade_out_and_wait();
-                            self.clear_segments();
+                            self.clear_segments(cur, pos);
                             self.resume_on_segment = playing;
                             self.send_feed(FeedCmd::Start { entry: cur, pos });
                         }
@@ -1000,8 +1070,7 @@ impl Core {
             }
             Command::Seek(pos) => self.seek(pos),
             Command::SeekBy(secs) => {
-                let now = self.position().as_secs_f64();
-                self.seek(Duration::from_secs_f64((now + secs).max(0.0)));
+                self.seek(moved(self.position(), secs));
             }
             Command::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);
@@ -1019,15 +1088,23 @@ impl Core {
             Command::SetCast(target) => {
                 if self.cfg.output.cast != target {
                     self.cfg.output.cast = target;
-                    if self.cfg.output.cast.is_none() {
-                        crate::cast::end();
-                    }
+                    self.set_out_cast();
                     self.store_bit_perfect();
                     self.exclusive_refused = None;
                     self.store_device_rate();
                     self.send_feed(FeedCmd::NewRing);
-                    self.restart_here();
+                    match (self.current, self.state) {
+                        // Live, so there's no place in it to go on from.
+                        (Some(id), PlayState::Playing) if self.current_is_live() => {
+                            self.start_entry(id, Duration::ZERO);
+                        }
+                        (Some(_), PlayState::Paused) if self.current_is_live() => self.stop(),
+                        _ => self.restart_here(),
+                    }
                 }
+            }
+            Command::TellOutput(to) => {
+                let _ = to.send(self.cfg.output.clone());
             }
             Command::SetLeveling(c) => {
                 let was_off = self.shared.level.mode() == crate::level::LevelMode::Off;
@@ -1236,6 +1313,9 @@ impl Core {
                     }
                 }
             }
+            // A live stream doesn't seek, so what it says still holds.
+            FeedMsg::Segment(seg) if self.seeks > 0 && !seg.info.is_live() => {}
+            FeedMsg::Mark { .. } if self.seeks > 0 => {}
             FeedMsg::Segment(seg) => {
                 self.reconnect = None;
                 if self.resume_on_segment && self.state == PlayState::Playing {
@@ -1244,7 +1324,7 @@ impl Core {
                 }
                 self.segments.push_back(seg);
             }
-            FeedMsg::Flushed => {}
+            FeedMsg::Sought => self.seeks -= 1,
             FeedMsg::TrackError { error, .. } => self.report(error),
             FeedMsg::EndOfQueue => {}
             FeedMsg::Title { entry, title } => {
@@ -1368,7 +1448,7 @@ impl Core {
             // output plays out what's left in the device when it sees it.
             self.output = None;
             self.shared.end_of_queue.store(false, Ordering::Release);
-            self.segments.clear();
+            self.clear_segments(0, Duration::ZERO);
             self.set_state(PlayState::Stopped);
             // The last song of a cleared queue: it goes, and nothing shows.
             let ended = {

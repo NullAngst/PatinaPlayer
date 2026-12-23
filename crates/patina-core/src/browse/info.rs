@@ -12,16 +12,16 @@ use crate::library::{Library, TrackRow};
 use crate::track::TrackInfo;
 
 /// What the Info page is about.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InfoTarget {
     /// A song, by its path (a file, or a server song's own path).
-    Song(PathBuf),
+    Song(#[serde(with = "crate::control::wire::path")] PathBuf),
     /// An album, by its key.
     Album(String),
 }
 
 /// The Info page's contents.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InfoView {
     /// "SONG" or "ALBUM".
     pub kicker: String,
@@ -30,7 +30,7 @@ pub struct InfoView {
 }
 
 /// One line on the Info page: a label and its value, or a heading.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InfoRow {
     pub label: String,
     pub value: String,
@@ -141,6 +141,12 @@ impl Browser {
     /// say: an album no longer in the library, a song neither in it nor
     /// playing.
     pub fn info(&self, target: &InfoTarget) -> Option<InfoView> {
+        far_look!(
+            self,
+            Info {
+                target: target.clone()
+            }
+        );
         match target {
             InfoTarget::Song(p) => self.song_info(p),
             InfoTarget::Album(k) => self.album_info(k),

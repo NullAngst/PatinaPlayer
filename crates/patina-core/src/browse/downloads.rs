@@ -143,7 +143,7 @@ impl Browser {
     /// server songs in it. Artists and playlists can mix local and server
     /// songs, so they always offer it.
     pub fn can_pin(&self, item: &Item) -> bool {
-        if self.cache.is_none() {
+        if !self.has_cache() {
             return false;
         }
         match item {
@@ -200,6 +200,7 @@ impl Browser {
     }
 
     pub fn toggle_pin_selected(&mut self) {
+        far!(self, TogglePinSelected {});
         for item in self.selection_items() {
             self.toggle_pin(&item);
         }
@@ -208,6 +209,7 @@ impl Browser {
     /// The open view as an item, for pinning the whole thing: an album,
     /// an artist, a playlist or a folder.
     pub fn view_item(&self) -> Option<Item> {
+        far_look!(self, ViewItem {});
         let lib = self.lib.as_ref()?;
         match &self.level()?.source {
             Source::Album { key } => lib.album(key).ok().flatten().map(Item::Album),
@@ -231,6 +233,7 @@ impl Browser {
 
     /// Whether the open view can be pinned as a whole, and whether it is.
     pub fn view_pin_state(&self) -> Option<bool> {
+        far_look!(self, ViewPinState {});
         self.cache.as_ref()?;
         let item = self.view_item()?;
         let any_remote = match (&self.lib, &self.level()?.source) {
@@ -251,6 +254,7 @@ impl Browser {
     }
 
     pub fn toggle_pin_view(&mut self) {
+        far!(self, TogglePinView {});
         if let Some(item) = self.view_item() {
             self.toggle_pin(&item);
         }
@@ -259,6 +263,7 @@ impl Browser {
     // ----- Downloads view -----
 
     pub fn list_action(&mut self, a: ListAction) {
+        far!(self, ListAction { a });
         match a {
             ListAction::ClearHistory => return self.clear_history(),
             ListAction::IpodFavorites
@@ -294,6 +299,7 @@ impl Browser {
 
     /// Pause one download, or let it go again.
     pub fn toggle_job_pause(&mut self, j: &JobRow) {
+        far!(self, ToggleJobPause { j: j.clone() });
         let Some(c) = &self.cache else { return };
         if j.kind == crate::cache::JobKind::Play {
             return self.note("The song playing always loads");
@@ -305,6 +311,7 @@ impl Browser {
     /// Stop a download for good: an episode or a song coming up. A pinned
     /// song stays wanted while it's pinned, so that's unpinning.
     pub fn cancel_job(&mut self, j: &JobRow) {
+        far!(self, CancelJob { j: j.clone() });
         use crate::cache::{JobKey, JobKind};
         let Some(c) = &self.cache else { return };
         match (&j.key, j.kind) {
@@ -325,6 +332,7 @@ impl Browser {
     }
 
     pub fn unpin(&mut self, id: i64) {
+        far!(self, Unpin { id });
         if let Some(c) = &self.cache {
             c.unpin(id);
             self.cache_status.pins.retain(|p| p.pin.id != id);

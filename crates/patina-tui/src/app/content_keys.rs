@@ -62,7 +62,7 @@ impl App {
                 let name = if queue {
                     Some("Queue".to_string())
                 } else {
-                    self.b.export_subject().map(|(n, _)| n)
+                    self.b.export_name()
                 };
                 match name {
                     Some(n) => {

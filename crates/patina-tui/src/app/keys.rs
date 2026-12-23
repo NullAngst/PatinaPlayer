@@ -5,9 +5,16 @@ use super::*;
 
 impl App {
     pub(super) fn key(&mut self, k: KeyEvent) {
+        let waiting = self.crossing.take().is_some_and(|c| c.waiting);
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && matches!(k.code, KeyCode::Char('q') | KeyCode::Char('c')) {
             self.quit = true;
+            return;
+        }
+        if waiting {
+            // Any key: stay here after all.
+            self.b.hang_up();
+            self.toast = None;
             return;
         }
         if ctrl && k.code == KeyCode::Char('e') && matches!(self.modal, Modal::None) {
@@ -48,6 +55,15 @@ impl App {
         }
         if ctrl && k.code == KeyCode::Char('t') && matches!(self.modal, Modal::None) {
             self.open_cast();
+            return;
+        }
+        if ctrl && k.code == KeyCode::Char('r') && matches!(self.modal, Modal::None) {
+            self.open_players();
+            return;
+        }
+        // Over anything: the way out always works.
+        if ctrl && k.code == KeyCode::Char('x') {
+            self.exit_remote();
             return;
         }
         if ctrl && k.code == KeyCode::Char('p') && matches!(self.modal, Modal::None) {
@@ -200,6 +216,32 @@ impl App {
                 }
                 return;
             }
+            Modal::PickPlayer {
+                rows,
+                mut selected,
+                shown,
+            } => {
+                match k.code {
+                    KeyCode::Esc => return,
+                    KeyCode::Enter => return self.player_pick(rows.get(selected).cloned()),
+                    KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        selected = (selected + 1).min(rows.len().saturating_sub(1));
+                    }
+                    KeyCode::Char('x') | KeyCode::Delete => {
+                        if let Some(PlayerRow::Found(p)) = rows.get(selected) {
+                            self.b.forget_player(&p.addr);
+                        }
+                    }
+                    _ => {}
+                }
+                self.modal = Modal::PickPlayer {
+                    rows,
+                    selected,
+                    shown,
+                };
+                return;
+            }
             Modal::PickChoice {
                 title,
                 key,
@@ -294,7 +336,7 @@ impl App {
                     buf: self.b.settings_filter().to_string(),
                 };
             }
-            KeyCode::Char('/') if self.b.lib.is_some() => {
+            KeyCode::Char('/') if self.b.has_library() => {
                 let q = self.b.start_search();
                 self.focus = Focus::Content;
                 self.modal = Modal::Input {
@@ -312,6 +354,7 @@ impl App {
                 self.focus = Focus::Content;
             }
             KeyCode::Tab | KeyCode::BackTab => {
+                self.on_exit = false;
                 self.focus = match self.focus {
                     Focus::Sidebar => Focus::Content,
                     Focus::Content => Focus::Sidebar,
@@ -350,6 +393,7 @@ impl App {
         // A favorite: move it along the list, or let it go.
         if let Some(SideEntry::Favorite { id, .. }) =
             self.b.sidebar.get(self.b.sidebar_sel).cloned()
+            && !self.on_exit
         {
             match k.code {
                 KeyCode::Char('J') => return self.b.favorite_move(id, 1),
@@ -359,8 +403,9 @@ impl App {
             }
         }
         match k.code {
-            KeyCode::Up | KeyCode::Char('k') => self.b.sidebar_move(-1),
-            KeyCode::Down | KeyCode::Char('j') => self.b.sidebar_move(1),
+            KeyCode::Up | KeyCode::Char('k') => self.sidebar_step(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.sidebar_step(1),
+            KeyCode::Enter if self.on_exit => self.exit_remote(),
             KeyCode::Enter => {
                 self.b.activate_sidebar(self.b.sidebar_sel);
                 self.focus = Focus::Content;

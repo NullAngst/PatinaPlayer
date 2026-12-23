@@ -5,17 +5,32 @@ use super::*;
 pub(super) const SIDEBAR_W: u16 = 24;
 
 pub(super) fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
-    app.sidebar_area = area;
+    app.exit_area = Rect::default();
     if area.width == 0 {
+        app.sidebar_area = area;
         return;
     }
+    f.render_widget(
+        Block::default().style(Style::default().bg(app.theme.surface)),
+        area,
+    );
+    let area = draw_sidebar_frame(f, app, area);
+    app.sidebar_area = area;
+    // Keep the selection on screen.
+    let rows = area.height as usize;
+    let last = app.b.sidebar.len().saturating_sub(rows);
+    let sel = app.b.sidebar_sel;
+    app.sidebar_offset = app
+        .sidebar_offset
+        .min(sel.saturating_sub(1))
+        .max((sel + 1).saturating_sub(rows))
+        .min(last);
     let t = &app.theme;
-    f.render_widget(Block::default().style(Style::default().bg(t.surface)), area);
-    let status = app.b.service.as_ref().map(|s| s.status());
+    let status = app.b.library_status();
     let focused = app.focus == Focus::Sidebar;
     let mut lines = Vec::new();
-    for (i, e) in app.b.sidebar.iter().enumerate() {
-        let sel = i == app.b.sidebar_sel;
+    for (i, e) in app.b.sidebar.iter().enumerate().skip(app.sidebar_offset) {
+        let sel = i == app.b.sidebar_sel && !app.on_exit;
         let base = if sel && focused {
             Style::default().bg(t.raised)
         } else {
@@ -131,6 +146,55 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &mut App, area: Rect) {
         lines.push(line);
     }
     f.render_widget(Paragraph::new(lines), area);
+}
+
+/// Around the sidebar's list: the header above it, and with another
+/// player's app on screen, that it's a remote control and the way out
+/// below. Gives the room left between them.
+fn draw_sidebar_frame(f: &mut Frame, app: &mut App, area: Rect) -> Rect {
+    let far = app.b.is_far();
+    let [head, list, exit] = Layout::vertical([
+        Constraint::Length(if far { 3 } else { 2 }),
+        Constraint::Min(0),
+        Constraint::Length(if far { 3 } else { 0 }),
+    ])
+    .areas(area);
+    let t = &app.theme;
+    let orange = Style::default().fg(t.remote);
+    let mut lines = vec![Line::from(vec![
+        Span::styled(
+            " Patina",
+            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            "Player",
+            Style::default()
+                .fg(t.verdigris)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ])];
+    if far {
+        lines.push(Line::from(Span::styled(" remote", orange)));
+    }
+    f.render_widget(Paragraph::new(lines), head);
+    if !far {
+        return list;
+    }
+    app.exit_area = exit;
+    let t = &app.theme;
+    let chosen = app.on_exit && app.focus == Focus::Sidebar;
+    f.render_widget(
+        Paragraph::new(Line::from("Exit remote control").centered())
+            .style(if chosen { orange.bg(t.raised) } else { orange })
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded)
+                    .border_style(orange),
+            ),
+        exit,
+    );
+    list
 }
 
 // ----- Library levels -----

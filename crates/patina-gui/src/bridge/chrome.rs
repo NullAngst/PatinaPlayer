@@ -2,6 +2,7 @@
 //! and what an empty view says.
 
 use super::*;
+use crate::system_theme::SystemColors;
 
 impl State {
     /// Columns, title actions and layout for the open level. Every view
@@ -26,7 +27,7 @@ impl State {
                 acts.push(("clear-marks", "Clear marks".into()));
             }
             (_, Some(Source::Genre { .. } | Source::ArtistAlbums(_) | Source::Album { .. }))
-                if self.b.mixes.is_some() =>
+                if self.b.has_mixes() =>
             {
                 acts.push(("mix", "Mix".into()));
             }
@@ -253,14 +254,14 @@ impl State {
                 "Nothing played yet. A song counts once you've heard half of it, or four minutes of it, whichever comes first.".into()
             }
             Some(Source::Podcast { .. }) => {
-                if self.b.pod.as_ref().is_some_and(|p| p.status().refreshing) {
+                if self.b.podcast_status().is_some_and(|p| p.refreshing) {
                     "Fetching the feed…".into()
                 } else {
                     "No episodes with audio in this feed.".into()
                 }
             }
             _ => {
-                if self.b.service.as_ref().is_some_and(|s| !s.status().ready) {
+                if self.b.library_status().is_some_and(|s| !s.ready) {
                     "Scanning your folders…".into()
                 } else {
                     "Nothing here.".into()
@@ -300,6 +301,17 @@ impl State {
             self.b.ipod_connected().hash(h);
             self.b.config.appearance.theme.is_kawaii().hash(h);
         })
+    }
+
+    /// The system's colors for the System theme: this device's, or those
+    /// of the one being controlled.
+    pub(super) fn system_colors(&mut self) -> Option<SystemColors> {
+        if !self.b.is_far() {
+            let own = platform::system_colors();
+            self.b.system_colors = own.as_ref().map(SystemColors::to_flat);
+            return own;
+        }
+        SystemColors::from_flat(self.b.system_colors.as_deref()?)
     }
 
     /// Send the theme's colors to the home screen widget when they change:
