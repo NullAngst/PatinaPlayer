@@ -56,8 +56,9 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// changes shape, and controlling a whole app takes the same one at both
 /// ends: two that don't match say so, rather than half work. 1, which
 /// didn't say, had only play, pause and the like. 3 is encrypted. 4 can
-/// play on the controller. 5 has names people choose. 6 says how it looks.
-pub const API: u32 = 6;
+/// play on the controller. 5 has names people choose. 6 says how it looks,
+/// 7 with Minimal UX.
+pub const API: u32 = 7;
 
 /// What PatinaPlayer calls itself in a [`Hello`].
 const APP: &str = "PatinaPlayer";

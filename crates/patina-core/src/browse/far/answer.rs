@@ -300,6 +300,7 @@ impl Browser {
             backdrop: look.backdrop,
             backdrop_strength: look.backdrop_strength,
             cover_accent: look.cover_accent,
+            minimal: look.minimal,
             system: self.system_colors.clone(),
         };
         Main {

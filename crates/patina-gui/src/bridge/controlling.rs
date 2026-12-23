@@ -56,8 +56,8 @@ impl State {
         &self.home().config.appearance
     }
 
-    /// Its theme, and what the playing cover does to that. They come with
-    /// the app in the window, and go with it.
+    /// Its theme, what the playing cover does to that, and Minimal UX. They
+    /// come with the app in the window, and go with it.
     pub(super) fn look(&self) -> &AppearanceConfig {
         &self.b.config.appearance
     }

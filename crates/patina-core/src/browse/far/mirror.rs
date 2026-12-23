@@ -503,6 +503,7 @@ impl Browser {
         look.backdrop = m.look.backdrop;
         look.backdrop_strength = m.look.backdrop_strength.min(100);
         look.cover_accent = m.look.cover_accent;
+        look.minimal = m.look.minimal;
         self.system_colors = m.look.system;
         self.stations = m.stations;
         self.config.remote.stream_to_controller = m.stream_to_controller;

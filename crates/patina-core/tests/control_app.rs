@@ -1050,10 +1050,7 @@ fn it_looks_like_the_app_it_shows() {
         (look.theme, look.backdrop, look.backdrop_strength),
         (Theme::Oled, Backdrop::Everywhere, 40)
     );
-    assert!(
-        look.cover_accent && !look.minimal,
-        "the layout isn't part of it"
-    );
+    assert!(look.cover_accent && look.minimal);
     assert_eq!(far.system_colors, Some(vec![1, 2, 3]));
 
     // Picked at its own screen, it changes here.
@@ -1061,11 +1058,22 @@ fn it_looks_like_the_app_it_shows() {
     until(&mut far, "the new theme", |b| {
         b.config.appearance.theme == Theme::KawaiiDark
     });
+    // And from here, it changes at both ends.
+    open(&mut far, Section::Settings);
+    far.change_setting(&Key::MinimalUi, Change::Toggle);
+    until(&mut far, "the readouts", |b| !b.config.appearance.minimal);
+    assert!(!h.on(|b| b.config.appearance.minimal));
+    far.change_setting(&Key::MinimalUi, Change::Toggle);
+    until(&mut far, "none again", |b| b.config.appearance.minimal);
     drop(far);
     me.on(|b| b.come_back());
-    assert_eq!(me.on(|b| b.config.appearance.theme), Theme::Light);
+    let own = me.on(|b| b.config.appearance.clone());
+    assert!(own.theme == Theme::Light && !own.minimal);
     let kept = std::fs::read_to_string(&me.config).unwrap();
-    assert!(!kept.contains("theme"), "{kept}");
+    assert!(
+        !kept.contains("theme") && !kept.contains("minimal"),
+        "{kept}"
+    );
 }
 
 /// With no answer from the other end, whoever pressed something hears so

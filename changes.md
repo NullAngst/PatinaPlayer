@@ -2,7 +2,7 @@
 
 2026.12.23 - Remote control: the other player's theme, and bug fixes
 
-* While controlling another player, the window or terminal has that player's theme, cover backdrop, backdrop strength and cover accent. Changing them, on either device, shows on both right away. On exit this device's own are back, and nothing about them was changed. An Android phone's Material You colors come along too. The layout (the sidebar, Minimal UX, the visualizer) stays this device's own, as does the home screen widget's color.
+* While controlling another player, the window or terminal has that player's theme, cover backdrop, backdrop strength, cover accent and Minimal UX. Changing them, on either device, shows on both right away. On exit this device's own are back, and nothing about them was changed. An Android phone's Material You colors come along too. The sidebar, the visualizer and Minimal UX while driving stay this device's own, as does the home screen widget's color.
 * Pause when controlling another player, at the bottom of Settings, Other devices: this device's own music waits while you control another player, and goes on when you exit (`pause_when_controlling` under `[remote]`). Off by default, so it keeps playing, as before.
 * The headings in the sidebar (Listening, Sources, Play on) fold and open right away during remote control. They only did once something else changed. The button that folds the sidebar to icons shows every group again there too.
 * When the other player stops answering just as something is pressed, the window waits for three seconds at the most. It could be five or more, and at five Android offers to close the app.

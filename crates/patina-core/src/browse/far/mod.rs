@@ -269,13 +269,15 @@ pub struct Main {
     pub facts: Vec<(Cmd, Value)>,
 }
 
-/// Its colors, and what the playing cover does to them.
+/// Its colors, what the playing cover does to them, and whether it has the
+/// technical readouts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Look {
     pub theme: Theme,
     pub backdrop: Backdrop,
     pub backdrop_strength: u8,
     pub cover_accent: bool,
+    pub minimal: bool,
     /// What the System theme looks like there.
     pub system: Option<Vec<i32>>,
 }
