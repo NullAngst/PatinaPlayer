@@ -325,7 +325,6 @@ impl State {
             text: p.get_text().as_argb_encoded(),
             muted: p.get_muted().as_argb_encoded(),
             accent: p.get_verdigris().as_argb_encoded(),
-            on_accent: p.get_on_accent().as_argb_encoded(),
         };
         if self.widget_sent != Some(c) {
             self.widget_sent = Some(c);

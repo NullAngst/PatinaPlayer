@@ -18,36 +18,45 @@ impl State {
                 "q" | "Q" => {
                     let _ = slint::quit_event_loop();
                 }
-                "e" | "E" => self.b.switch(Section::Eq),
-                "a" | "A" => self.b.switch(Section::Amp),
+                "e" | "E" => self.go_to(ui, Section::Eq),
+                "a" | "A" => self.go_to(ui, Section::Amp),
+                "m" | "M" if ui.get_mini_view() => ui.invoke_mini_close(),
+                "m" | "M" => ui.invoke_mini_open(),
                 "o" | "O" => self.pick_device(ui),
                 "z" | "Z" => {
                     ui.set_toast_undo(false);
                     self.b.undo();
                 }
+                "l" | "L" if ui.get_mini_view() => {
+                    ui.set_mini_tab(if ui.get_mini_tab() == 2 { 1 } else { 2 });
+                }
                 "l" | "L" => {
-                    if ui.get_lyrics_open() && side_shown(ui) != 0 {
+                    if ui.get_lyrics_open() && ui.get_side_shown() != 0 {
                         ui.set_side_tab(0);
                     } else {
                         self.toggle_lyrics();
                     }
                 }
-                "f" | "F" => {
-                    let q = self.b.start_search();
-                    ui.set_search_text(ss(q));
-                    ui.invoke_focus_search();
-                }
+                "f" | "F" => self.open_search(ui),
                 _ => return false,
             }
             return true;
         }
         if alt {
             if is(Key::LeftArrow) {
-                self.b.pop();
+                self.back(ui);
             } else if is(Key::RightArrow) {
                 self.b.go_forward();
             } else {
                 return false;
+            }
+            return true;
+        }
+        // Now Playing is the page on screen: the rows of the one behind it
+        // aren't there to move through, open or change.
+        if ui.get_np_open() && self.is_for_rows(text) {
+            if is(Key::Backspace) {
+                self.back(ui);
             }
             return true;
         }
@@ -155,29 +164,26 @@ impl State {
                 "n" => p.send(Command::Next),
                 "b" => p.send(Command::Back),
                 "+" | "=" => {
-                    let v = self.volume_now();
+                    let v = self.snap.volume;
                     self.set_volume((v + 0.05).min(1.0));
                 }
                 "-" | "_" => {
-                    let v = self.volume_now();
+                    let v = self.snap.volume;
                     self.set_volume((v - 0.05).max(0.0));
                 }
                 "m" => p.send(Command::ToggleMute),
                 "s" => p.send(Command::ToggleShuffle),
                 "r" => p.send(Command::CycleRepeat),
                 "l" => self.b.toggle_love(),
+                "q" if ui.get_mini_view() => ui.set_mini_tab(1),
                 "q" => {
-                    if ui.get_queue_panel() && side_shown(ui) != 2 {
+                    if ui.get_queue_panel() && ui.get_side_shown() != 2 {
                         ui.set_side_tab(2);
                     } else {
                         self.toggle_queue_panel(ui);
                     }
                 }
-                "/" => {
-                    let q = self.b.start_search();
-                    ui.set_search_text(ss(q));
-                    ui.invoke_focus_search();
-                }
+                "/" => self.open_search(ui),
                 "?" => {
                     self.dlg = Dlg::Help;
                     ui.set_dlg_title(ss("Keys"));
@@ -214,12 +220,45 @@ impl State {
                 c if c.len() == 1 && c.as_bytes()[0].is_ascii_digit() => {
                     let d = c.as_bytes()[0] - b'0';
                     let i = if d == 0 { 9 } else { (d - 1) as usize };
+                    ui.set_np_open(false);
                     self.b.switch_soon(Section::NUMBERED[i]);
                 }
                 _ => return false,
             }
         }
         true
+    }
+
+    /// A key that works on the rows of the open view.
+    fn is_for_rows(&self, text: &str) -> bool {
+        let keys = [
+            Key::UpArrow,
+            Key::DownArrow,
+            Key::PageUp,
+            Key::PageDown,
+            Key::Home,
+            Key::End,
+            Key::Return,
+            Key::Backspace,
+            Key::Delete,
+        ];
+        let letters = ["v", "V", "X", "M", "f", "F", "a", "A", "p"];
+        keys.iter().any(|k| text == key_str(*k).as_str()) || letters.contains(&text)
+    }
+
+    /// Back: off Now Playing to the page before it, or up a level.
+    pub(super) fn back(&mut self, ui: &AppWindow) {
+        if ui.get_np_open() {
+            ui.set_np_open(false);
+        } else {
+            self.b.pop();
+        }
+    }
+
+    /// Open a section, off Now Playing if that's what's open.
+    pub(super) fn go_to(&mut self, ui: &AppWindow, s: Section) {
+        ui.set_np_open(false);
+        self.b.switch(s);
     }
 }
 
@@ -249,6 +288,7 @@ Ctrl+E       the EQ (o in it: on or bypassed)
 Ctrl+A       the amp stack: drag a dial up or down to turn it
 Ctrl+O       pick the output device (or click the output on the bottom bar)
 Ctrl+L       lyrics for the song playing (looked up only when asked)
+Ctrl+M       the Mini Player, and back
 Right-click a song or album to rate it, a folder, album or artist to
              add it to Favorites; the album header and the bottom bar
              have stars too

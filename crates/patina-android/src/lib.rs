@@ -19,6 +19,7 @@
 
 mod headless;
 mod jni_glue;
+mod media_volume;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use patina_core::browse::far::Heard;
-use patina_core::session::{Options, Session};
+use patina_core::session::Session;
 use patina_core::track::MediaKind;
 use patina_core::{PlayState, Player};
 use patina_gui::platform::{self, Hooks, Picked, Prompt};
@@ -76,7 +77,7 @@ fn android_main(app: AndroidApp) {
             log::info!("the window takes over the player the car started");
             s
         }
-        None => match Session::open(Options::default()) {
+        None => match Session::open(media_volume::options()) {
             Ok(s) => s,
             Err(e) => {
                 log::error!("can't start: {e}");
@@ -184,14 +185,6 @@ impl Hooks for AndroidHooks {
 
     fn driving(&self) -> bool {
         jni_glue::driving()
-    }
-
-    fn system_volume(&self) -> Option<f32> {
-        jni_glue::music_volume()
-    }
-
-    fn set_system_volume(&self, v: f32) {
-        jni_glue::set_music_volume(v);
     }
 
     fn haptic(&self, kind: patina_gui::platform::Haptic) {

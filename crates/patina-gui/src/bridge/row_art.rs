@@ -17,7 +17,8 @@ impl State {
         vec![window(first, count, margin, n)]
     }
 
-    /// Queue entries on screen: the Queue view, the queue panel, or both.
+    /// Queue entries on screen: the Queue view, the queue panel, the Mini
+    /// Player, or a few of those.
     pub(super) fn queue_ranges(&self, ui: &AppWindow, n: usize) -> Vec<Range<usize>> {
         let mut v = Vec::new();
         if ui.get_layout() == 2 {
@@ -26,6 +27,7 @@ impl State {
         if ui.get_queue_panel() {
             v.push(window(ui.get_panel_first(), ui.get_panel_count(), 10, n));
         }
+        v.extend(self.mini_range(ui).filter(|r| r.end <= n));
         v
     }
 
@@ -102,7 +104,7 @@ impl State {
                 row.has_art = img.is_some();
                 row.wait = wait;
                 row.art = img.unwrap_or_default();
-                self.queue.set_row_data(i, row);
+                self.set_queue_row(i, row);
             }
         }
     }

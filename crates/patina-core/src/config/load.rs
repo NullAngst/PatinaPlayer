@@ -229,6 +229,7 @@ impl Config {
         let desktop = DesktopConfig {
             tray: rdesk.tray.unwrap_or(true),
             close_to_tray: rdesk.close_to_tray.unwrap_or(true),
+            menu_entry: rdesk.menu_entry.unwrap_or(false),
             x11: rdesk
                 .display
                 .as_deref()

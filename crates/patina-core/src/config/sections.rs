@@ -131,6 +131,8 @@ pub struct DesktopConfig {
     pub tray: bool,
     /// Closing the window hides it to the tray and keeps playing.
     pub close_to_tray: bool,
+    /// Keep an entry for the AppImage in the app menu.
+    pub menu_entry: bool,
     /// Open the window through X11 (XWayland, on a Wayland desktop)
     /// instead of Wayland. Read when the app starts.
     pub x11: bool,
@@ -141,6 +143,7 @@ impl Default for DesktopConfig {
         Self {
             tray: true,
             close_to_tray: true,
+            menu_entry: false,
             x11: false,
         }
     }

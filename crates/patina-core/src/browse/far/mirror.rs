@@ -309,6 +309,7 @@ impl Browser {
             seen: f.seen,
             have: f.have(),
             cursor,
+            waves: self.waves.wanted(),
         };
         f.link.send(cmd, sync)
     }
@@ -418,7 +419,13 @@ impl Browser {
     /// Everything there was has been taken in: time to ask for more.
     fn caught_up(&self) {
         if let Some(f) = &self.far {
-            f.link.now(f.seen, f.have(), f.more || f.waiting);
+            let sync = Sync {
+                seen: f.seen,
+                have: f.have(),
+                cursor: None,
+                waves: self.waves.wanted(),
+            };
+            f.link.now(sync, f.more || f.waiting);
         }
     }
 
@@ -486,6 +493,7 @@ impl Browser {
         self.podcast_tempo = m.podcast_tempo;
         self.podcast_trim = m.podcast_trim;
         self.lyrics = m.lyrics;
+        self.waves.heard(m.wave);
         self.eq.show(m.eq);
         self.amp.show(m.amp);
         self.cache_status.pins = m.pins;

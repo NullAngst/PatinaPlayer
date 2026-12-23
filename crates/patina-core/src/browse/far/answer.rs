@@ -209,6 +209,9 @@ impl Browser {
 
         let mut more = self.loading();
         let snap = self.player.snapshot();
+        if sync.waves {
+            self.waveform(&snap);
+        }
         let queue = {
             let q = self.player.queue();
             let (version, top) = seen.queue;
@@ -337,6 +340,9 @@ impl Browser {
             })
             .unwrap_or_default();
         let facts = self.facts(snap);
+        let wave = (self.waves.wanted())
+            .then(|| self.known_waveform(snap))
+            .flatten();
         let mut appearance = self.config.appearance.clone();
         // Only Android has the Drive screen, and a setting for it.
         appearance.minimal_driving &= cfg!(target_os = "android");
@@ -357,6 +363,7 @@ impl Browser {
             podcast_tempo: self.podcast_tempo,
             podcast_trim: self.podcast_trim,
             lyrics: self.lyrics.clone(),
+            wave: wave.map(|w| w.to_vec()),
             eq: self.eq.shown(),
             amp: self.amp.shown(),
             pins: self.cache_status.pins.clone(),

@@ -7,6 +7,10 @@
 //! library. A server song is measured from its cached file, so nothing is
 //! downloaded twice. A cached file is checked for ReplayGain tags first,
 //! since the server may not have passed them on.
+//!
+//! While a front end shows one, the songs coming up get their waveform
+//! ([`crate::waveform`]) here too, tagged or not: a song that needs both
+//! is decoded once.
 
 use crate::locks::LockExt;
 use std::collections::{HashSet, VecDeque};
@@ -23,14 +27,19 @@ use crate::cache::{self, SongKey};
 use crate::library::loudness::{LoudRow, song_key};
 use crate::library::{Library, tags};
 use crate::track::{MediaKind, TrackInfo};
+use crate::waveform::{Outline, outline_file};
 
 /// Songs ahead in the queue worth measuring before they play.
 pub const AHEAD: usize = 5;
+/// And worth a waveform.
+pub const WAVES_AHEAD: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LevelEvent {
     /// A song was measured (or its tags read).
     Measured(Vec<u8>),
+    /// A song's waveform is in the index, or it's known to have none.
+    Waveform(Vec<u8>),
     /// A whole-library run finished.
     LibraryDone { measured: usize, failed: usize },
 }
@@ -46,7 +55,8 @@ pub struct LevelStatus {
 }
 
 enum Cmd {
-    Ahead(Vec<TrackInfo>),
+    /// What's coming up, and whether waveforms are wanted.
+    Ahead(Vec<TrackInfo>, bool),
     CacheChanged,
     Library,
     StopLibrary,
@@ -62,6 +72,9 @@ enum Where {
 struct Job {
     song: Vec<u8>,
     at: Where,
+    /// What it needs: its loudness, its waveform, or both.
+    loud: bool,
+    wave: bool,
 }
 
 pub struct LevelService {
@@ -85,6 +98,7 @@ impl LevelService {
             events: etx,
             status: status.clone(),
             stop: stop.clone(),
+            coming: (Vec::new(), false),
             ahead: VecDeque::new(),
             cached: VecDeque::new(),
             library: VecDeque::new(),
@@ -110,9 +124,10 @@ impl LevelService {
         }
     }
 
-    /// The song playing and what comes next, nearest first.
-    pub fn ahead(&self, songs: Vec<TrackInfo>) {
-        self.send(Cmd::Ahead(songs));
+    /// The song playing and what comes next, nearest first. With `waves`,
+    /// the first few get their waveform as well.
+    pub fn ahead(&self, songs: Vec<TrackInfo>, waves: bool) {
+        self.send(Cmd::Ahead(songs, waves));
     }
 
     /// What's in the cache changed: measure what landed.
@@ -155,6 +170,9 @@ struct Worker {
     events: Sender<LevelEvent>,
     status: Arc<Mutex<LevelStatus>>,
     stop: Arc<AtomicBool>,
+    /// The songs coming up as last told, and whether their waveforms are
+    /// wanted: gone through again when one of them has been downloaded.
+    coming: (Vec<TrackInfo>, bool),
     ahead: VecDeque<Job>,
     cached: VecDeque<Job>,
     library: VecDeque<Job>,
@@ -203,7 +221,7 @@ impl Worker {
                 },
             };
             self.publish();
-            let ok = self.measure(&job);
+            let ok = self.work_on(&job);
             if from_library {
                 if let Some(r) = self.run.as_mut() {
                     if ok {
@@ -241,27 +259,12 @@ impl Worker {
 
     fn handle(&mut self, c: Cmd) {
         match c {
-            Cmd::Ahead(songs) => {
-                self.ahead.clear();
-                for info in songs.iter().take(AHEAD + 1) {
-                    if info.kind != MediaKind::File || info.is_live() {
-                        continue;
-                    }
-                    let Some(song) = song_key(info) else { continue };
-                    if !self.lib.needs_measuring(info).unwrap_or(false) {
-                        continue;
-                    }
-                    let at = match &info.remote {
-                        Some(r) => match SongKey::of(r) {
-                            Some(k) => Where::Cached(k),
-                            None => continue,
-                        },
-                        None => Where::File(info.path.clone()),
-                    };
-                    self.ahead.push_back(Job { song, at });
-                }
+            Cmd::Ahead(songs, waves) => {
+                self.coming = (songs, waves);
+                self.line_up();
             }
             Cmd::CacheChanged => {
+                self.line_up();
                 let queued: HashSet<Vec<u8>> = self.cached.iter().map(|j| j.song.clone()).collect();
                 if let Ok(k) = self.lib.server_gain_keys() {
                     self.known.extend(k);
@@ -274,6 +277,8 @@ impl Worker {
                     self.cached.push_back(Job {
                         song,
                         at: Where::Cached(key),
+                        loud: true,
+                        wave: false,
                     });
                 }
             }
@@ -286,6 +291,8 @@ impl Worker {
                     .map(|p| Job {
                         song: crate::library::file_uri(&p),
                         at: Where::File(p),
+                        loud: true,
+                        wave: false,
                     })
                     .collect();
                 self.run = Some((0, 0));
@@ -301,8 +308,39 @@ impl Worker {
         self.publish();
     }
 
-    /// Measure one song and store what came of it. False if it failed.
-    fn measure(&mut self, job: &Job) -> bool {
+    /// The songs coming up that need something.
+    fn line_up(&mut self) {
+        self.ahead.clear();
+        let (songs, waves) = &self.coming;
+        for (i, info) in songs.iter().take(AHEAD + 1).enumerate() {
+            if info.kind != MediaKind::File || info.is_live() {
+                continue;
+            }
+            let Some(song) = song_key(info) else { continue };
+            let loud = self.lib.needs_measuring(info).unwrap_or(false);
+            let wave = *waves && i <= WAVES_AHEAD && matches!(self.lib.waveform(info), Ok(None));
+            if !loud && !wave {
+                continue;
+            }
+            let at = match &info.remote {
+                Some(r) => match SongKey::of(r) {
+                    Some(k) => Where::Cached(k),
+                    None => continue,
+                },
+                None => Where::File(info.path.clone()),
+            };
+            self.ahead.push_back(Job {
+                song,
+                at,
+                loud,
+                wave,
+            });
+        }
+    }
+
+    /// Do what a song needs, and store what came of it. False if it
+    /// couldn't be measured.
+    fn work_on(&mut self, job: &Job) -> bool {
         let (file, local) = match &job.at {
             Where::File(p) => (p.clone(), true),
             Where::Cached(k) => match cache::stored_file(k) {
@@ -312,6 +350,48 @@ impl Worker {
             },
         };
         let size = std::fs::metadata(&file).map(|m| m.len()).ok();
+        let mut outline = job.wave.then(Outline::default);
+        let mut heard = false;
+        let ok =
+            !job.loud || self.measure(job, &file, size.filter(|_| local), &mut outline, &mut heard);
+        if self.stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        if let Some(o) = outline {
+            let points = if heard {
+                o.finish()
+            } else {
+                outline_file(&file, &self.stop)
+            };
+            self.keep_waveform(job, points, size.filter(|_| local));
+        }
+        ok
+    }
+
+    fn keep_waveform(&self, job: &Job, points: Option<Vec<u8>>, size: Option<u64>) {
+        if self.stop.load(Ordering::Relaxed) {
+            return;
+        }
+        // One that can't be made isn't tried again and again.
+        let points = points.unwrap_or_default();
+        match self.lib.put_waveform(&job.song, &points, size) {
+            Ok(()) => {
+                let _ = self.events.send(LevelEvent::Waveform(job.song.clone()));
+            }
+            Err(e) => log::warn!("couldn't store a waveform: {e}"),
+        }
+    }
+
+    /// Measure one song's loudness. An `outline` hears it too if it has to
+    /// be decoded for that, and then `heard` is set.
+    fn measure(
+        &mut self,
+        job: &Job,
+        file: &Path,
+        size: Option<u64>,
+        outline: &mut Option<Outline>,
+        heard: &mut bool,
+    ) -> bool {
         let mut row = LoudRow {
             song: job.song.clone(),
             lufs: None,
@@ -321,11 +401,11 @@ impl Worker {
             album_peak: None,
             seconds: None,
             source: "failed".into(),
-            size: if local { size } else { None },
+            size,
         };
         // Tags first: a cached server file may carry them even when the
         // server didn't say, and a loose local file isn't indexed.
-        let meta = tags::read(&file);
+        let meta = tags::read(file);
         let ok = match meta.as_ref().and_then(|m| m.rg_track_gain.map(|g| (g, m))) {
             Some((g, m)) => {
                 row.track_gain = Some(g);
@@ -336,8 +416,9 @@ impl Worker {
                 row.source = "tags".into();
                 true
             }
-            None => match measure_file(&file, &self.stop) {
+            None => match measure_file(file, &self.stop, outline.as_mut()) {
                 Ok(m) => {
+                    *heard = true;
                     row.lufs = Some(m.lufs);
                     row.track_gain = Some(m.gain());
                     row.track_peak = Some(m.peak);

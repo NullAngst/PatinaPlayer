@@ -24,9 +24,10 @@ impl Browser {
             .iter()
             .filter_map(crate::library::loudness::song_key)
             .collect();
-        if keys != self.sent_ahead {
-            svc.ahead(infos);
-            self.sent_ahead = keys;
+        let now = (keys, self.waves.wanted());
+        if now != self.sent_ahead {
+            svc.ahead(infos, now.1);
+            self.sent_ahead = now;
         }
     }
 
@@ -36,6 +37,7 @@ impl Browser {
         for ev in events {
             match ev {
                 LevelEvent::Measured(_) => {}
+                LevelEvent::Waveform(song) => self.waves.made(&song),
                 LevelEvent::LibraryDone { measured, failed } => {
                     self.note(match (measured, failed) {
                         (0, 0) => "Every song already has a gain".to_string(),

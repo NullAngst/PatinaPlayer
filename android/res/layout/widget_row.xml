@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The home screen widget: cover, title and artist, back, play, next.
-     RemoteViews only take the plain widgets, so it's laid out with those.
-     The ground, its edge and the play disc are white shapes the widget
-     tints to the app's theme (see NowPlayingWidget). -->
+<!-- The home screen widget at one row, where there's no room for the
+     buttons under the title: the same as widget_strip.xml, with them
+     beside it. Both have the same ids, so the widget fills either. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -35,7 +34,7 @@
             android:layout_width="56dp"
             android:layout_height="56dp"
             android:contentDescription="Open PatinaPlayer"
-            android:scaleType="centerCrop"
+            android:scaleType="fitCenter"
             android:src="@mipmap/ic_launcher" />
 
         <LinearLayout
@@ -75,33 +74,19 @@
             android:layout_height="48dp"
             android:background="@android:color/transparent"
             android:contentDescription="Back"
-            android:src="@android:drawable/ic_media_previous"
+            android:scaleType="center"
+            android:src="@drawable/ic_widget_prev"
             android:tint="#E6ECE9" />
 
-        <FrameLayout
+        <ImageButton
             android:id="@+id/widget_play"
-            android:layout_width="48dp"
+            android:layout_width="44dp"
             android:layout_height="48dp"
-            android:clickable="true"
+            android:background="@android:color/transparent"
             android:contentDescription="Play"
-            android:focusable="true">
-
-            <ImageView
-                android:id="@+id/widget_play_disc"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_play_bg" />
-
-            <ImageView
-                android:id="@+id/widget_play_icon"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:scaleType="center"
-                android:src="@android:drawable/ic_media_play"
-                android:tint="#0B1513" />
-        </FrameLayout>
+            android:scaleType="center"
+            android:src="@drawable/ic_widget_play"
+            android:tint="#5FB8A5" />
 
         <ImageButton
             android:id="@+id/widget_next"
@@ -109,7 +94,8 @@
             android:layout_height="48dp"
             android:background="@android:color/transparent"
             android:contentDescription="Next"
-            android:src="@android:drawable/ic_media_next"
+            android:scaleType="center"
+            android:src="@drawable/ic_widget_next"
             android:tint="#E6ECE9" />
     </LinearLayout>
 </FrameLayout>

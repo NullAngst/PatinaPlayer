@@ -44,6 +44,7 @@ impl State {
                             title: ss(e.info.display_title()),
                             sub: ss(sub_line(&e.info)),
                             failed: e.failed,
+                            time: ss(e.info.duration.map(fmt_duration).unwrap_or_default()),
                             ..Default::default()
                         };
                         self.queue_rows.insert(id, (e.rev, row.clone()));
@@ -91,6 +92,7 @@ impl State {
         } else {
             self.queue.set_vec(models);
         }
+        self.sync_mini_queue(ui, current);
         if self.follow && current >= 0 {
             self.queue_sel = current as usize;
         }

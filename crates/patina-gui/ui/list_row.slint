@@ -252,26 +252,35 @@ export component ListRow inherits Rectangle {
                 waiting: item.wait;
             }
         }
-        Text {
+        // The stars are part of the title's column, so the ones after it
+        // line up in every row.
+        HorizontalLayout {
             // Settings rows give the value most of the room.
             horizontal-stretch: item.kind == 10 ? 1.2 : 4;
             preferred-width: 0px;
             min-width: 60px;
-            text: root.title-full;
-            overflow: elide;
-            vertical-alignment: center;
-            font-size: 13px;
-            init => { root.title-cut = self.preferred-width > self.width + 0.5px; }
-            changed width => { root.title-cut = self.preferred-width > self.width + 0.5px; }
-            changed text => { root.title-cut = self.preferred-width > self.width + 0.5px; }
-            font-weight: item.playing || item.kind == 15 ? (P.kawaii ? 800 : 600) : 400;
-            color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? P.wave : (item.dim ? P.muted : P.text)));
-        }
-        if item.stars != "": Text {
-            text: item.stars;
-            vertical-alignment: center;
-            font-size: 11px;
-            color: P.copper;
+            spacing: 8px;
+            Text {
+                // Its preferred width is left alone: it's how a cut title
+                // is told from one that fits.
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.title-full;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: 13px;
+                init => { root.title-cut = self.preferred-width > self.width + 0.5px; }
+                changed width => { root.title-cut = self.preferred-width > self.width + 0.5px; }
+                changed text => { root.title-cut = self.preferred-width > self.width + 0.5px; }
+                font-weight: item.playing || item.kind == 15 ? (P.kawaii ? 800 : 600) : 400;
+                color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? P.wave : (item.dim ? P.muted : P.text)));
+            }
+            if item.stars != "": Text {
+                text: item.stars;
+                vertical-alignment: center;
+                font-size: 11px;
+                color: P.copper;
+            }
         }
         if !root.drop-sub && (item.sub != "" || item.kind <= 2): Text {
             horizontal-stretch: item.kind == 10 ? 5 : 2.5;

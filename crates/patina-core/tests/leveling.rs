@@ -302,7 +302,7 @@ fn songs_coming_up_get_measured() {
         path: file.clone(),
         ..Default::default()
     };
-    svc.ahead(vec![info.clone()]);
+    svc.ahead(vec![info.clone()], false);
     let key = patina_core::library::file_uri(&file);
     let got = svc
         .events()

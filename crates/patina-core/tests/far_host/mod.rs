@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
@@ -15,7 +16,9 @@ use patina_core::browse::{Browser, Item, Note, Section, SettingsInfo, Startup};
 use patina_core::cast::Kind;
 use patina_core::config::{Config, LibraryConfig};
 use patina_core::control::link::connect;
+use patina_core::level::LevelService;
 use patina_core::library::Library;
+use patina_core::player::{DeviceVolume, Hooks};
 use patina_core::scrobble::{LastFmSetup, ScrobbleService};
 use patina_core::secrets::Secrets;
 use patina_core::{Backend, Command, OutputConfig, PlayState, Player, PlayerConfig};
@@ -52,6 +55,25 @@ impl Host {
     }
 
     pub fn with(change: impl FnOnce(&mut Config) + Send + 'static) -> Host {
+        Self::run(change, false, Hooks::default())
+    }
+
+    /// One that listens to its songs ahead of time, for their loudness and
+    /// their waveforms.
+    pub fn listening() -> Host {
+        Self::run(|_| {}, true, Hooks::default())
+    }
+
+    /// One whose volume is its device's, as on a phone.
+    pub fn on_a_phone(device: Arc<dyn DeviceVolume>) -> Host {
+        let hooks = Hooks {
+            device_volume: Some(device),
+            ..Default::default()
+        };
+        Self::run(|_| {}, false, hooks)
+    }
+
+    fn run(change: impl FnOnce(&mut Config) + Send + 'static, listens: bool, hooks: Hooks) -> Host {
         let dir = tempfile::tempdir().unwrap();
         let base = std::fs::canonicalize(dir.path()).unwrap();
         let root = base.join("Music");
@@ -108,21 +130,24 @@ impl Host {
             config.remote.code = CODE.into();
             change(&mut config);
             let mut b = Browser::new(Startup {
-                player: Player::spawn(PlayerConfig {
-                    output: OutputConfig {
-                        backend: Backend::Null,
+                player: Player::spawn_with(
+                    PlayerConfig {
+                        output: OutputConfig {
+                            backend: Backend::Null,
+                            ..Default::default()
+                        },
+                        fade_ms: 0,
                         ..Default::default()
                     },
-                    fade_ms: 0,
-                    ..Default::default()
-                }),
+                    hooks,
+                ),
                 lib: Some(lib),
                 service: None,
                 pod: None,
                 remote: None,
                 cache: None,
                 mixes: None,
-                level: None,
+                level: listens.then(|| LevelService::start(&db).unwrap()),
                 scrobble,
                 listenbrainz: None,
                 config,

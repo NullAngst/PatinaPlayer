@@ -19,6 +19,7 @@ pub mod service;
 pub mod smart;
 pub mod smart_io;
 pub mod tags;
+pub mod waveforms;
 
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -226,6 +227,7 @@ impl TrackRow {
             title: Some(self.title.clone()),
             artist: self.artist.clone(),
             album: self.album.clone(),
+            year: self.year,
             track_no: self.track_no.map(|n| n.to_string()),
             duration: self.duration,
             codec: self.codec.clone(),

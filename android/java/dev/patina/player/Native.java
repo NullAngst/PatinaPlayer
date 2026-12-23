@@ -204,8 +204,7 @@ final class Native {
 
     /**
      * The theme's colors for the home screen widget, as ARGB: surface,
-     * border, text, muted, accent, and the color on the accent. Sent when
-     * the theme changes.
+     * border, text, muted and accent. Sent when the theme changes.
      */
     static void widgetColors(int[] colors) {
         int[] copy = colors.clone();

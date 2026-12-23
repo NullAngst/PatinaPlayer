@@ -94,6 +94,7 @@ pub(super) struct RawChannel {
 pub(super) struct RawDesktop {
     pub(super) tray: Option<bool>,
     pub(super) close_to_tray: Option<bool>,
+    pub(super) menu_entry: Option<bool>,
     /// "auto" (Wayland when there is one) or "x11".
     pub(super) display: Option<String>,
 }

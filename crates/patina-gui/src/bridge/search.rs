@@ -18,6 +18,18 @@ impl State {
         set_strings(&self.recent_model, self.recent.iter().map(ss));
     }
 
+    /// Into the search box, from the keyboard. In Settings it finds a
+    /// setting.
+    pub(super) fn open_search(&mut self, ui: &AppWindow) {
+        if self.b.section == Section::Settings {
+            ui.set_np_open(false);
+        } else {
+            let q = self.b.start_search();
+            ui.set_search_text(ss(q));
+        }
+        ui.invoke_focus_search();
+    }
+
     /// A recent search picked under the search box: search for it again.
     pub(super) fn recent_search(&mut self, ui: &AppWindow, q: &str) {
         if !self.b.in_search() {

@@ -120,6 +120,9 @@ tray = true
 # Closing the window hides it to the tray and keeps playing. Quit from the
 # tray menu, or with Ctrl+Q.
 close_to_tray = true
+# Keep an entry for the AppImage in the app menu, with its icon. It follows
+# the AppImage you last started.
+menu_entry = false
 # How the window reaches the screen: auto (Wayland when the desktop has it,
 # X11 otherwise) or x11 (through XWayland on a Wayland desktop). Read when
 # the app starts.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pause, white so the widget can tint it. The same shape as the app's own
+     (Icons in crates/patina-gui/ui/theme.slint). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6,4.5h4.2v15H6zM13.8,4.5H18v15h-4.2z" />
+</vector>

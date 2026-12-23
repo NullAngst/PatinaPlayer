@@ -24,6 +24,7 @@ pub mod library;
 pub mod listenbrainz;
 pub mod locks;
 pub mod lyrics;
+pub mod menu_entry;
 pub mod mix;
 pub mod mpris;
 pub mod net;
@@ -41,6 +42,7 @@ pub mod snapclient;
 pub mod track;
 pub mod version;
 pub mod visual;
+pub mod waveform;
 
 pub use audio::output::{Backend, OutputConfig};
 pub use player::{Command, Event, PlayState, Player, PlayerConfig, Snapshot};

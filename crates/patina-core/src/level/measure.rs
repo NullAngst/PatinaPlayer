@@ -10,6 +10,7 @@ use ebur128::{Channel, EbuR128, Mode};
 
 use super::{Gains, Origin, REFERENCE_LUFS};
 use crate::audio::decoder::{OpenOptions, Source};
+use crate::waveform::Outline;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Measurement {
@@ -46,8 +47,14 @@ pub enum MeasureError {
     Silent,
 }
 
-/// Decode a file and measure it. `stop` ends it early.
-pub fn measure_file(path: &Path, stop: &Arc<AtomicBool>) -> Result<Measurement, MeasureError> {
+/// Decode a file and measure it. `stop` ends it early. With an `outline`,
+/// that gets the samples too: decoding is most of the work, so a song that
+/// needs both is only decoded once.
+pub fn measure_file(
+    path: &Path,
+    stop: &Arc<AtomicBool>,
+    mut outline: Option<&mut Outline>,
+) -> Result<Measurement, MeasureError> {
     let opts = OpenOptions {
         abort: Some(stop.clone()),
         ..Default::default()
@@ -72,6 +79,9 @@ pub fn measure_file(path: &Path, stop: &Arc<AtomicBool>) -> Result<Measurement, 
             meter.restart(f.channels, f.rate)?;
         }
         meter.add(&buf)?;
+        if let Some(o) = &mut outline {
+            o.add(&buf, src.format().channels);
+        }
     }
     meter.finish()
 }

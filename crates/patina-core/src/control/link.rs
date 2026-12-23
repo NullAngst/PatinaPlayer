@@ -18,7 +18,6 @@ use crate::audio::AtomicF64;
 use crate::audio::output::OutputConfig;
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
-use crate::browse::far::Seen;
 use crate::cast::Target;
 use crate::cover::Saved;
 use crate::locks::LockExt;
@@ -236,12 +235,7 @@ impl Link {
 
     /// What the copy is up to date with, once it has taken in what there
     /// was. With `more`, there's more to fetch right away.
-    pub fn now(&self, seen: Seen, have: Vec<u64>, more: bool) {
-        let sync = Sync {
-            seen,
-            have,
-            cursor: None,
-        };
+    pub fn now(&self, sync: Sync, more: bool) {
         *self.now.locked() = (sync, more);
         self.pace.locked().caught_up(more);
         let _ = self.kick.0.try_send(());

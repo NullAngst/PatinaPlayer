@@ -39,7 +39,16 @@ It comes as two apps on one core: a desktop app (Slint) that's also the Android 
 - Undo instead of "Are you sure?": deleting a playlist, a smart playlist, a saved mix or a radio station, clearing the queue, and taking songs out of a playlist or the queue happen at once, and the note that says so has an Undo button for 10 seconds (Ctrl+Z on the desktop and in the terminal app). Tap the note to take it down; it also goes when you leave that page. Only the last one can be put back. A playlist on a server still asks first, since the server deletes it for good. A mix that was kept offline comes back without its offline copies; keep it offline again.
 - Pick several rows and act on them at once: play them, queue them, add them to a playlist, keep them offline, send them to an iPod, or take them out of a playlist or the queue. Ctrl-click and Shift-click on the desktop, Space in the terminal app, and on a phone long press, Select, then tap the others. A bar at the bottom says how many are picked, with Pick none and Invert (everything not picked, and the picked ones dropped). The list runs on under the bar, with room after its last row, so the last rows scroll out from under it.
 - Drag songs by the grip at the right of each row to reorder the queue or a playlist. On a touch screen, tap the grip to lift the song and tap where it should go.
-- Now Playing: at the top of the sidebar, or tap the cover in the bottom bar (Ctrl+N in the terminal app), for the big cover, the song, its format, whether it's bit-perfect, the output it's going to, every stage of the sound chain that's touching it, and the lyrics beside it. Going anywhere else (the sidebar, a search, Back, Go to album) closes it, so you see where you went. On a phone it takes the whole screen and keeps it simple: the cover, the song with its heart, the seek bar with the format between the times, the transport, volume, and lyrics and the queue at the foot. Rating, Go to album or artist, the cover and the sound chain are in the menu at the top.
+- Now Playing: at the top of the sidebar, or tap the cover in the bottom bar (Ctrl+N in the terminal app), for the big cover, the song, its format, whether it's bit-perfect, the output it's going to, every stage of the sound chain that's touching it, and the lyrics beside it. It's a page like the others in the sidebar: go anywhere else and it's gone, and Back takes you to where you were. On a phone it's the Mini Player below, with bigger buttons.
+- Mini Player: the button on Now Playing, or Ctrl+M. The sidebar and the bottom bar go away, and the player gets the whole window: the cover, the song's waveform to seek on, the stars, the transport and the volume, with what's played, what's next and the lyrics in tabs beside it. It keeps the window's size and fits whatever you make it:
+  - Wide, it's two halves, the player and the list. The list button beside Exit hides the list and centers the player.
+  - Narrow and tall, it's one column with the list under the player.
+  - Shorter, the list goes and the cover shrinks with the window.
+  - A strip, down to 260 by 104, is just the cover, the song, its buttons and a line for how far it is.
+  - A window under 600 wide goes to it by itself while Now Playing is open, and back when it's wide again. On any other page a small window still shows the library.
+  - Info, Go to album or artist, the cover and the sound chain are in its menu.
+  - To keep it above other windows on Plasma, right-click its title bar: More Actions, Keep Above Others. On Wayland an app can't ask for that itself.
+- Waveform: the Mini Player's seek bar is the song's own shape once it's worked out, and a plain bar until then. The song playing and the next three get one, one at a time, and it's kept in the library, so each song is only done once. It takes well under a second a song on a desktop, and comes out of the same pass as volume leveling's measuring. A song on a server gets one once it's downloaded. Radio never does. While you control another player, that one makes them.
 - Cover backdrop: the playing song's cover, blurred, washed over whatever theme you use, behind Now Playing or behind every view. Off by default; Settings, Appearance turns it on and sets how strong it is. It works the same on every theme, OLED included (though on OLED it lights pixels that would otherwise be off). Behind every view, the sidebar, the bottom bar, the queue and lyrics panels, the search box and the EQ and amp panels let it through too. On a phone, where the lyrics, info and queue panel covers the list, the panel is solid with the backdrop drawn into it, so the list doesn't show through. A light cover under light text (or a dark one under dark text) gets a veil of the theme's own ground over it, as much as the muted text needs to stay readable and no more.
 - Visualizer on Now Playing: click (tap) the cover to step through bars, mirrored bars, an oscilloscope, a ring, and back to just the cover. It draws what's actually going out, after the EQ and the rest of the chain. The choice is kept, and it's also in Settings, Appearance.
 - Minimal UX (Settings, Appearance): the bottom bar loses the limiter, EQ, amp, gain and format badges, and the output device becomes a plain button beside cast and the sleep timer (its name in the tooltip). Now Playing loses the format, the output line and the sound chain. Everything still works; it just isn't shown.
@@ -219,9 +228,9 @@ It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` o
 - A mouse works too (a USB or Bluetooth one, or a tablet's touchpad): the wheel scrolls, right-click opens the menu, and a drag with the button held drags. Slint's Android backend crashed on the wheel, so the APK build patches it; see [The APK, locally](#the-apk-locally).
 - Music keeps playing with the screen off, with the notification, lock screen controls, Bluetooth buttons, and pausing when headphones come out or a call comes in.
 - Android Auto works with the app closed on the phone: connecting the car starts the player in the background, with your last queue where you left it, and opening the app later carries on with the same player. The car shows what's playing with next, previous and play/pause, plus a heart for the song playing and a shuffle button. Its tabs are Home (Shuffle everything, Favorites, Recently played, Recently added, Mixes), Artists, Albums, Playlists (smart playlists included) and Folders, with album covers in the lists and as grids. A long list of artists or albums comes as one folder per letter. A car with room for only four tabs gets Home at the top of Playlists. "Play Nirvana on PatinaPlayer" plays an artist, album or songs that match.
-- A home screen widget with the cover, the song, and back, play or pause, and next, in the app's theme. It keeps the theme after a restart.
+- A home screen widget that looks like the Mini Player's strip: the cover, the song, back, play or pause, and next, and a line for how far the song is, in the app's theme. Made shorter than that fits, the buttons go beside the title and the line is left out. Made narrow, the cover gives way first. The line moves every five seconds while something plays and the screen is on. It keeps the theme after a restart.
 - The System theme (Android 12 and later) follows your wallpaper's Material You colors and the phone's light or dark mode.
-- The volume is the phone's media volume: the volume buttons and the app's slider move the same thing, and the slider follows the buttons. The first time, whatever the app's own volume was goes into the phone's, so nothing gets louder. On Now Playing, the volume button opens a tall slider, easier to hit with a thumb than the bar's. The bar at the bottom leaves the volume and the sleep timer to Now Playing on a phone, so the song's title has room.
+- The volume is the phone's media volume: the volume buttons, the app's slider and a player controlling the phone all move the same thing, and each follows the others. Starting the app leaves it where it is. On Now Playing, the volume button opens a tall slider, easier to hit with a thumb than the bar's. The bar at the bottom leaves the volume and the sleep timer to Now Playing on a phone, so the song's title has room.
 - A light buzz under the finger on a long press, on picking rows, and on each letter of the scrubber, following Android's own touch feedback setting.
 - When the sound moves to another device on its own (a Bluetooth headset connects or goes away), the song pauses where it was. Play carries on from there, on whichever device has the sound now.
 - The Drive screen (Minimal UX while driving, in Settings, Appearance, on by default): when the phone goes into car mode, which Android Auto turns on and so do driving modes built on it, the app shows a car-style screen instead of the usual one. The cover, the song in big type, a thick progress bar, huge previous, play and next buttons, and the heart, shuffle and volume under them. Swipe anywhere left or right for the next or previous song. On a landscape screen the cover sits beside the buttons. Full app goes back to the whole app until driving ends, and a Drive button in the corner brings the Drive screen back. When the phone leaves car mode it all goes back to normal.
@@ -241,7 +250,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
 3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-0.1.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
-4. For a menu entry, use Gear Lever or AppImageLauncher, or whichever AppImage manager you like. The desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
+4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
 
@@ -325,7 +334,7 @@ Without a release key in the environment it signs with a debug key kept in `targ
 The Release workflow builds the AppImage, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v4.5.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+2. Under Choose a tag, type a new tag (like `v4.6.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
 3. Paste in the notes: everything in [CHANGELOG.md](CHANGELOG.md) above the version before this one. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
@@ -413,7 +422,7 @@ visualizer = "off"       # off, bars, mirror, scope or ring; clicking the cover 
 # sidebar_folded = ["Sources", "Play on"]   # sidebar groups kept folded; set by clicking them
 
 [playback]
-volume = 80              # starting volume, 0 to 100
+volume = 80              # starting volume, 0 to 100 (not on Android)
 fade_ms = 100            # fades on pause, seek and skip; 0 turns them off
 
 [leveling]
@@ -442,6 +451,7 @@ center = true            # synced lyrics keep the playing line in the middle
 [desktop]
 tray = true
 close_to_tray = true     # closing the window hides it there and keeps playing
+menu_entry = false       # an entry in the app menu for the AppImage you last started
 display = "auto"         # auto (Wayland when there is one) or x11; read at start
 
 [cast]
@@ -568,6 +578,7 @@ HEADS UP IF YOU'VE USED THE TERMINAL APP BEFORE: Space in a list now picks the r
 | p | Add to a playlist (the picked rows, if any) |
 | H | Recently played |
 | Ctrl+N | Now Playing |
+| Ctrl+M | The Mini Player, and back (desktop app) |
 | Ctrl+P | Send the selection, the picked rows or the whole view to the iPod |
 | < / > | Import a playlist file or a smart playlist file / export the selection or view as M3U8 |
 | } | Export the selected or open smart playlist's rules, to import elsewhere |

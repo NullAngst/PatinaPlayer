@@ -103,14 +103,6 @@ pub trait Hooks: Send + Sync {
     fn driving(&self) -> bool {
         false
     }
-    /// The system's own media volume, 0 to 1, where the app's volume should
-    /// be that one (a phone, whose volume buttons set it). None where the
-    /// app keeps a volume of its own. Asked a few times a second.
-    fn system_volume(&self) -> Option<f32> {
-        None
-    }
-    /// Set the system's media volume, 0 to 1.
-    fn set_system_volume(&self, _v: f32) {}
     /// A short buzz under the finger, where the system has one.
     fn haptic(&self, _kind: Haptic) {}
 }
@@ -143,16 +135,6 @@ pub(crate) fn haptic(kind: Haptic) {
     }
 }
 
-pub(crate) fn system_volume() -> Option<f32> {
-    hooks().and_then(|h| h.system_volume())
-}
-
-pub(crate) fn set_system_volume(v: f32) {
-    if let Some(h) = hooks() {
-        h.set_system_volume(v.clamp(0.0, 1.0));
-    }
-}
-
 /// The colors a home screen widget takes from the app's theme, as ARGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WidgetColors {
@@ -161,21 +143,18 @@ pub struct WidgetColors {
     pub border: u32,
     pub text: u32,
     pub muted: u32,
-    /// The play button.
+    /// The play button, and how far the song is.
     pub accent: u32,
-    /// The play icon on it.
-    pub on_accent: u32,
 }
 
 impl WidgetColors {
-    pub fn to_array(self) -> [u32; 6] {
+    pub fn to_array(self) -> [u32; 5] {
         [
             self.surface,
             self.border,
             self.text,
             self.muted,
             self.accent,
-            self.on_accent,
         ]
     }
 }

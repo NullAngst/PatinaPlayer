@@ -2,6 +2,25 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.23 - v4.6.0 - Mini Player, waveform seek bar, new Android widget
+
+* Added the Mini Player, from a button on Now Playing or with Ctrl+M: the sidebar and the bottom bar go, and the cover, the song, its stars, the transport and the volume get the whole window, with Back To, Up Next and Lyrics in tabs. On a wide window it's two halves, on a narrow one a column, and it goes down to a strip of 260 by 104 with the cover, the song and its buttons. It has your theme, backdrop and cover accent, and Exit Mini Player goes back to Now Playing.
+* Added a switch to it by itself for a window under 600 wide while Now Playing is open, and back once it's wide again.
+* Added a waveform to the Mini Player's seek bar. It's worked out for the song playing and the next three, and kept, so a song is only done once. Until it's there, and for radio, it's the plain bar. Songs on a server get theirs once they're downloaded.
+* Added Settings, Desktop, In the app menu, for the AppImage: a menu entry with its icon, for the AppImage you last started. On Wayland it also gives the window its own icon instead of the yellow W. Off, the default, there's none, and turning it off removes it.
+* Changed Now Playing to a page like the others in the sidebar. It has no X any more: go somewhere else, or Back, and you're where you were.
+* Changed Now Playing on a phone to the Mini Player's one column, with bigger buttons. Swiping the cover for the next song and swiping down to close are still there.
+* Changed the Android widget to look like the Mini Player's strip, two rows tall: the cover, the song, the buttons under it, and a line for how far the song is. Made shorter, the buttons go beside the title. One already on your home screen stays the size it is: long press it to stretch it.
+* Fixed the volume of a phone that's controlled from another player. The slider there changed a volume of the app's own that nothing showed, under the phone's media volume, so it got quieter with neither the phone's slider nor its volume moving. It's the phone's media volume now, and the slider on the controlling device follows the phone's volume buttons.
+* Fixed starting the app on Android turning the phone's media volume down, to 80% of what it was, or whatever Starting volume said. Starting volume is gone from Settings there, since the phone's own volume is the volume.
+* Fixed the desktop window's buttons being cut off when it's small on Now Playing.
+* Fixed a radio station showing its name twice on Now Playing, and not the song it says it's playing.
+* Fixed `/` and Ctrl+F in the desktop app's Settings searching for songs. They find a setting there, as the box says.
+* Fixed the menu on a row whose title is cut off not showing the whole title at its top.
+* Fixed the columns of a song with stars sitting a little to the right of the others'.
+
+Why: The window was made for a big screen, and shrunk down it was big buttons that ran off the edge. Plexamp's small player does it better, so this one works that way too, in this app's looks.
+
 ## 2026.12.23 - v4.5.0 - Remote control: security fixes, who's connected, faster lists
 
 * BREAKING: Remote control needs v4.5.0 on both devices. An older one can't control this one or be controlled by it.

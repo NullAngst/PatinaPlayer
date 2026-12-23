@@ -289,6 +289,6 @@ impl Library {
     }
 }
 
-fn file_size(p: &Path) -> Option<u64> {
+pub(super) fn file_size(p: &Path) -> Option<u64> {
     std::fs::metadata(p).map(|m| m.len()).ok()
 }

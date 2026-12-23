@@ -149,6 +149,8 @@ pub enum Key {
     // The desktop app's tray icon.
     Tray,
     CloseToTray,
+    /// The AppImage's entry in the app menu.
+    MenuEntry,
     /// Wayland or X11 for the window, from the next start.
     Display,
     // The EQ view's rows.
@@ -598,7 +600,13 @@ const DESKTOP_GROUPS: &[&str] = &["Desktop", "iPod", "Files"];
 /// there's no sample format to pick and nothing to dither. Metered
 /// connections are spotted through NetworkManager, which Android doesn't
 /// have.
-const DESKTOP_KEYS: &[Key] = &[Key::OutFormat, Key::Dither, Key::PauseMetered];
+const DESKTOP_KEYS: &[Key] = &[
+    Key::OutFormat,
+    Key::Dither,
+    Key::PauseMetered,
+    // A phone's own media volume is the volume.
+    Key::StartVolume,
+];
 
 /// Help text endings that only tell the desktop app from the terminal one.
 const WINDOW_ONLY: &[&str] = &[" Window only, not the TUI.", " Window only."];
@@ -746,6 +754,7 @@ mod tests {
             Key::OutFormat,
             Key::Dither,
             Key::PauseMetered,
+            Key::StartVolume,
             Key::Info("Config file"),
         ] {
             assert!(has(&all, &k), "{k:?} should be there on the desktop");

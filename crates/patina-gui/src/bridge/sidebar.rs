@@ -6,6 +6,10 @@ impl State {
     pub(super) fn sync_side(&mut self, ui: &AppWindow) {
         ui.set_scope_label(ss(self.b.scope().label()));
         let in_settings = self.b.section == Section::Settings;
+        if in_settings && !ui.get_search_settings() {
+            // What was searched for in the library.
+            ui.set_search_text(SharedString::new());
+        }
         ui.set_search_settings(in_settings);
         // Settings narrowed, then left: it's all there next time, and the
         // box is empty for the library.
@@ -232,24 +236,6 @@ impl State {
             Vec::new()
         }
     }
-}
-
-/// The side panel's tab showing: 0 lyrics, 1 info, 2 queue, -1 none. The
-/// same as `side-shown` in `app.slint`.
-pub(super) fn side_shown(ui: &AppWindow) -> i32 {
-    let open = [
-        ui.get_lyrics_open(),
-        ui.get_info_open(),
-        ui.get_queue_panel(),
-    ];
-    let tab = ui.get_side_tab();
-    if (0..3).contains(&tab) && open[tab as usize] {
-        return tab;
-    }
-    [1, 0, 2]
-        .into_iter()
-        .find(|&t| open[t as usize])
-        .unwrap_or(-1)
 }
 
 /// What a row of the sidebar does when it's clicked.

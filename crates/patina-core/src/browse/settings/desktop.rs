@@ -1,4 +1,4 @@
-//! Settings, Desktop: the tray and the display server.
+//! Settings, Desktop: the tray, the menu entry and the display server.
 
 use super::*;
 
@@ -25,6 +25,19 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             control: Control::Toggle(cfg.desktop.close_to_tray),
         },
     );
+    // Everything else gets its entry from whatever installed it.
+    if crate::menu_entry::appimage().is_some() {
+        push(
+            "Desktop",
+            Setting {
+                disabled: None,
+                key: Key::MenuEntry,
+                label: "In the app menu".into(),
+                help: "Adds this AppImage to your app menu, for your user only. It's also what gives the window its own icon on Wayland. It follows the AppImage you last started, so a new version takes over once you've run it. Off removes it again.",
+                control: Control::Toggle(cfg.desktop.menu_entry),
+            },
+        );
+    }
     push(
         "Desktop",
         Setting {

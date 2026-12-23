@@ -126,6 +126,7 @@ fn main() -> Result<()> {
         fade_ms: args.fade_ms,
         shuffle: args.shuffle,
         paths: args.paths.clone(),
+        ..Default::default()
     })?;
     let fade_ms = session.fade_ms;
     let playing_files = session.playing_files;

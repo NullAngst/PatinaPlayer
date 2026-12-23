@@ -25,7 +25,7 @@ use patina_core::config::Theme;
 use patina_core::library::PlaylistRow;
 use patina_core::remote::ServerState;
 use patina_core::track::MediaKind;
-use patina_core::{Command, Event, PlayState, Player, Repeat, Snapshot, TrackInfo};
+use patina_core::{Command, Event, PlayState, Repeat, Snapshot, TrackInfo};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
@@ -56,6 +56,8 @@ mod info_panel;
 mod install;
 mod keys;
 mod lyrics;
+mod mini;
+mod mini_queue;
 mod notes;
 mod now_playing;
 mod other_devices;
@@ -84,6 +86,8 @@ use controlling::Home;
 use cover_color::*;
 use file_pickers::*;
 pub use install::install;
+use mini::Mini;
+use mini_queue::QueuePart;
 use rows::*;
 use scrubber::*;
 use search::*;
@@ -91,7 +95,6 @@ use sheet::*;
 use sidebar::*;
 use smart_edit::*;
 use visualizer::*;
-use volume::DeviceVolume;
 
 enum Dlg {
     None,
@@ -221,6 +224,10 @@ pub struct State {
     amp_kinds: Vec<AmpKind>,
     side: Rc<VecModel<SideItem>>,
     queue: Rc<VecModel<QueueRow>>,
+    /// The parts of it either side of the song playing.
+    queue_before: Rc<QueuePart>,
+    queue_after: Rc<QueuePart>,
+    mini: Mini,
     crumbs: Rc<VecModel<SharedString>>,
     columns: Rc<VecModel<SharedString>>,
     actions: Rc<VecModel<SharedString>>,
@@ -260,8 +267,6 @@ pub struct State {
     /// The screen an Undo note was shown on: leaving it takes the note
     /// down (Ctrl+Z still works while the offer stands).
     toast_screen: Option<(Section, usize)>,
-    /// This device's own volume, whichever player the window shows.
-    own_volume: DeviceVolume,
     /// Recent searches, newest first, kept in recent-searches.txt in the
     /// data folder. Offered under the search box while it's empty.
     recent: Vec<String>,
@@ -477,6 +482,12 @@ fn date(ts: i64) -> String {
 impl State {
     fn new(b: Browser, hide_on_close: Rc<std::cell::Cell<bool>>) -> Self {
         let desktop = crate::desktop::Desktop::start(b.heard(), b.config.desktop.tray);
+        if b.config.desktop.menu_entry
+            && let Err(e) = patina_core::menu_entry::add()
+        {
+            log::warn!("the app menu's entry: {e}");
+        }
+        let queue: Rc<VecModel<QueueRow>> = Rc::default();
         Self {
             b,
             home: None,
@@ -493,7 +504,10 @@ impl State {
             amp_knobs: Vec::new(),
             amp_kinds: Vec::new(),
             side: Rc::new(VecModel::default()),
-            queue: Rc::new(VecModel::default()),
+            queue_before: QueuePart::new(queue.clone(), true),
+            queue_after: QueuePart::new(queue.clone(), false),
+            queue,
+            mini: Mini::default(),
             crumbs: Rc::new(VecModel::default()),
             columns: Rc::new(VecModel::default()),
             actions: Rc::new(VecModel::default()),
@@ -518,7 +532,6 @@ impl State {
             back_from_left: Rc::default(),
             toast_until: None,
             toast_screen: None,
-            own_volume: DeviceVolume::default(),
             recent: load_recent(),
             recent_model: Rc::new(VecModel::default()),
             search_q: None,
