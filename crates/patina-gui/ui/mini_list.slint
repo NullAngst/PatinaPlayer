@@ -144,6 +144,8 @@ export component MiniList inherits Rectangle {
     in property <[QueueRow]> after;
     // "15 tracks · 59 min", under Up Next.
     in property <string> summary;
+    // Whether there's a song at all.
+    in property <bool> playing;
     in property <string> lyrics-note;
     in property <bool> lyrics-warn;
     in property <[string]> lyrics-lines;
@@ -191,7 +193,7 @@ export component MiniList inherits Rectangle {
                 y: 24px;
                 x: 16px;
                 width: parent.width - 32px;
-                text: root.tab == 0 ? "Nothing played before this one" : "Nothing after this one";
+                text: root.before.length == 0 && !root.playing ? "The queue is empty" : (root.tab == 0 ? "Nothing played before this one" : "Nothing after this one");
                 color: P.muted;
                 horizontal-alignment: center;
                 wrap: word-wrap;

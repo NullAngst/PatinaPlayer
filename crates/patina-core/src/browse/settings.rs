@@ -149,6 +149,8 @@ pub enum Key {
     // The desktop app's tray icon.
     Tray,
     CloseToTray,
+    /// The AppImage's entry in the app menu.
+    MenuEntry,
     /// Wayland or X11 for the window, from the next start.
     Display,
     // The EQ view's rows.

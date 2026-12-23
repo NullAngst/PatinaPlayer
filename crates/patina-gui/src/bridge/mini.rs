@@ -108,8 +108,11 @@ fn format_parts(t: &TrackInfo) -> (String, String) {
     }
 }
 
-/// The album and its year.
+/// The album and its year. A station's is only its name again.
 fn album_line(t: &TrackInfo) -> String {
+    if t.is_live() {
+        return String::new();
+    }
     match (t.album.as_deref().unwrap_or_default(), t.year) {
         ("", _) => String::new(),
         (album, Some(y)) if y > 0 => format!("{album} ({y})"),

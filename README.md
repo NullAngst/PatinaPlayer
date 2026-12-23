@@ -241,7 +241,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
 3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-0.1.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
-4. For a menu entry, use Gear Lever or AppImageLauncher, or whichever AppImage manager you like. The desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
+4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
 
@@ -442,6 +442,7 @@ center = true            # synced lyrics keep the playing line in the middle
 [desktop]
 tray = true
 close_to_tray = true     # closing the window hides it there and keeps playing
+menu_entry = false       # an entry in the app menu for the AppImage you last started
 display = "auto"         # auto (Wayland when there is one) or x11; read at start
 
 [cast]

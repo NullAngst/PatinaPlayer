@@ -945,10 +945,18 @@ impl Browser {
                 )
             },
         ));
+        let title = t.display_title();
+        // A station: the song it says it's playing, and its own name once.
+        let (artist, album) = if t.is_live() {
+            let album = t.album.clone().filter(|a| *a != title);
+            (s.live_title.clone(), album)
+        } else {
+            (t.artist.clone(), t.album.clone())
+        };
         NowPlaying {
-            title: t.display_title(),
-            artist: t.artist.clone().unwrap_or_default(),
-            album: t.album.clone().unwrap_or_default(),
+            title,
+            artist: artist.unwrap_or_default(),
+            album: album.unwrap_or_default(),
             format,
             path,
             output: s.output.clone().unwrap_or_default(),

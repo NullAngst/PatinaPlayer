@@ -310,6 +310,16 @@ impl Browser {
                     w(config::set_value(&path, "desktop", "close_to_tray", *on))?;
                     self.config.desktop.close_to_tray = *on;
                 }
+                (Key::MenuEntry, Control::Toggle(on)) => {
+                    if *on {
+                        crate::menu_entry::add()
+                    } else {
+                        crate::menu_entry::remove()
+                    }
+                    .map_err(|e| format!("The app menu: {e}"))?;
+                    w(config::set_value(&path, "desktop", "menu_entry", *on))?;
+                    self.config.desktop.menu_entry = *on;
+                }
                 (Key::Display, Control::Choice { options, index }) => {
                     let v = &options[*index].0;
                     w(config::set_value(&path, "desktop", "display", v.as_str()))?;

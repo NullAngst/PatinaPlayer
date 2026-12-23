@@ -24,6 +24,7 @@ pub mod library;
 pub mod listenbrainz;
 pub mod locks;
 pub mod lyrics;
+pub mod menu_entry;
 pub mod mix;
 pub mod mpris;
 pub mod net;

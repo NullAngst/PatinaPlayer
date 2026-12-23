@@ -485,6 +485,11 @@ fn date(ts: i64) -> String {
 impl State {
     fn new(b: Browser, hide_on_close: Rc<std::cell::Cell<bool>>) -> Self {
         let desktop = crate::desktop::Desktop::start(b.heard(), b.config.desktop.tray);
+        if b.config.desktop.menu_entry
+            && let Err(e) = patina_core::menu_entry::add()
+        {
+            log::warn!("the app menu's entry: {e}");
+        }
         let queue: Rc<VecModel<QueueRow>> = Rc::default();
         Self {
             b,
