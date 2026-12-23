@@ -161,21 +161,18 @@ pub struct WidgetColors {
     pub border: u32,
     pub text: u32,
     pub muted: u32,
-    /// The play button.
+    /// The play button, and how far the song is.
     pub accent: u32,
-    /// The play icon on it.
-    pub on_accent: u32,
 }
 
 impl WidgetColors {
-    pub fn to_array(self) -> [u32; 6] {
+    pub fn to_array(self) -> [u32; 5] {
         [
             self.surface,
             self.border,
             self.text,
             self.muted,
             self.accent,
-            self.on_accent,
         ]
     }
 }

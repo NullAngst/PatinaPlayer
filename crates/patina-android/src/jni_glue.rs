@@ -773,7 +773,7 @@ pub fn system_colors() -> Option<Vec<i32>> {
 /// The theme's colors for the home screen widget, as ARGB (see
 /// `patina_gui::platform::WidgetColors`). Java keeps them, so the widget
 /// stays in the theme while the app is closed.
-pub fn widget_colors(c: &[u32; 6]) {
+pub fn widget_colors(c: &[u32; 5]) {
     with_java(|env, class| {
         let v: Vec<jint> = c.iter().map(|&x| x as jint).collect();
         let arr = env.new_int_array(v.len() as i32)?;

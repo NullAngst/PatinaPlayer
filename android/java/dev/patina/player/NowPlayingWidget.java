@@ -6,15 +6,28 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Point;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.view.View;
 import android.widget.RemoteViews;
 
 /**
- * The home screen widget: the cover, what's playing, and back, play or
- * pause, and next. It follows what PlaybackService is told, so it always
- * shows the same as the notification.
+ * The home screen widget: the cover, what's playing, back, play or pause,
+ * and next, and how far the song is. It follows what PlaybackService is
+ * told, so it always shows the same as the notification.
+ *
+ * It has two layouts, by how tall it's been made: the Mini Player's strip,
+ * and one row with the buttons beside the title, which has no room for
+ * where the song is.
  *
  * The buttons come back here as broadcasts. With the app running they go
  * to the player; with it closed (the phone restarted, Android stopped it)
@@ -30,13 +43,15 @@ public class NowPlayingWidget extends AppWidgetProvider {
     // What it last showed, for a widget added while something plays.
     private static String title = "", artist = "", artPath = "";
     private static int state = Native.STOPPED;
+    // Where the song is, 0 to 1.
+    private static float at;
     private static String shownArt;
     private static Bitmap art;
 
-    // The theme's colors: surface, border, text, muted, accent, on-accent.
-    private static final int SURFACE = 0, BORDER = 1, TEXT = 2, MUTED = 3, ACCENT = 4, ON_ACCENT = 5;
+    // The theme's colors: surface, border, text, muted, accent.
+    private static final int SURFACE = 0, BORDER = 1, TEXT = 2, MUTED = 3, ACCENT = 4;
     private static final int[] RUNOUT = {
-        0xFF132220, 0xFF2A3D39, 0xFFE6ECE9, 0xFF8FA39D, 0xFF5FB8A5, 0xFF0B1513,
+        0xFF132220, 0xFF2A3D39, 0xFFE6ECE9, 0xFF8FA39D, 0xFF5FB8A5,
     };
     private static final String PREFS = "widget";
     private static int[] colors;
@@ -68,10 +83,11 @@ public class NowPlayingWidget extends AppWidgetProvider {
             .getString("colors", null);
         if (saved != null) {
             String[] parts = saved.split(",");
-            if (parts.length == RUNOUT.length) {
+            // 4.5 and before kept one more.
+            if (parts.length >= RUNOUT.length) {
                 try {
-                    int[] c = new int[parts.length];
-                    for (int i = 0; i < parts.length; i++) {
+                    int[] c = new int[RUNOUT.length];
+                    for (int i = 0; i < c.length; i++) {
                         c[i] = Integer.parseInt(parts[i]);
                     }
                     colors = c;
@@ -89,8 +105,23 @@ public class NowPlayingWidget extends AppWidgetProvider {
         return c | 0xFF000000;
     }
 
-    /** From PlaybackService.update, on the main thread. */
-    static void show(Context ctx, String t, String ar, String artFile, int st) {
+    // The least height for the strip, in dp: the title, the artist and the
+    // buttons, one under the other, and the line at the bottom.
+    private static final int STRIP = 110;
+    // How wide the strip is without its cover: the edges and the buttons.
+    private static final int STRIP_REST = 168;
+    // The cover's most and least there. Under the least it's left out.
+    private static final int COVER_MOST = 132, COVER_LEAST = 40;
+
+    /**
+     * From PlaybackService.update, on the main thread. While something plays
+     * that's every five seconds, for where the song is.
+     */
+    static void show(Context ctx, String t, String ar, String artFile, int st,
+                     long durMs, long posMs) {
+        float now = durMs > 0 ? Math.max(0f, Math.min(1f, (float) posMs / durMs)) : 0f;
+        boolean moved = now != at;
+        at = now;
         boolean changed = st != state || !eq(t, title) || !eq(ar, artist) || !eq(artFile, artPath);
         title = t == null ? "" : t;
         artist = ar == null ? "" : ar;
@@ -98,6 +129,8 @@ public class NowPlayingWidget extends AppWidgetProvider {
         state = st;
         if (changed) {
             push(ctx);
+        } else if (moved) {
+            pushProgress(ctx);
         }
     }
 
@@ -105,19 +138,67 @@ public class NowPlayingWidget extends AppWidgetProvider {
         return a == null ? b == null || b.isEmpty() : a.equals(b);
     }
 
+    /** The widgets on the home screen: there can be a few. */
+    private static int[] ids(Context ctx, AppWidgetManager m) {
+        int[] ids = m.getAppWidgetIds(new ComponentName(ctx, NowPlayingWidget.class));
+        return ids == null ? new int[0] : ids;
+    }
+
     private static void push(Context ctx) {
         AppWidgetManager m = AppWidgetManager.getInstance(ctx);
-        ComponentName me = new ComponentName(ctx, NowPlayingWidget.class);
-        int[] ids = m.getAppWidgetIds(me);
-        if (ids == null || ids.length == 0) {
+        for (int id : ids(ctx, m)) {
+            m.updateAppWidget(id, views(ctx, size(ctx, m, id)));
+        }
+    }
+
+    /**
+     * Only the line at the bottom: the cover doesn't have to cross to the
+     * launcher again for that. Not with the screen off. The next one after
+     * it's back on has it right again.
+     */
+    private static void pushProgress(Context ctx) {
+        PowerManager power = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        if (power != null && !power.isInteractive()) {
             return;
         }
-        m.updateAppWidget(me, views(ctx));
+        AppWidgetManager m = AppWidgetManager.getInstance(ctx);
+        for (int id : ids(ctx, m)) {
+            if (isStrip(size(ctx, m, id))) {
+                RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_strip);
+                v.setImageViewBitmap(R.id.widget_progress, line(colors(ctx)));
+                m.partiallyUpdateAppWidget(id, v);
+            }
+        }
+    }
+
+    /** How big one is, in dp. Zeros from a launcher that doesn't say. */
+    private static Point size(Context ctx, AppWidgetManager m, int id) {
+        Bundle o = m.getAppWidgetOptions(id);
+        // Held upright it's the narrowest and tallest the launcher makes it.
+        return ctx.getResources().getConfiguration().orientation
+            == Configuration.ORIENTATION_LANDSCAPE
+            ? new Point(o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH),
+                o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))
+            : new Point(o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+                o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT));
+    }
+
+    /** Whether it's tall enough for the strip, the size it comes in. */
+    private static boolean isStrip(Point size) {
+        return size.y == 0 || size.y >= STRIP;
     }
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager m, int[] ids) {
-        m.updateAppWidget(ids, views(ctx));
+        for (int id : ids) {
+            m.updateAppWidget(id, views(ctx, size(ctx, m, id)));
+        }
+    }
+
+    /** It was made bigger or smaller. */
+    @Override
+    public void onAppWidgetOptionsChanged(Context ctx, AppWidgetManager m, int id, Bundle o) {
+        m.updateAppWidget(id, views(ctx, size(ctx, m, id)));
     }
 
     @Override
@@ -140,8 +221,10 @@ public class NowPlayingWidget extends AppWidgetProvider {
         ctx.startActivity(o);
     }
 
-    private static RemoteViews views(Context ctx) {
-        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_now_playing);
+    private static RemoteViews views(Context ctx, Point size) {
+        boolean strip = isStrip(size);
+        RemoteViews v = new RemoteViews(ctx.getPackageName(),
+            strip ? R.layout.widget_strip : R.layout.widget_row);
         int[] c = colors(ctx);
         // The ground and its edge are white shapes tinted to the theme: a
         // widget can't recolor a view's background before Android 12, but
@@ -154,8 +237,7 @@ public class NowPlayingWidget extends AppWidgetProvider {
         v.setTextColor(R.id.widget_artist, c[MUTED]);
         v.setInt(R.id.widget_prev, "setColorFilter", opaque(c[TEXT]));
         v.setInt(R.id.widget_next, "setColorFilter", opaque(c[TEXT]));
-        v.setInt(R.id.widget_play_disc, "setColorFilter", opaque(c[ACCENT]));
-        v.setInt(R.id.widget_play_icon, "setColorFilter", opaque(c[ON_ACCENT]));
+        v.setInt(R.id.widget_play, "setColorFilter", opaque(c[ACCENT]));
         boolean has = state != Native.STOPPED && !title.isEmpty();
         v.setTextViewText(R.id.widget_title, has ? title : "PatinaPlayer");
         v.setTextViewText(R.id.widget_artist, has ? artist : "Nothing playing");
@@ -168,8 +250,16 @@ public class NowPlayingWidget extends AppWidgetProvider {
         } else {
             v.setImageViewResource(R.id.widget_art, R.mipmap.ic_launcher);
         }
-        v.setImageViewResource(R.id.widget_play_icon, state == Native.PLAYING
-            ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+        if (strip) {
+            v.setImageViewBitmap(R.id.widget_progress, line(c));
+            // In a narrow one the cover gives way, so the buttons fit.
+            int cover = size.x == 0 ? COVER_MOST : Math.min(COVER_MOST, size.x - STRIP_REST);
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            v.setInt(R.id.widget_art, "setMaxWidth", (int) (Math.max(0, cover) * dp));
+            v.setViewVisibility(R.id.widget_art, cover < COVER_LEAST ? View.GONE : View.VISIBLE);
+        }
+        v.setImageViewResource(R.id.widget_play, state == Native.PLAYING
+            ? R.drawable.ic_widget_pause : R.drawable.ic_widget_play);
         v.setContentDescription(R.id.widget_play, state == Native.PLAYING ? "Pause" : "Play");
         v.setOnClickPendingIntent(R.id.widget_prev, button(ctx, Native.BACK));
         v.setOnClickPendingIntent(R.id.widget_play, button(ctx, Native.TOGGLE));
@@ -189,6 +279,31 @@ public class NowPlayingWidget extends AppWidgetProvider {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    /** How far the song is, as a line in the theme's colors. */
+    private static Bitmap line(int[] c) {
+        int w = 640, h = 8;
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas on = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(opaque(c[BORDER]));
+        on.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, p);
+        if (at > 0) {
+            p.setColor(opaque(c[ACCENT]));
+            on.drawRoundRect(new RectF(0, 0, Math.max(h, w * at), h), h / 2f, h / 2f, p);
+        }
+        return b;
+    }
+
+    /** A cover with its corners rounded, as the app draws them. */
+    private static Bitmap rounded(Bitmap from) {
+        Bitmap b = Bitmap.createBitmap(from.getWidth(), from.getHeight(), Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new BitmapShader(from, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        float r = Math.min(b.getWidth(), b.getHeight()) * 0.08f;
+        new Canvas(b).drawRoundRect(new RectF(0, 0, b.getWidth(), b.getHeight()), r, r, p);
+        return b;
+    }
+
     /**
      * The cover, scaled down: a widget's views cross to the launcher in one
      * parcel, and a full-size cover would be too big for it.
@@ -204,6 +319,7 @@ public class NowPlayingWidget extends AppWidgetProvider {
         }
         o = new BitmapFactory.Options();
         o.inSampleSize = sample;
-        return BitmapFactory.decodeFile(path, o);
+        Bitmap b = BitmapFactory.decodeFile(path, o);
+        return b == null ? null : rounded(b);
     }
 }

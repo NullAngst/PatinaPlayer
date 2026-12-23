@@ -154,7 +154,7 @@ public class PlaybackService extends MediaBrowserService {
         loved = love; shuffle = shuf;
         duration = durMs; position = posMs; positionAt = SystemClock.elapsedRealtime();
         state = st;
-        NowPlayingWidget.show(ctx, t, ar, artFile, st);
+        NowPlayingWidget.show(ctx, t, ar, artFile, st, durMs, posMs);
         if (running != null) {
             running.refresh();
         } else if (st == Native.PLAYING || (wasStopped && st == Native.PAUSED)) {
@@ -195,7 +195,7 @@ public class PlaybackService extends MediaBrowserService {
 
     static void stop(Context ctx) {
         state = Native.STOPPED;
-        NowPlayingWidget.show(ctx, title, artist, artPath, Native.STOPPED);
+        NowPlayingWidget.show(ctx, title, artist, artPath, Native.STOPPED, 0, 0);
         if (running != null) {
             running.stopForeground(STOP_FOREGROUND_REMOVE);
             running.stopSelf();
