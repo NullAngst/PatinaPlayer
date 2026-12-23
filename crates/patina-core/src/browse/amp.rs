@@ -474,7 +474,7 @@ impl Browser {
         let Some(i) = u.iter().position(|x| x.kind == k) else {
             return;
         };
-        let j = i as isize + by;
+        let j = (i as isize).saturating_add(by);
         if j < 0 || j as usize >= u.len() {
             return;
         }

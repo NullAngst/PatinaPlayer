@@ -81,7 +81,8 @@ impl Browser {
                 lastfm: self.scrobble.as_ref().map(|s| s.status()),
                 listenbrainz: self.listenbrainz.as_ref().map(|l| l.status()),
                 outputs: self.outputs.clone(),
-                remote_port: self.remote_server.as_ref().map(|s| s.port()),
+                remote_port: self.remote_port(),
+                controllers: self.controllers.clone(),
                 snap: self.snap.live.clone(),
             },
         )

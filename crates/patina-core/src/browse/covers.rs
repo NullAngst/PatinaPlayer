@@ -90,8 +90,13 @@ impl CoverTarget {
     }
 }
 
+/// The folder of the album that the song at `p` is on.
+pub(crate) fn album_folder(p: &Path) -> &Path {
+    p.parent().map(album_dir).unwrap_or(p)
+}
+
 fn of_track_path(p: &Path) -> PathBuf {
-    p.parent().map(album_dir).unwrap_or(p).to_path_buf()
+    album_folder(p).to_path_buf()
 }
 
 impl Browser {

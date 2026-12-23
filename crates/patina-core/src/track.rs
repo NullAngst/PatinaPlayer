@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use ffmpeg_next as ffmpeg;
 
-use crate::audio::decoder::{DecodeError, init_ffmpeg};
+use crate::audio::decoder::{DecodeError, file_input};
 
 /// What kind of thing a queue entry is. Decides how it's opened and which
 /// processing applies (tempo and silence trimming only touch podcasts).
@@ -49,11 +49,17 @@ pub struct TrackInfo {
     pub lossless: bool,
 }
 
+/// Where a song is played from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Location<'a> {
+    File(&'a Path),
+    Url(&'a str),
+}
+
 impl TrackInfo {
     /// Read metadata without decoding. Cheap enough to run over a queue.
     pub fn probe(path: &Path) -> Result<Self, DecodeError> {
-        init_ffmpeg();
-        let input = ffmpeg::format::input(path)?;
+        let input = file_input(path)?;
         let stream = input
             .streams()
             .best(ffmpeg::media::Type::Audio)
@@ -151,15 +157,15 @@ impl TrackInfo {
         self.kind == MediaKind::Radio
     }
 
-    /// What to hand FFmpeg: the local file if there is one, else the URL.
-    /// Server songs have none here: theirs is asked for at open time.
-    pub fn location(&self) -> Option<String> {
+    /// Where it's played from: the local file if there is one, else the
+    /// URL. Server songs have none here: theirs is asked for at open time.
+    pub fn location(&self) -> Option<Location<'_>> {
         if self.remote.is_some() {
             None
         } else if !self.path.as_os_str().is_empty() {
-            Some(self.path.to_string_lossy().into_owned())
+            Some(Location::File(&self.path))
         } else {
-            self.url.clone()
+            self.url.as_deref().map(Location::Url)
         }
     }
 

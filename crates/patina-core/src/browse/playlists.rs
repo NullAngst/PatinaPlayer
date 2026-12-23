@@ -201,7 +201,9 @@ impl Browser {
             uris.remove(sel);
             sel.min(uris.len().saturating_sub(1))
         } else {
-            let to = (sel as isize + delta).clamp(0, uris.len() as isize - 1) as usize;
+            let to = (sel as isize)
+                .saturating_add(delta)
+                .clamp(0, uris.len() as isize - 1) as usize;
             if to == sel {
                 return;
             }

@@ -1,108 +1,125 @@
-# Changes
+# Changelog
 
-2026.12.23 - Remote control: players remembered, one to start with, and five at once
+Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
-* Settings, Other devices is called Remote control now, since that's what is in it.
-* Control another player remembers every player you've controlled, the last one first, each with its code. The small x beside one takes it off the list (`x` in the terminal app). The one remembered before is on it. If a player has another address now, it's found again by its name.
-* Control player on startup, under that: pick a remembered player, and the app goes straight into controlling it when it starts, with "Starting remote control" on screen until it answers. It tries for 12 seconds, as long as remote control waits for a player that's out of touch, then stays on this device; a tap, a click or a key does so at once. Not when it's started with files to play. None by default.
-* Up to five devices can control a player at once, and a sixth is told so. There was room for two or three before their connections ran out. Each hears what the others do, and what one asked for (a search for DLNA servers, a page to sign in on) goes to that one only.
-* Stream to the controlling device plays on the first one that connected, not on whichever came when nothing else was playing there. Every connected device is in Play on, and two with the same name are numbered.
-* A device that stops controlling is off the Play on list at once, one whose app was closed or crashed within about a second, and one that lost the network after 6 seconds instead of 12. One that was only out of touch is back on it by itself; it used to be missing until it connected again.
-* Both devices need this version to control each other.
+## 2026.12.23 - v4.5.0 - Remote control: security fixes, who's connected, faster lists
 
-Reasons for changes: requests to have one device always control another, and several control the same one.
+* BREAKING: Remote control needs v4.5.0 on both devices. An older one can't control this one or be controlled by it.
+* SECURITY: Fixed a way for someone with the remote control code to read pictures from any folder, and to save or delete artist and album pictures in any folder. They're only read and saved for music on a server, in a library folder or in the queue now.
+* SECURITY: Fixed New code being handed to the very device it shuts out, if that one had asked something just before.
+* SECURITY: Fixed `config.toml` staying readable by others on the same computer when its remote control code was made by an older version. It's closed to them when the app starts, not at the next change to a setting.
+* SECURITY: Fixed one device on the network being able to keep all others from connecting, by opening connections and saying nothing. One address gets eight of those.
+* Added the devices controlling this player to Settings, Remote control, each with a Disconnect button, and a note when one starts to. Disconnect ends that one's remote control and leaves the others alone.
+* Changed what a controller is sent after each song: the one row whose play count went up, not the whole list again.
+* Changed the remote control and cast servers to sleep until someone connects. They looked 20 times a second, and each new connection waited for the next look, so starting to control a player is quicker too.
+* Fixed a song whose file name isn't valid text (from an old Windows disc, say) stopping a library scan for good. It's in the library and plays now.
+* Fixed a broken address in a radio playlist (one with a NUL character in it) being able to stop the player.
+* Fixed moving a radio station from a controller taking another station along, if the list had changed on the other device meanwhile.
+* Fixed another program opening a song through MPRIS while another player's sound comes out here. The path went to that player, which doesn't have the file. The program is told why now.
+* Changed this file from changes.md to CHANGELOG.md, in the Better Changelogs format. Every entry is still here.
 
-2026.12.23 - Remote control: the other player's theme, and bug fixes
+Why: A review of the whole-app remote control before its first release, and of what it touches.
 
-* While controlling another player, the window has all of that player's Appearance settings: theme, sidebar, cover backdrop and accent, Minimal UX and visualizer (the terminal, its theme). Changing them, on either device, shows on both right away, and so do the sidebar's own fold buttons and a click on the cover for the next visualizer. An Android phone's Material You colors come along too. On exit this device's own are back; nothing about them is changed or saved. The Drive screen comes up only while controlling an Android device, if it's on there.
-* Pause when controlling another player, at the bottom of Settings, Other devices: this device's own music waits while you control another player, and goes on when you exit (`pause_when_controlling` under `[remote]`). Off by default, so it keeps playing, as before.
-* The headings in the sidebar (Listening, Sources, Play on) fold and open right away during remote control. They only did once something else changed. The button that folds the sidebar to icons shows every group again there too.
-* The bottom bar stays in one row wherever that fits. With Minimal UX off it went to two rows at some widths and back to one at narrower ones, and a long output name was enough to set it off, so picking another output or controlling another player could too. The output's name is cut short first, then the format and the name go, then the status badges; two rows are for narrow windows only. The volume is no longer cut off at the edge at some of those widths.
-* When the other player stops answering just as something is pressed, the window waits for three seconds at the most. It could be five or more, and at five Android offers to close the app.
-* Times far past anything real, from a broken player at the other end, can't stop the app: a song's length, its position or a podcast's speed.
-* Both devices need this version to control each other.
+## 2026.12.23 - Remote control: players remembered, one to start with, and five at once
 
-Reasons for changes: requests to see the controlled player as it looks itself and to pause for it, bugs seen on a tablet and the desktop, and a last look for crashes.
+* Added a memory to Control another player: every player you've controlled, the last one first, each with its code. The small x beside one takes it off the list (`x` in the terminal app). The one remembered before is on it. If a player has another address now, it's found again by its name.
+* Added Control player on startup, under that: pick a remembered player, and the app goes straight into controlling it when it starts, with "Starting remote control" on screen until it answers. It tries for 12 seconds, as long as remote control waits for a player that's out of touch, then stays on this device; a tap, a click or a key does so at once. Not when it's started with files to play. None by default.
+* Added room for up to five devices to control a player at once. A sixth is told there's none. There was room for two or three before their connections ran out. Each hears what the others do, and what one asked for (a search for DLNA servers, a page to sign in on) goes to that one only.
+* Changed the name of Settings, Other devices to Remote control, since that's what is in it.
+* Changed Stream to the controlling device to play on the first one that connected, not on whichever came when nothing else was playing there. Every connected device is in Play on, and two with the same name are numbered.
+* Fixed devices staying on the Play on list after they were gone. One that stops controlling is off it at once, one whose app was closed or crashed within about a second, and one that lost the network after 6 seconds instead of 12. One that was only out of touch is back on it by itself; it used to be missing until it connected again.
 
-2026.12.23 - Remote control: held to what it's for
+Why: Requests to have one device always control another, and several control the same one.
 
-* A command with an odd number in it (a skip of a billion years, a knob the amp hasn't got, a sleep timer past the end of the calendar) could stop the player being controlled. It took the code to send one. They're refused now, or taken as far as they go.
-* Someone with the code could have a playlist or a library backup written over any file of yours, and a backup deletes what's there first. What's written for a controller has to be a playlist (`.m3u8`, `.smart.toml`) or a backup (`.db`) by its name, and a backup never replaces anything.
-* Guessing the code gets a hundred tries a minute from everyone together, besides ten from each address, so someone with a whole network of addresses isn't quicker. A device that had the right code lately still gets in meanwhile.
-* `config.toml` can only be read by you once there's a remote control code in it. Before, others with an account on the same computer could, unless your home folder kept them out.
-* The controller doesn't take everything from the player it controls either: a sign-in page has to be a web page to be opened, names are cut to one short line, and it doesn't keep more than a set amount of text.
-* A connection that hasn't shown it has the code is closed after 10 seconds with nothing said, not 20.
+## 2026.12.23 - Remote control: the other player's theme, and bug fixes
 
-Reasons for changes: an audit of the remote control.
+* Added the other player's looks: while controlling it, the window has all of that player's Appearance settings, which are theme, sidebar, cover backdrop and accent, Minimal UX and visualizer (the terminal, its theme). Changing them, on either device, shows on both right away, and so do the sidebar's own fold buttons and a click on the cover for the next visualizer. An Android phone's Material You colors come along too. On exit this device's own are back; nothing about them is changed or saved. The Drive screen comes up only while controlling an Android device, if it's on there.
+* Added Pause when controlling another player, at the bottom of Settings, Other devices: this device's own music waits while you control another player, and goes on when you exit (`pause_when_controlling` under `[remote]`). Off by default, so it keeps playing, as before.
+* Fixed the headings in the sidebar (Listening, Sources, Play on) during remote control: they fold and open right away. They only did once something else changed. The button that folds the sidebar to icons shows every group again there too.
+* Fixed the bottom bar going to two rows where one fits. With Minimal UX off it did so at some widths and went back to one at narrower ones, and a long output name was enough to set it off, so picking another output or controlling another player could too. The output's name is cut short first, then the format and the name go, then the status badges; two rows are for narrow windows only. The volume is no longer cut off at the edge at some of those widths.
+* Fixed long waits when the other player stops answering just as something is pressed. The window waits for three seconds at the most. It could be five or more, and at five Android offers to close the app.
+* Fixed times far past anything real, from a broken player at the other end, stopping the app: a song's length, its position or a podcast's speed.
 
-2026.12.23 - Two volumes in remote control, and bug fixes
+Why: Requests to see the controlled player as it looks itself and to pause for it, bugs seen on a tablet and the desktop, and a last look for crashes.
 
-* While controlling another player there's a volume for each of the two devices. On a touch screen the volume popup has a second tall slider on the left, and small orange text under each says "local" or "remote". On the desktop the bottom bar has a second slider under the first. In both, the loudspeaker is this device's and the orange remote control is the controlled player's. Each has its own mute. On a phone, local is the phone's media volume, as ever.
-* The local volume and mute also count for the other player's sound while it plays on this device. Before, only that player's own volume did.
-* Android: the sleep timer's menu ended under the system's navigation bar or taskbar, with its last entries out of reach. So could a podcast's speed menu and the menu of a favorite low in the sidebar. They end above it now.
-* Settings: the heading of an open group stays lit, and the group's panel starts behind it. The panel used to begin under the heading, with its square corners showing.
-* The buttons beside a page's title (Open all and Fold all in Settings, Play and Shuffle in a folder) keep clear of the list under them. They sat right on it.
+## 2026.12.23 - Remote control: held to what it's for
 
-Reasons for changes: a feature request to set both volumes from the controlling device, and bugs seen on a tablet.
+* SECURITY: Fixed someone with the code being able to have a playlist or a library backup written over any file of yours, and a backup deletes what's there first. What's written for a controller has to be a playlist (`.m3u8`, `.smart.toml`) or a backup (`.db`) by its name, and a backup never replaces anything.
+* SECURITY: Fixed commands with an odd number in them (a skip of a billion years, a knob the amp hasn't got, a sleep timer past the end of the calendar) stopping the player being controlled. It took the code to send one. They're refused now, or taken as far as they go.
+* SECURITY: Fixed guessing the code being quicker from a whole network of addresses. Everyone together gets a hundred tries a minute, besides ten from each address. A device that had the right code lately still gets in meanwhile.
+* SECURITY: Fixed `config.toml` being readable by others with an account on the same computer, unless your home folder kept them out. Only you can read it once there's a remote control code in it.
+* SECURITY: Fixed the controller taking everything from the player it controls. A sign-in page has to be a web page to be opened, names are cut to one short line, and it doesn't keep more than a set amount of text.
+* Changed how long a connection that hasn't shown it has the code stays open with nothing said: 10 seconds, not 20.
 
-2026.12.23 - A name for each player in remote control
+Why: An audit of the remote control.
 
-* Player name, in Settings, Other devices, between Remote control and its code, is what a player is called on the other device: "Browsing on Living room", "Changing settings for Living room", its place in Play on, and the list of players to control. It counts both ways round, whether the player is controlled or controls another (`name` under `[remote]`). A new name shows at the other end right away.
-* Left empty, a player goes by the device's own name: the one in Android's settings (or the model), the device name in a Linux desktop's settings, or else the hostname. Phones were all called "Android phone", and computers without /proc, like those with FreeBSD, "PatinaPlayer".
-* The list of players to control says the name first and then the address: "Living room - 192.168.1.5:7373". The player controlled last is remembered by its name too. It only had its address.
-* Two devices with the same name see each other in that list. A player left out any that was called the same as itself.
-* Both devices need this version to control each other.
+## 2026.12.23 - Two volumes in remote control, and bug fixes
 
-Reasons for changes: a feature request to tell players apart by a name of your own.
+* Added a second volume while controlling another player, so there's one for each device. On a touch screen the volume popup has a second tall slider on the left, and small orange text under each says "local" or "remote". On the desktop the bottom bar has a second slider under the first. In both, the loudspeaker is this device's and the orange remote control is the controlled player's. Each has its own mute. On a phone, local is the phone's media volume, as ever.
+* Changed the local volume and mute to count for the other player's sound too, while it plays on this device. Before, only that player's own volume did.
+* Fixed the end of three menus on Android being out of reach under the system's navigation bar or taskbar: the sleep timer's, a podcast's speed, and a favorite's low in the sidebar. They end above it now.
+* Fixed the look of an open group in Settings: its heading stays lit, and its panel starts behind the heading. The panel used to begin under it, with its square corners showing.
+* Fixed the buttons beside a page's title (Open all and Fold all in Settings, Play and Shuffle in a folder) sitting right on the list under them.
 
-2026.12.22 - Playing on the device that controls this one
+Why: A request to set both volumes from the controlling device, and bugs seen on a tablet.
 
-* Play on has a new entry while a player is being remotely controlled: the device that's controlling it. On the controller it says This device. The controlled player still does everything, with its EQ, amp, leveling and volume, and the sound comes out where you are, about a third of a second behind. The entry isn't there when nobody is controlling the player.
-* Stream to the controlling device, at the bottom of Settings, Other devices, does that by itself whenever another player starts controlling this one. Off unless you turn it on (`stream_to_controller` under `[remote]`).
-* When the controller exits or can't be reached any more, the sound goes back to the controlled player. It plays on there if it was playing there before, and pauses if it wasn't.
-* The controller's own music pauses while the other player's comes out of the same speakers, and goes on after. Meanwhile the media keys, the tray and Android's lock screen show and control the player you hear, which also keeps it playing on a phone with its screen off.
-* The sound goes through the encrypted remote control connection, as 48 kHz 16-bit stereo, about 1.5 Mbit/s. The controller asks for more as its sound card plays it, so the two don't drift apart, and a slow network makes the music wait instead of skipping ahead. After a gap it keeps more in hand, up to two seconds.
-* A radio station that's playing moves when you pick another device in Play on. It stayed where it was until you started it again. A paused one stops, since what it was saying is over.
-* Terminal app: the status bar names the device it's playing on once, not twice, which leaves room for the song.
+## 2026.12.23 - A name for each player in remote control
 
-Reasons for changes: a feature request to hear a remotely controlled player on the device you control it from.
+* Added Player name, in Settings, Other devices, between Remote control and its code. It's what a player is called on the other device: "Browsing on Living room", "Changing settings for Living room", its place in Play on, and the list of players to control. It counts both ways round, whether the player is controlled or controls another (`name` under `[remote]`). A new name shows at the other end right away.
+* Changed what a player with no name goes by to the device's own name: the one in Android's settings (or the model), the device name in a Linux desktop's settings, or else the hostname. Phones were all called "Android phone", and computers without /proc, like those with FreeBSD, "PatinaPlayer".
+* Changed the list of players to control to say the name first and then the address: "Living room - 192.168.1.5:7373". The player controlled last is remembered by its name too. It only had its address.
+* Fixed two devices with the same name not seeing each other in that list. A player left out any that was called the same as itself.
 
-2026.12.22 - Remote control: clearer about which device it's on, and bug fixes
+Why: A request to tell players apart by a name of your own.
 
-* Exiting remote control with nothing playing on this device brings its own colors back. The other player's blurred cover and cover accent stayed, since the backdrop was only made again for a song. The same went for controlling a player with nothing playing while this one had a song.
-* Going over to another player and coming back clears the whole window for a moment and says so: "Starting remote control" or "Exiting remote control", and the device's name. The page fades into the app after about a second in all, and takes the clicks until then, so a second one on Exit remote control doesn't land on something else. The terminal app does the same.
-* While controlling another player, every page says in orange over its title what it does and on which device: "Browsing on", "Searching on", "Changing settings for", "Changing the EQ on", "The queue on". So do Now Playing, the Drive screen, the search box, and the bar when nothing's playing.
-* No loops: a player that's in remote control mode can't be remotely controlled itself. Trying says "it's in remote control mode itself. Exit that there first." If a player that's being controlled goes into remote control mode, whoever controlled it goes back to their own app and is told why. So two players never control each other, nor three in a ring, and a player given its own address says that's itself.
-* Terminal app: PatinaPlayer is over the sidebar at all times, not only during remote control. Ctrl+X, the way out, shows over every page during remote control, on a narrow terminal too, where only the bar used to say it.
+## 2026.12.22 - Playing on the device that controls this one
 
-Reasons for changes: bug reports and requests from trying the remote control.
+* Added a new entry to Play on while a player is being remotely controlled: the device that's controlling it. On the controller it says This device. The controlled player still does everything, with its EQ, amp, leveling and volume, and the sound comes out where you are, about a third of a second behind. The entry isn't there when nobody is controlling the player.
+* Added Stream to the controlling device, at the bottom of Settings, Other devices, which does that by itself whenever another player starts controlling this one. Off unless you turn it on (`stream_to_controller` under `[remote]`).
+* Added a way back for the sound: when the controller exits or can't be reached any more, it goes back to the controlled player. It plays on there if it was playing there before, and pauses if it wasn't.
+* Added a pause for the controller's own music while the other player's comes out of the same speakers. It goes on after. Meanwhile the media keys, the tray and Android's lock screen show and control the player you hear, which also keeps it playing on a phone with its screen off.
+* Added the sound to the encrypted remote control connection, as 48 kHz 16-bit stereo, about 1.5 Mbit/s. The controller asks for more as its sound card plays it, so the two don't drift apart, and a slow network makes the music wait instead of skipping ahead. After a gap it keeps more in hand, up to two seconds.
+* Fixed a radio station that's playing staying where it was when you pick another device in Play on, until you started it again. It moves now. A paused one stops, since what it was saying is over.
+* Fixed the terminal app's status bar naming the device it's playing on twice. Once leaves room for the song.
 
-2026.12.22 - Bug fixes (the end of the queue, and seeking)
+Why: A request to hear a remotely controlled player on the device you control it from.
 
-* Seeking in the last couple of seconds of a song stays in that song. By then the decoder is into the next one, and the seek went there instead. Back near the end did the same.
-* The last bit of the last song always plays. If it reached the output at just the wrong moment, up to a few hundredths of a second were thrown away as already played. Most likely with bit-perfect output.
-* Skipping back or forth several times quickly adds up. A skip pressed before the one before it had landed counted from 0:00, or from where an earlier one had got to.
-* The position no longer shows 0:00 for a moment after a seek, a changed output setting, or the output going away (a Bluetooth headset switching off).
+## 2026.12.22 - Remote control: clearer about which device it's on, and bug fixes
 
-Reasons for changes: two tests that failed now and then, found while checking the remote control, and what turned up while looking into them.
+* Added a moment's clear window when going over to another player and coming back, which says so: "Starting remote control" or "Exiting remote control", and the device's name. The page fades into the app after about a second in all, and takes the clicks until then, so a second one on Exit remote control doesn't land on something else. The terminal app does the same.
+* Added a line in orange over every page's title while controlling another player, with what it does and on which device: "Browsing on", "Searching on", "Changing settings for", "Changing the EQ on", "The queue on". Now Playing, the Drive screen, the search box, and the bar when nothing's playing have one too.
+* Added a check against loops: a player that's in remote control mode can't be remotely controlled itself. Trying says "it's in remote control mode itself. Exit that there first." If a player that's being controlled goes into remote control mode, whoever controlled it goes back to their own app and is told why. So two players never control each other, nor three in a ring, and a player given its own address says that's itself.
+* Changed the terminal app to keep PatinaPlayer over the sidebar at all times, not only during remote control. Ctrl+X, the way out, shows over every page during remote control, on a narrow terminal too, where only the bar used to say it.
+* Fixed this device's own colors not coming back after remote control with nothing playing here. The other player's blurred cover and cover accent stayed, since the backdrop was only made again for a song. The same went for controlling a player with nothing playing while this one had a song.
 
-2026.12.22 - Remote control of the whole app
+Why: Bug reports and requests from trying the remote control.
 
-* Remote control covers the whole app now. Control another player (Settings, Other devices) puts that player's app in place of this one's window: its library, folders, search, playlists, radio, podcasts, servers, downloads, queue, EQ, amp and settings, all working as they do on the device itself. The small Now Playing panel it used to open is gone.
-* The controlled player does all of it. The controller draws it with its own theme, window size and layout, so the window, the terminal app and Android can each control any of the others.
-* "remote" shows in small orange text under PatinaPlayer in the sidebar, and Exit remote control, outlined in orange, is at the very bottom. It brings back this device's own player where it was left. That one keeps playing meanwhile, and keeps the media keys and the tray.
-* The terminal app can control another player too (Ctrl+R, or from Settings; Ctrl+X exits).
-* Everything between the two players is encrypted, with a key they work out from the code each time they connect (SPAKE2, then ChaCha20-Poly1305). The code itself is never sent; it used to go along with every request, for anyone on the network to read. A recorded command can't be sent again, and each connection allows one guess at the code.
-* Same server, port, code, discovery and commands as before, with more of them, inside the encryption. Both players need this version: an older one can't control it any more, not even the song and the volume, since it would send the code in the open.
-* Covers and the visualizer come from the controlled player. Saved server passwords and tokens never leave it.
-* Turning remote control off from a controller asks first, since it ends there.
-* A controller asks what's new right after you do something, then less and less often, down to once a second as the old panel did. With nothing being asked, being controlled costs a player nothing: it's woken for each question rather than looking out for them.
-* Terminal app: the sidebar scrolls when it's longer than the screen.
-* The cover at the top of an album's page shows as soon as it has loaded. It stayed blank until something else on the page changed.
+## 2026.12.22 - Bug fixes (the end of the queue, and seeking)
 
-Reasons for changes: a feature request to control the entire app from another device, not only what's playing, and one to encrypt the link with the pairing code.
+* Fixed seeking in the last couple of seconds of a song going to the next one. By then the decoder is into that one, and the seek went there instead. Back near the end did the same.
+* Fixed the last bit of the last song not always playing. If it reached the output at just the wrong moment, up to a few hundredths of a second were thrown away as already played. Most likely with bit-perfect output.
+* Fixed skipping back or forth several times quickly not adding up. A skip pressed before the one before it had landed counted from 0:00, or from where an earlier one had got to.
+* Fixed the position showing 0:00 for a moment after a seek, a changed output setting, or the output going away (a Bluetooth headset switching off).
 
-2026.12.10 - Security patches / Backend overhaul (4.4.0)
+Why: Two tests that failed now and then, found while checking the remote control, and what turned up while looking into them.
+
+## 2026.12.22 - Remote control of the whole app
+
+* BREAKING: Remote control needs this version on both players. An older one can't control it any more, not even the song and the volume, since it would send the code in the open. Update both.
+* SECURITY: Fixed the code going along with every request, for anyone on the network to read. Everything between the two players is encrypted now, with a key they work out from the code each time they connect (SPAKE2, then ChaCha20-Poly1305), and the code itself is never sent. A recorded command can't be sent again, and each connection allows one guess at the code.
+* Added the whole app to remote control. Control another player (Settings, Other devices) puts that player's app in place of this one's window: its library, folders, search, playlists, radio, podcasts, servers, downloads, queue, EQ, amp and settings, all working as they do on the device itself. The small Now Playing panel it used to open is gone.
+* Added control from anywhere to anywhere: the controlled player does all of the work, and the controller draws it with its own theme, window size and layout, so the window, the terminal app and Android can each control any of the others.
+* Added a small orange "remote" under PatinaPlayer in the sidebar while it lasts, and Exit remote control, outlined in orange, at the very bottom. It brings back this device's own player where it was left. That one keeps playing meanwhile, and keeps the media keys and the tray.
+* Added remote control to the terminal app (Ctrl+R, or from Settings; Ctrl+X exits).
+* Added covers and the visualizer from the controlled player. Saved server passwords and tokens never leave it.
+* Added a question before turning remote control off from a controller, since it ends there.
+* Changed how often a controller asks what's new: right after you do something, then less and less often, down to once a second as the old panel did. With nothing being asked, being controlled costs a player nothing: it's woken for each question rather than looking out for them. The server, port, code, discovery and commands are the same as before, with more of them, inside the encryption.
+* Changed the terminal app's sidebar to scroll when it's longer than the screen.
+* Fixed the cover at the top of an album's page staying blank until something else on the page changed. It shows as soon as it has loaded.
+
+Why: Requests to control the entire app from another device, not only what's playing, and to encrypt the link with the pairing code.
+
+## 2026.12.10 - v4.4.0 - Security patches / Backend overhaul
 
 * The version the apps report comes from the release tag: `--version`, the User-Agent on every request, Plex, ListenBrainz and Snapcast all said 0.1.0 before. Tags with a capital V work, and the release's smoke test checks the version.
 * config.toml, presets, playlists, smart playlist files, covers and the secrets file are written whole and flushed to disk before they replace the old file. A power cut while the config was being saved could leave it cut short, and the app wouldn't start.
@@ -117,22 +134,22 @@ Reasons for changes: a feature request to control the entire app from another de
 * Big files split by feature: the window's bridge (7,425 lines) into 37 files, the Slint UI (7,743 lines) into 18 with the sidebar, the bottom bar, the dialogs and the touch sheet taken out of the window, the browser into 16 more, Settings' rows by group, the config, the cache worker, smart playlists, and the terminal app's drawing and keys.
 * The owner's name is out of tests and fixtures, and LRCLIB's User-Agent points at the real project page.
 
-Reasons for changes: a code review of the whole repository.
+Why: A code review of the whole repository.
 
-2026.11.23 - Bug fix (fast scrolling on touch screens)
+## 2026.11.23 - V4.3.0 - Bug fix (fast scrolling on touch screens)
 
 * Quick flicks scroll the list again. Pull to refresh is gone: Slint's swipe handler, which the pull was built on, holds each touch back while it decides whether it's a swipe, so a fast flick never reached the list, and several fast flicks in a row could start a pull and sync every server. Refresh is a button in Artists, Albums, Songs, Genres, Folders and Playlists now (in the "…" menu on a phone), doing what the pull did. Podcasts keeps its own Refresh.
 * Rows and queue rows no longer light up as hovered on a touch screen. A touched row kept the hover after the finger lifted, so a fast scroll left several rows lit at once.
 
-Reasons for changes: bug report with two screen recordings: fast scrolling stuttered, rows stayed highlighted, and syncs started on their own.
+Why: Bug report with two screen recordings: fast scrolling stuttered, rows stayed highlighted, and syncs started on their own.
 
-2026.11.23 - Bug fix (pull to refresh taking over a scroll)
+## 2026.11.23 - V4.2.0 - Bug fix (pull to refresh taking over a scroll)
 
 * Scrolling up a list and reaching the top no longer turns into a pull to refresh partway through the same touch, which stopped the list from scrolling until the finger let go. Whether a touch can pull is decided when the finger goes down: only one that starts with the list already at the top. A pull, once started, still holds the touch until it's let go: Slint's swipe handling can't hand a gesture back to the list.
 
-Reasons for changes: bug report: a scroll up the list got grabbed by the refresh gesture at the top and wouldn't scroll again without letting go.
+Why: Bug report: a scroll up the list got grabbed by the refresh gesture at the top and wouldn't scroll again without letting go.
 
-2026.11.23 - Build and CI fixes (FreeBSD build, CI, Servers, workflows)
+## 2026.11.23 - Build and CI fixes (FreeBSD build, CI, Servers, workflows)
 
 * FreeBSD: FFmpeg's configure looked for gcc, which FreeBSD doesn't have. build-ffmpeg.sh takes CC now, and build-freebsd.sh sets it to cc (clang).
 * The FreeBSD job's setup and build steps stop at the first command that fails and print each command first, so the log shows which. A failed package install used to go unnoticed until the next step, which only said "ssh exited with code 1". rustup's installer is downloaded to a file before it runs, pkg updates its catalog first, and the setup prints the FreeBSD version, free disk and memory. The VM gets 12 GB of memory, and cargo builds two crates at a time, for the link with LTO. Dropped `usesh`, which vmactions no longer has.
@@ -141,9 +158,9 @@ Reasons for changes: bug report: a scroll up the list got grabbed by the refresh
 * Every GitHub action moved to its newest major, all on Node 24: checkout v7, cache v6, upload-artifact v7, download-artifact v8, setup-java v6. That ends the Node 20 deprecation warnings.
 * The three builds moved to build.yml, a reusable workflow. Release runs it on a tag and attaches the files, as before. Test build (new) runs it on any branch with no release, so a change can be built and checked before a release and tag are made. The release still ships whatever built if one of the three fails.
 
-Reasons for changes: the first FreeBSD release run failed, CI and Servers had been failing on main, every run warned about Node 20, and a broken build meant deleting and remaking the release to try again.
+Why: The first FreeBSD release run failed, CI and Servers had been failing on main, every run warned about Node 20, and a broken build meant deleting and remaking the release to try again.
 
-2026.11.23 - UX overhaul, bug fixes, FreeBSD build
+## 2026.11.23 - V4.1.0 - UX overhaul, bug fixes, FreeBSD build
 
 * Letter scrubber down the right edge of long A to Z lists, on every platform: press or drag for a letter, the list jumps there, the letter shows big beside the finger. It works out from the rows which column the list is sorted by, and stays away from lists in other orders.
 * Going back to a view lands where it was scrolled to. A view opened from the sidebar still starts at the top.
@@ -164,32 +181,33 @@ Reasons for changes: the first FreeBSD release run failed, CI and Servers had be
 * Settings, Desktop, Display server: Automatic (Wayland when there is one) or X11 (XWayland), from the next start.
 * FreeBSD build: a tarball made in a FreeBSD VM on every release (packaging/build-freebsd.sh). pipewire-sys gets patched for FreeBSD's renamed pw_init (pipewire_init) during that build only, the way the Slint Android patch works: fetched at Cargo.lock's version, checked, patched, handed to cargo with --config. Linux builds are untouched. build-ffmpeg.sh takes MAKE=gmake for it.
 
-Reasons for changes: UI and UX ideas picked from a review of the phone app; bug reports (missing icons on Android, the volume buttons and the slider being two volumes, a Bluetooth switch restarting the song, a choppy visualizer with PipeWire and a big buffer, settings rows losing their hover); a request to force X11; and a friend building on FreeBSD with a hand-patched pipewire crate.
+Why: UI and UX ideas picked from a review of the phone app; bug reports (missing icons on Android, the volume buttons and the slider being two volumes, a Bluetooth switch restarting the song, a choppy visualizer with PipeWire and a big buffer, settings rows losing their hover); a request to force X11; and a friend building on FreeBSD with a hand-patched pipewire crate.
 
-2026.11.23 - Bug fixes (Android gap at the top, see-through lyrics, selection bar band, Undo note)
+## 2026.11.23 - V4.0.1 - Bug fixes (Android gap at the top, see-through lyrics, selection bar band, Undo note)
 
 * Android: no more gap under the status bar (or over the navigation bar). The bars' sizes from Android were turned into the window's units once and kept, and they can arrive before the window has its real scale, which made them two to three times too tall. They're worked out again whenever the scale changes.
 * Lyrics, Info and the Queue on a phone or a narrow window no longer let the list under them show through. With the cover backdrop on, the panel let both the backdrop and the list's rows through, so the lyrics sat on top of song titles. On a phone the panel is now solid, with the backdrop drawn into it lined up with the rest of the screen, so it still matches. Beside the list on a wide window it's as it was.
 * The selection bar floats over the list again instead of sitting on an empty band. The list used to stop two rows above the bottom while the bar was up, which left a strip of plain ground around the bar and cut the rows off at a hard line when scrolling. The list (and the queue) now runs to the bottom under the bar, and only its last row carries the extra room, so the last song still scrolls clear of the bar to be tapped.
 * The Undo note: the Undo button took the note's whole width and sat 10px out past its left edge, covering the note's text. It's its own size now, at the right. The note also goes away when you leave the screen it was about (Ctrl+Z still works until the offer runs out), and a tap on it takes it down at once.
 
-Reasons for changes: from a video of the Android app: a gap at the top of the screen, lyrics unreadable over the list with the cover backdrop on, the selection bar's band covering the list, and the Undo button hanging outside its note and staying over the bottom of the list on every screen.
+Why: From a video of the Android app: a gap at the top of the screen, lyrics unreadable over the list with the cover backdrop on, the selection bar's band covering the list, and the Undo button hanging outside its note and staying over the bottom of the list on every screen.
 
-2026.11.18 - Bug fix (phone drawer closing on group headings)
+## 2026.11.18 - V3.9.0 - Bug fix (phone drawer closing on group headings)
 
 * On a phone, tapping a sidebar group heading (Listening, Sources, Play on) folded or opened the group and also closed the drawer. A heading now leaves the drawer open. Tapping a page in it still closes it, as before.
+* Changed nothing more in V4.0.0. It's the same code under a new number.
 
-Reasons for changes: folding a group meant opening the drawer again after every tap.
+Why: Folding a group meant opening the drawer again after every tap.
 
-2026.11.18 - Bug fix (sidebar group headings drawn twice)
+## 2026.11.18 - V3.8.0 - Bug fix (sidebar group headings drawn twice)
 
 * The sidebar's group headings (Listening, Sources, Play on) were drawn twice, once small with an arrow and once in section-sized type over it. Making the headings clickable for folding also turned on the layout that draws a section's label. That layout is now left off for headings.
 * The fold arrows were text characters the bundled font doesn't have. They're now drawn chevrons at the right of the heading, as Settings' groups have, pointing down while open.
 * An open heading no longer gets a selected row's outline.
 
-Reasons for changes: the sidebar's group headings showed overlapping text after folding was added.
+Why: The sidebar's group headings showed overlapping text after folding was added.
 
-2026.11.18 - UX overhaul (touch sheet, panel tabs, undo, Settings search, folding sidebar, terminal palette)
+## 2026.11.18 - V3.7.0 - UX overhaul (touch sheet, panel tabs, undo, Settings search, folding sidebar, terminal palette)
 
 * Touch: a long press opens a sheet from the bottom instead of a desktop menu. The song or album at the top, Play, Play next, Queue and Playlist as big buttons, stars for a song or an album, and the rest of the menu as full rows. Back or a tap outside closes it.
 * Touch or mouse is worked out from the last press, not set once at the start. A finger gets the sheet, the taller rows and the tap-to-move grips; a mouse gets the menu. A touchscreen laptop or a phone with a mouse switches as you switch.
@@ -205,9 +223,9 @@ Reasons for changes: the sidebar's group headings showed overlapping text after 
 * Selection bar: Pick none and Invert, for the list and the queue.
 * Tests: a deleted station, smart playlist and playlist put back by undo, songs taken out of a playlist put back in their order, Invert both ways, Settings search with and without a match, folded sidebar groups saved and read back, and the palette's matching.
 
-Reasons for changes: asked to do all the UX changes recommended after the last round: a sheet for touch, menus that follow the input in use, one tabbed side panel, copying from Info, undo instead of confirms, Settings search, folding sidebar groups, inline cover search fields, a terminal palette, a Snapcast badge in Radio, and Pick none and Invert.
+Why: Asked to do all the UX changes recommended after the last round: a sheet for touch, menus that follow the input in use, one tabbed side panel, copying from Info, undo instead of confirms, Settings search, folding sidebar groups, inline cover search fields, a terminal palette, a Snapcast badge in Radio, and Pick none and Invert.
 
-2026.11.18 - Bug fixes (Android mouse, Android playlist files, selection bar, field list) / Feature addition (Info page, Snapcast listening, smart playlist files, artist pictures, cover search terms, terminal cast menu)
+## 2026.11.18 - Bug fixes (Android mouse, Android playlist files, selection bar, field list) / Feature addition (Info page, Snapcast listening, smart playlist files, artist pictures, cover search terms, terminal cast menu)
 
 * Android, mouse: the wheel no longer crashes the app, and right-click opens the menu instead of crashing. The crash on the wheel is in Slint's Android backend, which has `todo!()` for scroll events (Slint 1.18 and 1.19 both). It also took a mouse click as a finger touching down on top of the button press, so a right click was a left press and a right press at once. `packaging/slint-android-mouse.patch` makes the wheel scroll (60 px a notch, as on the desktop), and takes a mouse's clicks only from its button events, with moves while a button is held as drags. `packaging/patch-slint-android.sh` fetches the backend at the version `Cargo.lock` has, checks its checksum, patches it and hands it to cargo with `--config` for the APK build only. Nothing pinned, nothing vendored; it follows `cargo update`.
 * Android, playlist files: Import in Playlists opens the system's file picker (any file, copied in under its own name), and Export (a playlist, a list, the queue, a smart playlist's rules) goes through the system's save dialog, as the library backup does. Before, both asked for a path, which on a phone is inside the app's private folder. The save dialog's file type now comes from the extension, so a provider keeps `Mix.m3u8` as it is.
@@ -223,9 +241,9 @@ Reasons for changes: asked to do all the UX changes recommended after the last r
 * Terminal app: Ctrl+T opens a Play on picker (this device, Chromecasts, DLNA renderers and snapservers found, or a snapserver by address), and the status bar shows where it's playing. Before, the Snapcast page was there but nothing could start playing to a device.
 * Tests: a smart playlist file written and read back, a file that isn't one, imports with taken names and bad rules; Info for a song (with the file's tags) and its album; open lyrics following the next song and not opening when closed; the Snapcast listener reading a stand-in snapserver's codec header and chunks as one stream, Opus packet lengths and Ogg checksums, Opus packets from a real file rewrapped in Ogg and decoded, station URLs both ways; the stream list leaving out Patina's own and the silent one, the listener left out of the rooms, and the listener moved to its stream in a group of its own; Deezer's artist answers without the placeholder, a picked artist picture saved in the artist's folder; the years in cover search answers.
 
-Reasons for changes: the selection bar covered the last row so it couldn't be unpicked; playlist import and M3U8 export on Android went to the app's own folder; a mouse's wheel and right-click crashed the Android app; asked for a View info page from the menu and Now Playing; the smart playlist field list closed when a scroll ended; asked to carry smart playlists between devices; the terminal app had the Snapcast page but no way to cast; Snapcast was under Sources though it's a sink, and asked whether a snapserver could be a source like a radio station; asked for lyrics to follow the song while open, a way to set an artist's picture, and to type the cover search's artist, album and year.
+Why: The selection bar covered the last row so it couldn't be unpicked; playlist import and M3U8 export on Android went to the app's own folder; a mouse's wheel and right-click crashed the Android app; asked for a View info page from the menu and Now Playing; the smart playlist field list closed when a scroll ended; asked to carry smart playlists between devices; the terminal app had the Snapcast page but no way to cast; Snapcast was under Sources though it's a sink, and asked whether a snapserver could be a source like a radio station; asked for lyrics to follow the song while open, a way to set an artist's picture, and to type the cover search's artist, album and year.
 
-2026.11.15 - Bug fixes (Plex 500s on original files, a server dropping out over one)
+## 2026.11.15 - Bug fixes (Plex 500s on original files, a server dropping out over one)
 
 * Original files Plex fails on with HTTP 500 now play. After the one retry, the song is asked for converted (Opus 256 kbps, or the cache's own conversion if one is set) and kept under a .opus name. The fallback from earlier today only went the other way, conversions to originals, and Direct Stream downloads the original.
 * A 500 from Plex no longer takes the whole server offline. Plex's client treated any error status as "can't reach the server", so a 500 during the background library sync marked PoeticPanther offline, without a line in the log. Every song on it then failed at once with "not connected", which is the flood in the log. 500 and 501 now mean Plex answered and failed at the job; 502 to 504 still mean it's not answering. Plex GET calls that fail with a 500 get one retry 1.5 s later, as a dropped connection does.
@@ -233,9 +251,9 @@ Reasons for changes: the selection bar covered the last row so it couldn't be un
 * Songs on a server that isn't connected stop playback after three in a row, with one message, instead of skipping through the queue (up to 25 at a time, and the log showed about 70 in a few seconds). They aren't marked as broken, since nothing's wrong with them.
 * Tests: an original the server fails on comes down converted; a Plex 500 is retried once and isn't a server gone; a run of songs on a server that's away stops playback with one message. Two cache tests that shared a stand-in server name now have their own.
 
-Reasons for changes: with Direct Stream, Plex songs failed with HTTP 500 and were skipped, and after a few of them every song on the server failed with "not connected" and the queue emptied.
+Why: With Direct Stream, Plex songs failed with HTTP 500 and were skipped, and after a few of them every song on the server failed with "not connected" and the queue emptied.
 
-2026.11.15 - Bug fixes and UX overhaul (Plex conversions, smart playlist groups, scrolling lists)
+## 2026.11.15 - V3.6.0 - Bug fixes and UX overhaul (Plex conversions, smart playlist groups, scrolling lists)
 
 * Plex conversions that fail with HTTP 500 no longer skip the song. A download that fails on the server's side before any data arrives is asked for once more a second later, with a new transcode session. If a conversion fails again, the original file is downloaded instead and kept under its real name and extension, so it plays (and plays bit-perfect if that's on). The log names the song and gives Plex's reason, read from its transcode decision endpoint. Any server's conversions get the same treatment; Plex is the one that needed it.
 * Download errors keep the HTTP status, so the cache can tell a server failing on its side from a bad request or a dropped connection.
@@ -244,50 +262,56 @@ Reasons for changes: with Direct Stream, Plex songs failed with HTTP 500 and wer
 * README: the limitation about smart playlists being typed rules now only applies to the terminal app.
 * Tests: a conversion the server fails on once is asked again, and one it keeps failing on comes down as the original; Plex's decision codes read as its reasons; groups in the form write and read back both ways, and rows and groups come and go as they should.
 
-Reasons for changes: some Plex songs failed with HTTP 500 and were skipped; the rules editor couldn't mix "and" with "or" like the text could; the field list didn't scroll, so its ends were out of reach on a phone.
+Why: Some Plex songs failed with HTTP 500 and were skipped; the rules editor couldn't mix "and" with "or" like the text could; the field list didn't scroll, so its ends were out of reach on a phone.
 
-2026.11.14 - UX overhaul (Settings on Android, open Settings groups)
+## 2026.11.14 - V3.5.0 - UX overhaul (Settings on Android, open Settings groups)
 
 * Android Settings leaves out what does nothing on a phone: the Desktop group (Tray icon, Close to tray), the iPod group (iPod sync is off on Android), the Files group (paths inside the app's private storage, which nothing on the phone can open), Sample format and Dither (AAudio always takes float), and Hold on metered connections (it asks NetworkManager, which Android doesn't have). Help text there drops "Window only, not the TUI", and Bit-perfect device says USB DAC instead of sound card. The filter is one function at the end of the Settings rows, `for_android`, so the desktop and terminal apps are unchanged.
 * An open Settings group's rows are indented under its name and sit on one panel in the theme's idle-selection color (`sel-idle`), with rounded corners under the last row. Hover and selection show on the panel a step up, in the raised color, since the panel already uses the idle-selection one.
 * The page height counted for an open group's header was 40 px instead of its 50; fixed where the page scrolls as one.
 * Tests: Android's Settings rows without the desktop-only groups and keys and without the desktop help text, with what works on a phone still there; the last row of each open group marked for the rounded corners.
 
-Reasons for changes: asked to remove the desktop-only settings from the Android app, hide the Files section there, indent the options in each Settings group and give the open group the idle-selection background.
+Why: Asked to remove the desktop-only settings from the Android app, hide the Files section there, indent the options in each Settings group and give the open group the idle-selection background.
 
-2026.11.14 - Bug fixes (remote control new code, Snapcast rooms turning off)
+## 2026.11.14 - V3.4.0 - Bug fixes (remote control new code, Snapcast rooms turning off)
 
 * Remote control, New code: works on the first click. It used to stop the server and start it again on the same port, but the old server's listening thread held the port for up to 50 ms after it was told to stop, so the restart failed with "port is taken" and a second click was needed. A running server now takes the new code in place, and stopping a server waits for that thread, so turning it off and on or changing its port also works at once.
 * Snapcast rooms: a room can be turned off when the snapserver's only stream is Patina's. Before, off had nowhere to move the room, said "the snapserver has no other stream to go back to", and the toggle flipped back on. Now PatinaPlayer adds a silent "Patina-idle" stream (a TCP source one port above Patina's that nothing sends to) and parks the room there. A real stream is still picked first: the one the room had, else any other the snapserver has. The room's volume and mute are left alone.
 * Tests: a new code and a restart on the same port taking effect at once; the idle stream added when there's no other, reused when it's there, and passed over for a real stream.
 
-Reasons for changes: New code claimed the port was taken and needed a second click; no Snapcast room could be turned off.
+Why: New code claimed the port was taken and needed a second click; no Snapcast room could be turned off.
 
-2026.11.14 - Feature addition (source scope) / Bug fixes (Plex playback, playlists, connection, Android add-by-token and Now Playing)
+## 2026.11.14 - V3.3.0 - Bug fix (Plex original files)
+
+* Plex songs as the original file: before each download the app asks Plex for the song's file again, with `checkFiles=1`. The file's key carries a timestamp that changes when Plex reads the file again, so the one saved at sync could go stale. And when Plex says it can't find or open the file on its side, the note says that and names the file, instead of the download failing with HTTP 500. The synced key is the fallback if the question itself fails.
+* Tests: a Plex file Plex can't open naming itself.
+
+Why: An original file could fail with HTTP 500 once Plex had read it again.
+
+## 2026.11.14 - V3.2.0 - Feature addition (source scope) / Bug fixes (Plex playback, playlists, connection, Android add-by-token and Now Playing)
 
 * A source picker at the top of the sidebar (in the drawer on Android): All sources, Local, or one server. Artists, Albums, Songs, Genres, Folders, search, smart playlists and mixes show only what's in it; the queue and playlists show everything. The pick is kept in the config (`[library] scope`). Android Auto follows it. In the terminal app `B` steps through them and the status bar shows which. Settings, Library has the same choice as Browse.
 * All sources shows an album more than one source has once, from the first source in Source order (Settings, Library; `local, plex` to start, then the rest). Albums of one source never hide each other. A server that can't be reached drops to the back, so a shared album shows from a source that can play it. Mixes follow the picked source but keep every copy, since they already choose one playable copy of each song.
 * Plex conversions are Opus now, the codec Plex's own players get: 96, 128, 192 or 256 kbps, in Matroska over plain HTTP, the target Plex's Chromecast profile uses. MP3 320 stays, over HLS. The labels said AAC before. The transcode request now carries the client's platform and device, without which Plex can't find a profile and won't convert at all. HLS downloads follow `#EXT-X-MAP` init segments, so fragmented MP4 streams join into a playable file.
 * A server song that won't play says why instead of FFmpeg's "I/O error", whether it fails to start or breaks off partway: the download's error (the server's status, like HTTP 401), or the reader's (the download stalled, a range request failed). Connection errors now carry their cause (a refused connection, an untrusted certificate) where before they only said "error sending request", and no longer include the URL, which had the server's token in it. Every such failure is also logged as a warning, so `adb logcat` shows it.
-* Plex songs as the original file: before each download the app asks Plex for the song's file again, with `checkFiles=1`. The file's key carries a timestamp that changes when Plex reads the file again, so the one saved at sync could go stale. And when Plex says it can't find or open the file on its side, the note says that and names the file, instead of the download failing with HTTP 500. The synced key is the fallback if the question itself fails.
 * Plex staying connected: a missed ping is asked again on a fresh connection two seconds later before the server is called offline; a Plex call that drops halfway is tried once more (not for creating a playlist); idle connections are let go after 15 seconds, before a phone's network or the server drops them under the app; the ping asks `/identity` with the full X-Plex headers and token, and checks it's still the same server.
 * Plex playlists: one that won't load no longer stops the others, and when playlists fail the reason shows as a note instead of only in the log.
 * Android: Add by hand on the Plex page asks for the token too. The phone's text prompt only carried two fields, so the token never got asked for and adding failed with "a token is needed". The token field is hidden as you type.
 * Android: Now Playing and every other screen keep clear of the system navigation buttons. The app now reads the system bars' insets from Android and pads by whichever is bigger, those or Slint's own safe area, so the lyrics, cast and queue row sits above the buttons.
-* Tests: a Plex file Plex can't open naming itself; a failed download's reason reaching the player; the scope picking one source, all of them with each album once by order, search and smart playlists in scope, following library changes, an unknown server showing nothing, and the scope through the browser and Settings; Opus and MP3 transcode URLs with the platform; HLS init segments with the token carried.
+* Tests: a failed download's reason reaching the player; the scope picking one source, all of them with each album once by order, search and smart playlists in scope, following library changes, an unknown server showing nothing, and the scope through the browser and Settings; Opus and MP3 transcode URLs with the platform; HLS init segments with the token carried.
 
-Reasons for changes: asked for a way to browse one source or all of them together, with my suggested defaults; Plex songs played from Folders gave "IO error"; Plex playlists didn't show; the Plex server showed as not connected after a few minutes open; Plex should convert to Opus, not AAC or MP3; manual Plex add on Android had no token field; and the navigation buttons covered Now Playing's bottom row.
+Why: Asked for a way to browse one source or all of them together, with my suggested defaults; Plex songs played from Folders gave "IO error"; Plex playlists didn't show; the Plex server showed as not connected after a few minutes open; Plex should convert to Opus, not AAC or MP3; manual Plex add on Android had no token field; and the navigation buttons covered Now Playing's bottom row.
 
-2026.11.14 - UX overhaul (Drive screen, folded Settings) / Feature addition (library backup)
+## 2026.11.14 - V3.1.0 - UX overhaul (Drive screen, folded Settings) / Feature addition (library backup)
 
 * The Drive screen: with Minimal UX while driving on (the default) and the phone in car mode, the app shows a car-style screen in place of the usual one, the way Android Auto lays things out. The cover, the song in big type, a thick progress bar, previous and next at 92 px and play at 124 px, and the heart, shuffle and volume down and up under them. A swipe left or right anywhere on it skips. Landscape puts the cover beside the buttons. Full app shows the whole app until driving ends; a Drive button in the corner brings the Drive screen back.
 * Settings is folded into its groups (Library, Appearance, Playback, Output, Bit-perfect, Leveling and the rest), all closed when it opens, each showing how many settings it holds. Tap one, or press Enter on it, to open or fold it. Open all and Fold all sit at the top. The Sources pages and the EQ and Amp views stay as they were.
 * Back up the library, in Settings, Library: a copy of the library database made with SQLite's VACUUM INTO, consistent even while the app is using it. On Android it's written to the app's cache and handed to the system's save dialog (ACTION_CREATE_DOCUMENT), so it can go to Downloads, a cloud drive or a USB stick, then the scratch copy is deleted. On the desktop and in the terminal app it saves to Downloads (or the path typed) as patinaplayer-library-YYYY-MM-DD-HHMM.db.
 * Tests: Settings opens folded with only groups, opening one shows its rows and only its rows, and it folds again; a backup made while the library is open opens as a library with the same songs, and a second one replaces the first.
 
-Reasons for changes: asked for Minimal UX while driving to look like Android Auto's simple screen with big buttons and swiping, a way to back up the library database out of the app's private folder on Android, and Settings to be collapsible groups that start collapsed now that it's grown busy.
+Why: Asked for Minimal UX while driving to look like Android Auto's simple screen with big buttons and swiping, a way to back up the library database out of the app's private folder on Android, and Settings to be collapsible groups that start collapsed now that it's grown busy.
 
-2026.11.14 - Feature addition (Plex, Icecast, Snapcast rooms, Sources pages) / Bug fixes (Android back gesture)
+## 2026.11.14 - Feature addition (Plex, Icecast, Snapcast rooms, Sources pages) / Bug fixes (Android back gesture)
 
 * Plex Media Server as a fourth kind of server, written to Plex's published API (developer.plex.tv/pms) and checked call by call against it and the community OpenAPI spec. Music libraries sync into the index like the other servers, songs stream as the original file, ratings go both ways (out of ten in Plex), playlists come across and changes go back, and Plex's smart playlists come across read-only.
 * Signing in to Plex follows "Authenticating with Plex", Option 1: an Ed25519 device key, its public half sent as a JWK with a PIN, the PIN entered at plex.tv/link, then polled with a JWT signed by the key, which returns a 7-day Plex JWT. It's refreshed a day before it runs out with a signed nonce, at connect and while connected, and saved back to the keyring. A classic X-Plex-Token with an address works too, without plex.tv.
@@ -301,9 +325,9 @@ Reasons for changes: asked for Minimal UX while driving to look like Android Aut
 * Android: Back works again. The manifest opted into predictive back with no callback registered, so from Android 13 the system swallowed the gesture: inside an album nothing happened, and at the top the app closed. Back now closes what's open, goes up a level, and at the top a swipe in from the left pulls the sidebar out (Android 14 tells the edges apart).
 * Tests: a stand-in plex.tv and Plex server that check each request against the docs (headers, methods, paging, the device JWT's signature with the key from the PIN) for signing in, refreshing, finding a working address, syncing, streaming, ratings, the timeline, playlists and the Plex Pass features on and off; Icecast's status page as one mount or many; Snapcast routing through a stand-in control port; HLS playlists and their tokens; the Sources pages.
 
-Reasons for changes: asked for Plex support with the Plex Pass features behind their own switch and everything checked against Plex's spec, Icecast as a source, per-room Snapcast control, the server setup out of Settings into its own sidebar entries, and the back gesture fixed.
+Why: Asked for Plex support with the Plex Pass features behind their own switch and everything checked against Plex's spec, Icecast as a source, per-room Snapcast control, the server setup out of Settings into its own sidebar entries, and the back gesture fixed.
 
-2026.11.14 - Feature addition (smart playlist editor, new tag fields, rating playlists, Artists grid, Minimal UX while driving) / Bug fixes (Snapcast setup)
+## 2026.11.14 - V3.0.0 - Feature addition (smart playlist editor, new tag fields, rating playlists, Artists grid, Minimal UX while driving) / Bug fixes (Snapcast setup)
 
 * The smart playlist editor is rows now, like iTunes': Match all or any, a row per rule (field, condition, value) with − and + beside it, Limit to N songs, minutes, hours, MB or GB, and the order songs are picked or sorted by. Ratings are stars, ranges two boxes, ages a number and days, weeks, months or years. The count updates as anything changes. Edit as text switches to the text form for what rows can't show, and Edit as rules goes back when they fit. On a phone each row takes two lines.
 * New fields for smart playlists: BPM, composer, grouping, category, comment (read from the tags), track and disc number, bit rate, channels, size in MB and date modified. The first scan after updating reads every local file's tags again to fill the new ones in. A comment stored as DESCRIPTION, as FFmpeg writes it, counts.
@@ -314,17 +338,17 @@ Reasons for changes: asked for Plex support with the Plex Pass features behind t
 * Android: Minimal UX while driving, on by default. When the phone is in car mode (Android Auto, or a driving mode that turns it on), the app switches to Minimal UX by itself and back after.
 * Tests: the form writing queries that read back as the same rows, any and all, half-filled rows, quoting, rules that stay text; time and size limits; the new fields from real files; the rating playlists; finding a snapserver's TCP source in its status, and adding one through a stand-in control port.
 
-Reasons for changes: asked for an iTunes-style smart playlist editor with BPM, category and the rest, default playlists by stars, Artists as big squares like Albums, Minimal UX in driving mode, and the Snapcast stream not showing up because the snapserver in Docker uses its own config.
+Why: Asked for an iTunes-style smart playlist editor with BPM, category and the rest, default playlists by stars, Artists as big squares like Albums, Minimal UX in driving mode, and the Snapcast stream not showing up because the snapserver in Docker uses its own config.
 
-2026.11.14 - Bug fixes (visualizer crash, database locked at start)
+## 2026.11.14 - V2.9.0 - Bug fixes (visualizer crash, database locked at start)
 
 * Turning on the visualizer, or opening Now Playing with one already on, crashed the app. The visualizer read the audio tap before the renderer had written to it, got a sample rate of 0, and worked out FFT bins far past the end of the spectrum. A missing rate now counts as 48 kHz, and every band's bins are kept inside the spectrum whatever the rate.
 * "library database: database is locked" at start: several threads open the database at once, and each set its busy timeout only after switching to WAL, which needs a lock. The one that lost the race failed at once instead of waiting. The timeout is now set first.
 * Test: the analyzer at rate 0 (the case that crashed) and at rates from 1 Hz to 384 kHz.
 
-Reasons for changes: the visualizer crashed the app as soon as it was turned on, and it couldn't be opened again since the choice is saved; the locked database warning showed at start.
+Why: The visualizer crashed the app as soon as it was turned on, and it couldn't be opened again since the choice is saved; the locked database warning showed at start.
 
-2026.11.13 - UX overhaul (Minimal UX, visualizer, backdrop over everything, readable backdrop)
+## 2026.11.13 - V2.8.0 - UX overhaul (Minimal UX, visualizer, backdrop over everything, readable backdrop)
 
 * Minimal UX, in Settings, Appearance: the bottom bar drops the limiter, EQ, amp, gain, bit-perfect and format badges, and the output device chip becomes an icon button beside cast and the sleep timer, with the device's name in its tooltip. Now Playing drops the format, the output line and the sound chain, and on a phone the Sound chain menu entry and the format chip go too.
 * A visualizer on Now Playing, desktop and phone: clicking or tapping the cover steps through bars, mirrored bars, an oscilloscope, a ring of rays, and the plain cover. The renderer copies what it sends out into a small lock-free ring only while one is showing; a 2048-point FFT in log-spaced bars and the leveled wave are drawn at 30 frames a second. The style is kept (`[appearance] visualizer`) and is in Settings too. A long press or right-click on the cover still opens the cover menu.
@@ -332,9 +356,9 @@ Reasons for changes: the visualizer crashed the app as soon as it was turned on,
 * The backdrop stays readable whatever the cover: the brightest tenth of the blurred cover (the darkest, on a light theme) is checked against the theme's muted text, and as much of the theme's ground as needed is laid over it. A dark cover under a dark theme is left alone.
 * Tests: the scope tap's mono mix and wrap-around; a tone lighting its own bar, the bars falling in silence, a quiet wave leveled up; the backdrop veil on a white cover under light text and a black cover under dark text.
 
-Reasons for changes: asked for a Minimal UX mode that hides the technical badges and Now Playing's sound details with the output device as its own button, a visualizer cycled by clicking the cover, the backdrop to cover the queue panel, search bar and other panels that stood out, and text that stays readable over light covers.
+Why: Asked for a Minimal UX mode that hides the technical badges and Now Playing's sound details with the output device as its own button, a visualizer cycled by clicking the cover, the backdrop to cover the queue panel, search bar and other panels that stood out, and text that stays readable over light covers.
 
-2026.11.13 - Feature addition (play on another device, remote control, Android Auto queue) / UX overhaul (artist pictures, cover accent, gestures, placeholders, podcast speed)
+## 2026.11.13 - V2.7.0 - Feature addition (play on another device, remote control, Android Auto queue) / UX overhaul (artist pictures, cover accent, gestures, placeholders, podcast speed)
 
 * Play on another device: a cast button on the bottom bar and on Now Playing, and a last entry in the output picker, list the Chromecasts, DLNA renderers and Snapcast servers on the network. The sound still comes from the app's own player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades carry on. Chromecasts and DLNA renderers fetch a live 48 kHz WAV stream from a small HTTP server in the app; a snapserver gets the same PCM over TCP. Songs at other rates are resampled to 48 kHz on the way, and bit-perfect is off while it plays elsewhere. If the device fails, the player comes back to this one rather than trying it again on the next song.
 * A snapserver that doesn't announce itself can be typed in, from the same list or Settings, Other devices (`[cast] snapcast`).
@@ -348,9 +372,9 @@ Reasons for changes: asked for a Minimal UX mode that hides the technical badges
 * Podcast speed and Skip silence: the speed chip on the bottom bar still steps through the common speeds on a click, and right-click or a long press opens every speed and Skip silence. On a phone the chip is on Now Playing, beside the format, and a tap opens the menu.
 * Tests: a song played to a stand-in snapserver arrives in real time at 48 kHz (checked by its zero crossings) and the connection closes on the way back; the live WAV stream's header, a listener getting the blocks, and anything but the stream being refused; a DLNA renderer description and its escaped metadata; the remote control end to end (wrong code, pause, next, the queue, picking a song, volume, the heart); deferred section builds; artist pictures from the artist's folder.
 
-Reasons for changes: asked for artist pictures, an accent color from the cover, phone gestures, loading placeholders, a queue in Android Auto, playing to a Chromecast, a DLNA renderer or Snapcast, controlling the desktop from the phone, and podcast speed and silence skipping where they were missing. No tag editing, as asked.
+Why: Asked for artist pictures, an accent color from the cover, phone gestures, loading placeholders, a queue in Android Auto, playing to a Chromecast, a DLNA renderer or Snapcast, controlling the desktop from the phone, and podcast speed and silence skipping where they were missing. No tag editing, as asked.
 
-2026.11.13 - Android Auto fixes
+## 2026.11.13 - V2.6.0 - Android Auto fixes
 
 * Album covers show in Android Auto's lists and grids. The rows had no pictures at all, which a grid draws as its broken-picture sign. Covers now go to the car through a small content provider (`ArtProvider`), the only way Android Auto takes them, made at 320 pixels from the same caches the window uses. An album with no cover gets a plain tile rather than the broken-picture sign.
 * The other rows have icons: Shuffle everything, Favorites, Recently played, Recently added, Mixes, playlists, smart playlists, artists and folders.
@@ -358,9 +382,9 @@ Reasons for changes: asked for artist pictures, an accent color from the cover, 
 * The heart and shuffle buttons carry Media3's icon numbers, so newer Android Auto draws its own heart and shuffle icons for them. It drew a blank square and a circle in their place. The app's own icons stay for older versions.
 * The provider serves only covers the car was handed in a list, by a key, never by a path, so nothing else on the phone can use it to read other files.
 
-Reasons for changes: in a real car, album covers didn't show in Albums and the heart and shuffle buttons worked but showed the wrong icons.
+Why: In a real car, album covers didn't show in Albums and the heart and shuffle buttons worked but showed the wrong icons.
 
-2026.11.13 - UX overhaul (phone Now Playing, cover backdrop, chosen covers) / Backend overhaul (Android Auto, speed on big libraries)
+## 2026.11.13 - V2.5.0 - UX overhaul (phone Now Playing, cover backdrop, chosen covers) / Backend overhaul (Android Auto, speed on big libraries)
 
 * Now Playing on a phone takes the whole screen and keeps to what matters: the cover big, the song and artist with the heart, the seek bar with the format between the times, shuffle, back, a wide play button, next and repeat, a volume slider, and lyrics and the queue at the foot. Rating, Go to album, Go to artist, the cover and the sound chain are in the menu at the top. The wide window's Now Playing is as it was.
 * Cover backdrop: the playing song's cover, blurred and faded down into the theme's own ground, behind Now Playing or behind every view. It goes over whichever theme is on. Settings, Appearance: Off (the default), Now Playing or Everywhere, and a strength from 10 to 100%. Everywhere lets a little of it through the sidebar and the bottom bar too.
@@ -381,9 +405,9 @@ Reasons for changes: in a real car, album covers didn't show in Albums and the h
 * `cargo run --release -p patina-core --example bigbench` times every view's query on a made-up 85,000 song library.
 * Tests: the cover search parsers, saving and replacing a chosen cover, a chosen cover winning over others, the backdrop settings, the car's tabs, letters and voice requests.
 
-Reasons for changes: asked for a simpler phone Now Playing in the style of a screenshot, a cover backdrop over any theme, a way to find or upload missing covers, a heart and shuffle in Android Auto, buttons for artists, albums, playlists and folders there, Android Auto playback with the app closed, and a faster app on an 85,000 song library.
+Why: Asked for a simpler phone Now Playing in the style of a screenshot, a cover backdrop over any theme, a way to find or upload missing covers, a heart and shuffle in Android Auto, buttons for artists, albums, playlists and folders there, Android Auto playback with the app closed, and a faster app on an 85,000 song library.
 
-2026.11.13 - Feature addition (smart playlist leave-out box)
+## 2026.11.13 - V2.4.0 - Feature addition (smart playlist leave-out box)
 
 * Smart playlists have a second box, "Leave out songs where": any song its rules are true for is left out, whatever the first box says. Saved with the playlist, shown on its row as "… · leaving out …", and kept through renames and edits. In the terminal app it's the step after the first box.
 * The live check says how many songs the second box left out ("Matches 1 track, 1 left out"), counted without the limit, so a leave-out rule that misses shows as 0.
@@ -393,9 +417,9 @@ Reasons for changes: asked for a simpler phone Now Playing in the style of a scr
 * README: the second box, `=` for text and for year ranges (`year = 1960-1969`), and how songs without a tag are treated.
 * Tests: the request's own rules (60s pop leaving out The Beatles written either way), a song without an artist kept on both sides, the left-out count with and without a limit, errors from the second box, saving, renaming, and SQL injection through the second box.
 
-Reasons for changes: asked for a box of rules for songs to leave out, with year ranges usable alongside other rules. The tag fix came from making sure the second box couldn't lose untagged songs.
+Why: Asked for a box of rules for songs to leave out, with year ranges usable alongside other rules. The tag fix came from making sure the second box couldn't lose untagged songs.
 
-2026.11.13 - Feature addition (sleep timer)
+## 2026.11.13 - Feature addition (sleep timer)
 
 * Sleep timer, from a moon button in the bottom bar and on Now Playing, or `Z` in the terminal app. Presets of 15, 30, 45, 60 and 90 minutes, the end of this song, or a time of your own: minutes, a length like 1h30, or a time of day like 23:30 or 11:30pm, with a live line saying when it will pause or what's wrong with what was typed.
 * Over the last 30 seconds the volume comes down to -40 dB, then playback pauses and the volume is back for the next play. Bit-perfect output gets no fade, only the pause.
@@ -406,25 +430,25 @@ Reasons for changes: asked for a box of rules for songs to leave out, with year 
 * Tests for the timer: parsing lengths, times of day and refusals, the fade curve, pausing on time and playing again after, stopping at the end of the song before the next starts, and a time that passes while paused.
 * Fixed a race in the Android Auto test, which checked the playing song before the player had marked it.
 
-Reasons for changes: a sleep timer with a time of your own choosing was asked for. The test race turned up while running the full suite for it.
+Why: A sleep timer with a time of your own choosing was asked for. The test race turned up while running the full suite for it.
 
-2026.11.12 - UX fixes (picked-rows bar, widget theme)
+## 2026.11.12 - V2.3.0 - UX fixes (picked-rows bar, widget theme)
 
 * The picked-rows bar takes every press that isn't on one of its buttons. A tap or long press on its "N picked" text, the gaps between buttons or its edge went through to the row underneath it.
 * The home screen widget follows the app's theme: its ground, edge, text, buttons and play disc take the theme's colors, Material You included with the System theme. The app sends them whenever the theme changes, and the widget keeps them, so it stays in the theme after a restart. Before, it was always in Runout's colors.
 * The widget's background and play disc are now white shapes tinted to the theme, since a widget can't recolor a view's background before Android 12 but can tint an image on every version.
 
-Reasons for changes: long-pressing the picked-rows bar acted on the song underneath it, and the widget didn't match the app's theme.
+Why: Long-pressing the picked-rows bar acted on the song underneath it, and the widget didn't match the app's theme.
 
-2026.11.12 - UX overhaul (Now Playing)
+## 2026.11.12 - V2.1.0 - UX overhaul (Now Playing)
 
 * Now Playing has its own row at the top of the sidebar, lit while it's open. The cover in the bottom bar still opens and closes it.
 * Now Playing closes when you go somewhere else: a sidebar row (even the view already underneath it), a search, Back or Forward, a breadcrumb, or Go to album or artist. Before, it stayed over the view you'd gone to until you closed it yourself.
 * While Now Playing is open, no other sidebar row is lit, so the sidebar shows what's on screen.
 
-Reasons for changes: Now Playing was only reachable from the small cover in the bottom bar, and it blocked the view you'd just gone to.
+Why: Now Playing was only reachable from the small cover in the bottom bar, and it blocked the view you'd just gone to.
 
-2026.11.12 - UX fixes (sizing)
+## 2026.11.12 - UX fixes (sizing)
 
 * Dialogs grow to fit their help line. The smart playlist dialog's four-line help was measured as one line, so the dialog came out too short and cut off its Cancel and Create buttons. The help line now sits in the dialog's own layout, which measures wrapped text at its real width.
 * Dialogs with fewer fields no longer leave an empty gap where the hidden fields were.
@@ -432,9 +456,9 @@ Reasons for changes: Now Playing was only reachable from the small cover in the 
 * The picked-rows bar fits a phone: below 600 px wide its buttons show only their icons (Pick all gets a check mark, Play next becomes Next), with the full labels as tooltips. Before, most of them were off the right edge.
 * Terminal app: text boxes longer than the box show their end, with a "…" in front, so the cursor stays in view. Before, a long export path, server address or smart playlist rule ran off the edge.
 
-Reasons for changes: the smart playlist dialog was cut off at its bottom. Checking every wrapped text and narrow layout for the same kind of problem turned up the others.
+Why: The smart playlist dialog was cut off at its bottom. Checking every wrapped text and narrow layout for the same kind of problem turned up the others.
 
-2026.11.12 - UX overhaul (icon)
+## 2026.11.12 - UX overhaul (icon)
 
 * New icon: a portable cassette player in cream, with an orange cassette and red trim on a dark brown tile. A simpler drawing of it is used at 16 to 32 px, where the full one's buttons and stripes blur.
 * The AppImage has an icon again. linuxdeploy put the SVG at the top of the AppDir, appimagetool only makes `.DirIcon` from a PNG, and it built the AppImage anyway with a warning, so file managers, Gear Lever and AppImageLauncher had no icon to show. The build now puts the 256 px PNG on top and fails if `.DirIcon` is missing.
@@ -444,9 +468,9 @@ Reasons for changes: the smart playlist dialog was cut off at its bottom. Checki
 * Android gets an adaptive launcher icon, so it fills the launcher's shape instead of sitting shrunk on a white circle, and a one-colour layer for Android 13's themed icons.
 * packaging/make-icons.sh renders every PNG from the SVGs with rsvg-convert.
 
-Reasons for changes: the old icon didn't show on the AppImage or in the Wayland taskbar, and was asked to be replaced with a retro music player look. The cassette player was picked from six sketches, in the cassette sketch's colours.
+Why: The old icon didn't show on the AppImage or in the Wayland taskbar, and was asked to be replaced with a retro music player look. The cassette player was picked from six sketches, in the cassette sketch's colours.
 
-2026.11.12 - Security patches
+## 2026.11.12 - V2.0.0 - Security patches
 
 * Smart playlist rules have limits: 4000 characters, 200 conditions, 32 levels of parentheses or nots. Past them the rules get a plain message. Before, ten thousand nested parentheses could overflow the parser's stack and crash the app.
 * A length like `99999999999999999:00` no longer overflows (a panic in debug builds). It's now reported as not a length.
@@ -454,9 +478,9 @@ Reasons for changes: the old icon didn't show on the AppImage or in the Wayland 
 * README explains how the rules reach the database.
 * The libgpod wrapper takes typed handles instead of raw pointers, so nothing outside it touches libgpod's memory directly.
 
-Reasons for changes: smart playlist rules look like SQL, so they needed checking for injection. They were already safe, since every value was a bound parameter and every field, operator and sort order came from a fixed list. The check found the two crash bugs above, and the test now keeps it that way.
+Why: Smart playlist rules look like SQL, so they needed checking for injection. They were already safe, since every value was a bound parameter and every field, operator and sort order came from a fixed list. The check found the two crash bugs above, and the test now keeps it that way.
 
-2026.11.12 - UX overhaul / Feature additions / Release workflow
+## 2026.11.12 - UX overhaul / Feature additions / Release workflow
 
 * Pick several rows at once: Ctrl-click and Shift-click (or Shift+Up and Shift+Down) on the desktop, Space in the terminal app, long press then Select then tap on a phone. Play, queue, add to a playlist, keep offline, send to an iPod, or remove from a playlist or the queue, all on the picked rows. A bar at the bottom counts them.
 * Drag to reorder the queue and playlists by a grip on each row. On touch screens, tap the grip to lift a song and tap where it goes.
@@ -474,4 +498,4 @@ Reasons for changes: smart playlist rules look like SQL, so they needed checking
 * CI installs libgpod4 so the iPod test runs there.
 * README: new features, keys, config sections, and a Making a release section. Added maintenance.md and changes.md.
 
-Reasons for changes: the feature list signed off on 2026.11.12. Acting on many songs at once and reordering by hand were the biggest gaps in daily use. The Now Playing view, history and smart playlists cover what people expect from a library player. Import/export, ListenBrainz, the iPod and the Android Auto and widget work let the library reach the places music gets played. The release workflow was switched to the release-first, run-on-a-tag flow so a build never happens or ships by accident.
+Why: The feature list signed off on 2026.11.12. Acting on many songs at once and reordering by hand were the biggest gaps in daily use. The Now Playing view, history and smart playlists cover what people expect from a library player. Import/export, ListenBrainz, the iPod and the Android Auto and widget work let the library reach the places music gets played. The release workflow was switched to the release-first, run-on-a-tag flow so a build never happens or ships by accident.

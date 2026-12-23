@@ -11,22 +11,27 @@
 //!   closed, instead of another thread.
 //!
 //! A [`Conn`] can take one request after another, for a client that has
-//! many: a new connection for each takes several trips over the network,
-//! and up to [`ACCEPT_EVERY`] to be noticed.
+//! many: a new connection for each takes several trips over the network.
+//!
+//! With nobody connecting, nothing runs: the listener's thread sleeps until
+//! someone does, or until it's over.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, poll};
+
 /// Time for a whole request to arrive.
 pub const DEADLINE: Duration = Duration::from_secs(10);
 /// The request line and every header, together.
 pub const HEAD_MAX: usize = 16 * 1024;
-/// How often a listener is looked at for a new connection.
-const ACCEPT_EVERY: Duration = Duration::from_millis(50);
+/// Before trying again, when a connection can't be taken: with no file
+/// handles left, it's there to take over and over.
+const ACCEPT_AGAIN: Duration = Duration::from_millis(200);
 /// How often a connection waiting for its next request looks whether the
 /// server has stopped.
 const STOP_EVERY: Duration = Duration::from_secs(1);
@@ -302,56 +307,102 @@ fn write_response(
     sock.write_all(&out)
 }
 
-/// Accept connections on `listener` until `stop` is set, each on a thread
-/// of its own running `handle`, at most `max_conns` at once. The listener
-/// must be non-blocking. `name` names the threads.
+/// A listener and the thread that takes its connections. Dropping it sets
+/// the `stop` it was started with and waits for the thread, so the port is
+/// free again right after: starting anew on the same one used to fail with
+/// "address in use".
+pub struct Serving {
+    stop: Arc<AtomicBool>,
+    /// The thread wakes up when this closes.
+    awake: Option<PipeWriter>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        drop(self.awake.take());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Accept connections on `listener` for as long as what this gives is
+/// kept, each on a thread of its own running `handle`, at most `max_conns`
+/// at once. `stop` is for `handle` to see that it's over. `name` names the
+/// threads.
 pub fn serve(
     listener: TcpListener,
     stop: Arc<AtomicBool>,
     max_conns: usize,
     name: &str,
     handle: impl Fn(TcpStream, IpAddr) + Send + Sync + 'static,
-) -> std::io::Result<JoinHandle<()>> {
+) -> std::io::Result<Serving> {
+    // One that's gone again by the time it's taken mustn't leave the
+    // thread waiting for the next.
+    listener.set_nonblocking(true)?;
+    let (over, awake) = std::io::pipe()?;
     let handle = Arc::new(handle);
     let open = Arc::new(AtomicUsize::new(0));
     let conn_name = format!("{name}-conn");
+    let thread = std::thread::Builder::new().name(name.to_string());
     let name = name.to_string();
-    std::thread::Builder::new()
-        .name(name.clone())
-        .spawn(move || {
-            while !stop.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut sock, peer)) => {
-                        let _ = sock.set_nonblocking(false);
-                        if open.fetch_add(1, Ordering::AcqRel) >= max_conns {
-                            open.fetch_sub(1, Ordering::AcqRel);
-                            log::info!("{name}: turned {peer} away, {max_conns} connections open");
-                            respond(&mut sock, "503 Service Unavailable", "text/plain", b"busy");
-                            continue;
-                        }
-                        let (handle, open2) = (handle.clone(), open.clone());
-                        let spawned =
-                            std::thread::Builder::new()
-                                .name(conn_name.clone())
-                                .spawn(move || {
-                                    // Counted back down however handle ends.
-                                    let _done = Done(open2);
-                                    handle(sock, peer.ip());
-                                });
-                        if spawned.is_err() {
-                            open.fetch_sub(1, Ordering::AcqRel);
-                        }
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(ACCEPT_EVERY);
-                    }
-                    Err(e) => {
-                        log::warn!("{name}: accept failed: {e}");
-                        std::thread::sleep(Duration::from_millis(200));
-                    }
+    let accept = move || {
+        while wait_for_one(&listener, &over) {
+            let (mut sock, peer) = match listener.accept() {
+                Ok(a) => a,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                Err(e) => {
+                    log::warn!("{name}: accept failed: {e}");
+                    std::thread::sleep(ACCEPT_AGAIN);
+                    continue;
                 }
+            };
+            let _ = sock.set_nonblocking(false);
+            if open.fetch_add(1, Ordering::AcqRel) >= max_conns {
+                open.fetch_sub(1, Ordering::AcqRel);
+                log::info!("{name}: turned {peer} away, {max_conns} connections open");
+                respond(&mut sock, "503 Service Unavailable", "text/plain", b"busy");
+                continue;
             }
-        })
+            let (handle, open2) = (handle.clone(), open.clone());
+            let spawned = std::thread::Builder::new()
+                .name(conn_name.clone())
+                .spawn(move || {
+                    // Counted back down however handle ends.
+                    let _done = Done(open2);
+                    handle(sock, peer.ip());
+                });
+            if spawned.is_err() {
+                open.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    };
+    Ok(Serving {
+        stop,
+        awake: Some(awake),
+        thread: Some(thread.spawn(accept)?),
+    })
+}
+
+/// Sleep until someone connects. False when it's over instead.
+fn wait_for_one(listener: &TcpListener, over: &PipeReader) -> bool {
+    loop {
+        let mut both = [
+            PollFd::new(listener, PollFlags::IN),
+            PollFd::new(over, PollFlags::IN),
+        ];
+        match poll(&mut both, None) {
+            Ok(_) if !both[1].revents().is_empty() => return false,
+            Ok(_) => return true,
+            Err(rustix::io::Errno::INTR) => {}
+            Err(e) => {
+                log::warn!("can't wait for connections: {e}");
+                std::thread::sleep(ACCEPT_AGAIN);
+            }
+        }
+    }
 }
 
 struct Done(Arc<AtomicUsize>);
@@ -441,9 +492,7 @@ mod tests {
     fn caps_connections() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
-        l.set_nonblocking(true).unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
-        let t = serve(l, stop.clone(), 1, "test-http", |s, _| {
+        let serving = serve(l, Arc::default(), 1, "test-http", |s, _| {
             // Hold the one slot until the client goes.
             let _ = (&s).read(&mut [0u8; 1]);
         })
@@ -455,7 +504,30 @@ mod tests {
         second.read_to_string(&mut got).unwrap();
         assert!(got.starts_with("HTTP/1.1 503"), "{got}");
         drop(first);
-        stop.store(true, Ordering::Relaxed);
-        t.join().unwrap();
+        drop(serving);
+    }
+
+    /// Nobody waits for a look at the listener now and then: not whoever
+    /// connects, nor whoever ends it. And the port is free after.
+    #[test]
+    fn connections_and_the_end_are_noticed_at_once() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let serving = serve(l, stop.clone(), 4, "test-http", |mut s, _| {
+            respond(&mut s, "200 OK", "text/plain", b"hi");
+        })
+        .unwrap();
+        let start = Instant::now();
+        for _ in 0..40 {
+            let mut c = TcpStream::connect(addr).unwrap();
+            let mut got = String::new();
+            c.read_to_string(&mut got).unwrap();
+            assert!(got.ends_with("hi"), "{got}");
+        }
+        drop(serving);
+        assert!(start.elapsed() < Duration::from_secs(1), "{start:?}");
+        assert!(stop.load(Ordering::Relaxed));
+        TcpListener::bind(addr).expect("the port is free");
     }
 }

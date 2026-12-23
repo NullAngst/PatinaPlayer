@@ -15,7 +15,7 @@ use std::time::Instant;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::super::{Level, SettingsInfo, Startup};
+use super::super::{Level, SettingsInfo, Startup, next_rev};
 use super::answer::{marked, runs};
 use super::*;
 use crate::config::Config;
@@ -526,6 +526,9 @@ impl Browser {
     }
 
     fn hear_level(&mut self, n: LevelNews) {
+        if !n.changed.is_empty() {
+            return self.hear_rows(n);
+        }
         let Some(f) = &mut self.far else { return };
         let Some((title, source)) = f.open.last().cloned() else {
             return;
@@ -560,6 +563,27 @@ impl Browser {
                 stack.push(l);
             }
         }
+        self.touch();
+    }
+}
+
+impl Browser {
+    /// A few rows changed in the view that's open.
+    fn hear_rows(&mut self, n: LevelNews) {
+        let Some(f) = &mut self.far else { return };
+        if f.waiting || f.seen.level == 0 {
+            // It isn't the one shown here. The next request says so, and
+            // brings all of it.
+            return;
+        }
+        f.seen.level = n.rev;
+        let Some(l) = self.level_mut() else { return };
+        for (i, item) in n.changed {
+            if let Some(row) = l.items.get_mut(i) {
+                *row = item;
+            }
+        }
+        l.rev = next_rev();
         self.touch();
     }
 }

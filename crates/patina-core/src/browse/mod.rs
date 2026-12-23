@@ -554,6 +554,8 @@ impl Browser {
         self.poll_lyrics();
         self.poll_ipod();
         self.poll_cast();
+        self.poll_players();
+        self.answer_controllers();
         self.poll_sources();
         self.poll_backup();
         for ev in &events {
@@ -677,22 +679,17 @@ impl Browser {
         else {
             return;
         };
-        let mut hit = false;
-        for it in &mut l.items {
+        let mut hit = Vec::new();
+        for (i, it) in l.items.iter_mut().enumerate() {
             match it {
-                Item::Track(t) if t.path == path => {
-                    t.play_count += 1;
-                    hit = true;
-                }
-                Item::Album(a) if Some(&a.key) == album.as_ref() => {
-                    a.play_count += 1;
-                    hit = true;
-                }
-                _ => {}
+                Item::Track(t) if t.path == path => t.play_count += 1,
+                Item::Album(a) if Some(&a.key) == album.as_ref() => a.play_count += 1,
+                _ => continue,
             }
+            hit.push(i);
         }
-        if hit {
-            l.rev = next_rev();
+        if !hit.is_empty() {
+            l.touch(hit);
             self.touch();
         }
     }

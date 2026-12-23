@@ -195,6 +195,8 @@ pub enum Key {
     PlayerName,
     /// Make up a new remote control code.
     RemoteCode,
+    /// A player controlling this one, by its id: its row ends that.
+    ShowOut(String),
     /// Find another player to control. The window does it.
     ControlAnother,
     /// Which one to control as soon as the app starts.
@@ -454,6 +456,8 @@ pub struct Live {
     pub outputs: Vec<OutDevice>,
     /// The remote control's port while it's on.
     pub remote_port: Option<u16>,
+    /// The players controlling this one.
+    pub controllers: Vec<crate::cast::Target>,
     /// The snapserver's rooms, for the Snapcast page.
     pub snap: SnapLive,
 }
@@ -519,6 +523,7 @@ struct Ctx<'a> {
     listenbrainz: &'a Option<crate::listenbrainz::LbStatus>,
     outputs: &'a [OutDevice],
     remote_port: Option<u16>,
+    controllers: &'a [crate::cast::Target],
     snap: &'a SnapLive,
 }
 
@@ -538,6 +543,7 @@ pub fn rows(
         listenbrainz,
         outputs,
         remote_port,
+        controllers,
         snap,
     } = live;
     let lastfm = lastfm.as_ref();
@@ -553,6 +559,7 @@ pub fn rows(
         listenbrainz: &listenbrainz,
         outputs: &outputs,
         remote_port,
+        controllers: &controllers,
         snap: &snap,
     };
     let mut v: Vec<(Option<&'static str>, Setting)> = Vec::new();

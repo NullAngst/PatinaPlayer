@@ -41,6 +41,7 @@ impl Browser {
                 return self.snap_listen(&id);
             }
             Key::PlexSignIn => return self.plex_sign_in(),
+            Key::ShowOut(id) => return self.show_out(id),
             _ => {}
         }
         let Some(new) = settings::stepped(&row.control, &change) else {
@@ -280,17 +281,15 @@ impl Browser {
                     _,
                 ) => self.change_lastfm_setting(key, &new)?,
                 (Key::IpodFormat, _) => self.change_ipod_setting(&new)?,
+                (Key::CastSnapcast, _) => self.change_cast_setting(&new)?,
                 (
-                    Key::CastSnapcast
-                    | Key::RemoteEnabled
+                    Key::RemoteEnabled
                     | Key::PlayerName
-                    | Key::RemoteCode
-                    | Key::ControlAnother
                     | Key::ControlOnStart
                     | Key::RemoteStream
                     | Key::RemotePause,
                     _,
-                ) => self.change_cast_setting(key, &new)?,
+                ) => self.change_remote_setting(key, &new)?,
                 (Key::CaFile | Key::TrustPhoneCerts, _) => {
                     self.change_connection_setting(key, &new)?
                 }

@@ -1,14 +1,19 @@
 //! Time the library's views on a made-up library as big as a large real
-//! one (85,000 songs by default), to find what's slow on first open.
+//! one (85,000 songs by default), to find what's slow on first open, here
+//! and from a player that controls this one.
 //! `cargo run --release --example bigbench -- [songs]`
 //!
 //! The database is written straight with SQL rather than scanned, so it
 //! takes seconds instead of the hours a real scan of that many files would.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use patina_core::browse::{Browser, Section, SettingsInfo, Startup};
+use patina_core::config::Config;
+use patina_core::control::link::connect;
 use patina_core::library::{AlbumSort, ArtistMode, Library, SongSort};
+use patina_core::{Backend, OutputConfig, Player, PlayerConfig};
 
 fn time<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let t = Instant::now();
@@ -107,6 +112,78 @@ fn fill(db: &Path, root: &Path, songs: usize) {
     c.execute_batch("ANALYZE").ok();
 }
 
+const CODE: &str = "24682468";
+
+/// The app with that library, on a thread of its own, for others to
+/// control. Gives its address. It ends with the program.
+fn controlled(db: PathBuf) -> String {
+    let (tx, port) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        let mut config = Config::default();
+        config.remote.enabled = true;
+        config.remote.port = 0;
+        config.remote.code = CODE.into();
+        let mut b = Browser::new(Startup {
+            player: Player::spawn(PlayerConfig {
+                output: OutputConfig {
+                    backend: Backend::Null,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            lib: Library::open(&db).ok(),
+            service: None,
+            pod: None,
+            remote: None,
+            cache: None,
+            mixes: None,
+            level: None,
+            scrobble: None,
+            listenbrainz: None,
+            config,
+            settings_info: SettingsInfo {
+                db_path: db,
+                ..Default::default()
+            },
+        });
+        let (wake, woken) = crossbeam_channel::bounded(1);
+        b.set_waker(move || {
+            let _ = wake.try_send(());
+        });
+        tx.send(b.remote_port().expect("listening")).unwrap();
+        loop {
+            let _ = woken.recv_timeout(Duration::from_millis(50));
+            b.poll();
+        }
+    });
+    format!("127.0.0.1:{}", port.recv().unwrap())
+}
+
+/// The long lists again, on a player that controls the one that has them:
+/// until the rows are there to draw.
+fn from_afar(db: &Path) {
+    let addr = controlled(db.to_path_buf());
+    let link = time("Remote control: connect", || {
+        connect(&addr, CODE, "bench").unwrap()
+    });
+    let mut far = Browser::controlling(link);
+    for s in [
+        Section::Artists,
+        Section::Albums,
+        Section::Songs,
+        Section::Radio,
+        Section::Songs,
+    ] {
+        time(&format!("Remote control: {}", s.label()), || {
+            far.switch(s);
+            while far.section != s || far.loading() {
+                far.poll();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+    }
+}
+
 fn main() {
     let songs: usize = std::env::args()
         .nth(1)
@@ -184,6 +261,7 @@ fn main() {
         patina_core::browse::auto::children(&lib, "folders").len()
     });
     drop(lib);
+    from_afar(&db);
     if keep.is_some() {
         return;
     }

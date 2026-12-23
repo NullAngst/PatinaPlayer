@@ -12,7 +12,7 @@ use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
 use super::name::{device_name, tidy};
 use super::sealed::{End, Keys, Pairing};
 use super::server::controller;
-use super::{BUSY, FULL, UNREACHED, WRONG_CODE};
+use super::{BUSY, FULL, SHOWN_OUT, UNREACHED, WRONG_CODE};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
@@ -431,6 +431,7 @@ fn check(status: u16) -> Result<(), String> {
     match status {
         200..=299 => Ok(()),
         401 => Err(WRONG_CODE.into()),
+        403 => Err(SHOWN_OUT.into()),
         409 => Err(BUSY.into()),
         423 => Err(FULL.into()),
         429 => Err("too many wrong codes: wait a minute".into()),

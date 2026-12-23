@@ -81,7 +81,10 @@ impl State {
                 "measure"
             }
             Control::Action(_)
-                if matches!(st.key, SettingKey::RemoteCode | SettingKey::ControlAnother) =>
+                if matches!(
+                    st.key,
+                    SettingKey::RemoteCode | SettingKey::ControlAnother | SettingKey::ShowOut(_)
+                ) =>
             {
                 "measure"
             }
@@ -113,7 +116,10 @@ impl State {
             return self.open_players(ui);
         }
         match key {
-            SettingKey::PlexSignIn | SettingKey::SnapRefresh | SettingKey::SnapListen(_) => {
+            SettingKey::PlexSignIn
+            | SettingKey::SnapRefresh
+            | SettingKey::SnapListen(_)
+            | SettingKey::ShowOut(_) => {
                 return self.b.change_setting(&key, Change::Toggle);
             }
             SettingKey::AddPlex => return self.open_add_plex(ui),

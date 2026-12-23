@@ -337,3 +337,56 @@ fn watcher_picks_up_new_and_deleted_files() {
     );
     assert!(lib.track_by_path(&dest).unwrap().is_none());
 }
+
+/// A name from an old disk that isn't UTF-8. The song is in the library
+/// under it, plays, and doesn't stop those after it.
+#[test]
+fn a_song_whose_name_isnt_text_is_one_like_any_other() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (odd, plain) = (
+        root.join(OsStr::from_bytes(b"Bj\xf6rk.m4a")),
+        root.join("Z.flac"),
+    );
+    make(&root.join("a.m4a"), 1, &[("title", "Hunter")]);
+    std::fs::rename(root.join("a.m4a"), &odd).unwrap();
+    make(&plain, 1, &[("title", "Zebra")]);
+
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &root);
+    let songs = lib.songs(SongSort::Title, false).unwrap();
+    let titles: Vec<_> = songs.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["Hunter", "Zebra"]);
+    assert_eq!(songs[0].path, odd);
+    // What's inside an .m4a is FFmpeg's to say.
+    assert_eq!(songs[0].codec, "AAC");
+
+    let mut src = patina_core::audio::decoder::Source::open(&odd).unwrap();
+    let mut pcm = Vec::new();
+    while src.decode_into(&mut pcm).unwrap() > 0 {}
+    assert!(pcm.len() > 40_000, "{}", pcm.len());
+
+    let player = patina_core::Player::spawn(patina_core::PlayerConfig {
+        output: patina_core::OutputConfig {
+            backend: patina_core::Backend::Null,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    player.send(patina_core::Command::Append(vec![odd, plain]));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let known = || {
+        let q = player.queue();
+        let all = q
+            .play_order()
+            .iter()
+            .filter_map(|i| q.get(*i)?.info.title.clone());
+        all.collect::<Vec<_>>()
+    };
+    while known() != ["Hunter", "Zebra"] {
+        assert!(Instant::now() < deadline, "{:?}", known());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

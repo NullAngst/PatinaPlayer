@@ -38,6 +38,8 @@ mod door;
 mod envelope;
 pub mod link;
 pub mod name;
+mod pace;
+mod pictures;
 mod sealed;
 mod server;
 mod speaker;
@@ -57,8 +59,9 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// ends: two that don't match say so, rather than half work. 1, which
 /// didn't say, had only play, pause and the like. 3 is encrypted. 4 can
 /// play on the controller. 5 has names people choose. 6 says how it looks,
-/// 8 with everything in Appearance. 9 has players remembered.
-pub const API: u32 = 9;
+/// 8 with everything in Appearance. 9 has players remembered. 10 lists who
+/// controls it, and long lists come as only what changed in them.
+pub const API: u32 = 10;
 
 /// What PatinaPlayer calls itself in a [`Hello`].
 const APP: &str = "PatinaPlayer";
@@ -73,6 +76,8 @@ pub const BUSY: &str = "it's in remote control mode itself";
 pub const MAX_CONTROLLERS: usize = 5;
 /// What it says to one more.
 pub const FULL: &str = "five devices control it already";
+/// And to one it was made to end it with, from its Settings.
+pub const SHOWN_OUT: &str = "it was ended over there";
 /// How a player that didn't answer is told from one that said no.
 pub(crate) const UNREACHED: &str = "can't reach";
 /// The most a player takes from someone who hasn't shown they have its

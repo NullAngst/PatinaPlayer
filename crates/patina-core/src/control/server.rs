@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use super::door::Door;
 use super::envelope::{SEALED, pack_answer, unpack_request};
+use super::pictures::Pictures;
 use super::sealed::Keys;
 use super::{
     BUSY, Cmd, FULL, Hello, IDLE, MAX_CONTROLLERS, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync,
@@ -20,7 +21,7 @@ use super::{
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::cast::{Kind, Target};
-use crate::http_server::{self, Conn, DEADLINE, Request};
+use crate::http_server::{self, Conn, DEADLINE, Request, Serving};
 use crate::locks::LockExt;
 use crate::player::Player;
 
@@ -79,6 +80,7 @@ const WRITE: Duration = Duration::from_secs(20);
 
 struct ServerCtx {
     player: Player,
+    pictures: Pictures,
     door: Door,
     name: Mutex<String>,
     app: App,
@@ -104,38 +106,17 @@ impl ServerCtx {
     }
 }
 
-/// A connection of a controller's, for as long as it's open. See
-/// [`Door::hung_up`].
-struct Line<'a> {
-    door: &'a Door,
-    who: String,
-}
-
-impl<'a> Line<'a> {
-    fn new(door: &'a Door, who: String) -> Self {
-        door.picked_up(&who);
-        Self { door, who }
-    }
-}
-
-impl Drop for Line<'_> {
-    fn drop(&mut self) {
-        self.door.hung_up(&self.who);
-    }
-}
-
 /// Lets other players control this one. Stops when dropped.
 pub struct Server {
-    stop: Arc<AtomicBool>,
     port: u16,
     /// What it's announced as on the network. Not its name: two can have
     /// the same one, and it can change.
     id: String,
     mdns: Option<mdns_sd::ServiceDaemon>,
     ctx: Arc<ServerCtx>,
-    /// The accept loop. Dropping the server waits for it, so the port is
-    /// free again by the time `drop` returns.
-    thread: Option<std::thread::JoinHandle<()>>,
+    /// Dropping this frees the port, so a server started right after gets
+    /// it.
+    _listening: Serving,
 }
 
 impl Server {
@@ -150,9 +131,9 @@ impl Server {
     ) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("0.0.0.0", port))?;
         let port = listener.local_addr()?.port();
-        listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let ctx = Arc::new(ServerCtx {
+            pictures: Pictures::new(player.clone(), app.library.clone()),
             player,
             door: Door::new(code),
             name: Mutex::new(name.into()),
@@ -160,9 +141,9 @@ impl Server {
             stop: stop.clone(),
         });
         let ctx2 = ctx.clone();
-        let thread = http_server::serve(
+        let listening = http_server::serve(
             listener,
-            stop.clone(),
+            stop,
             MAX_CONNS,
             "patina-remote",
             move |sock, ip| handle(sock, ip, &ctx2),
@@ -174,12 +155,11 @@ impl Server {
         }
         log::info!("remote control: listening on port {port}");
         Ok(Server {
-            stop,
             port,
             id,
             mdns,
             ctx,
-            thread: Some(thread),
+            _listening: listening,
         })
     }
 
@@ -204,6 +184,11 @@ impl Server {
     /// next request on.
     pub fn set_code(&self, code: &str) {
         self.ctx.door.set_code(code);
+    }
+
+    /// Have the controller `who`, by its id, stop controlling this player.
+    pub fn show_out(&self, who: &str) {
+        self.ctx.door.show_out(who);
     }
 
     /// Who's controlling this player now, as devices to play on.
@@ -238,13 +223,6 @@ fn announce(daemon: &mdns_sd::ServiceDaemon, id: &str, name: &str, port: u16) {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        // The loop checks the flag every 50 ms and drops the listener when
-        // it leaves. Without waiting, starting a new server on the same
-        // port right after this fails with "address in use".
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
         if let Some(d) = self.mdns.take() {
             let _ = d.unregister(&format!("{}.{SERVICE}", self.id));
             let _ = d.shutdown();
@@ -269,9 +247,14 @@ fn text(status: &'static str, why: impl Into<String>) -> Answer {
     (status, "text/plain", why.into().into_bytes())
 }
 
-fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
+fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
     let _ = sock.set_nodelay(true);
     let _ = sock.set_write_timeout(Some(WRITE));
+    let mut stranger = ctx.door.knock(ip);
+    if stranger.is_none() {
+        let (status, kind, body) = text("503 Service Unavailable", "busy");
+        return http_server::respond(&mut sock, status, kind, &body);
+    }
     let mut conn = Conn::new(&sock);
     // Someone who hasn't shown they have the code doesn't get to hold a
     // place for long.
@@ -301,8 +284,10 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
                             return;
                         }
                         let answer = unseal(std::mem::take(&mut req.body), &id, &keys, proved, ctx);
-                        if line.is_none() {
-                            line = ctx.door.who(&id).map(|w| Line::new(&ctx.door, w));
+                        // Only for one that could be read: anyone can say
+                        // whose it is.
+                        if answer.is_ok() && line.is_none() {
+                            line = ctx.door.pick_up(&id);
                         }
                         answer
                     }
@@ -317,6 +302,7 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
         let stay = answer.is_ok();
         if stay && req.path == "/api/sealed" {
             patience = IDLE;
+            drop(stranger.take());
         }
         let (status, kind, body) = answer.unwrap_or_else(|no| no);
         if !http_server::respond_and_stay(&sock, &req, stay, status, kind, &body) {
@@ -373,6 +359,9 @@ fn unseal(
 /// Do what someone with the code asks, by way of pairing `id`.
 fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
     let reply = |r: Option<Reply>| match r {
+        // The code changed while this waited for its answer, and that can
+        // have the new one in it: only for whoever made it.
+        Some(r) if r.code.is_none() && !ctx.door.knows(id) => text("410 Gone", "pair again"),
         Some(r) => json(&r),
         None => text("503 Service Unavailable", "the app is busy"),
     };
@@ -381,15 +370,20 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
     if ctx.app.away.load(Ordering::Relaxed) && req.path != "/api/hello" {
         return text("409 Conflict", BUSY);
     }
-    let full = || text("423 Locked", FULL);
-    if !ctx.door.heard_from(id) {
-        return full();
+    let not_here = |why: &'static str| match why {
+        FULL => text("423 Locked", why),
+        _ => text("403 Forbidden", why),
+    };
+    if let Err(why) = ctx.door.heard_from(id) {
+        return not_here(why);
     }
     let from = || ctx.door.who(id).unwrap_or_default();
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/api/hello") => match serde_json::from_slice::<Hello>(&req.body) {
-            Ok(who) if !ctx.door.introduce(id, &who.id, &who.name) => full(),
-            Ok(_) => json(&Hello::from(&ctx.name.locked(), "")),
+            Ok(who) => match ctx.door.introduce(id, &who.id, &who.name) {
+                Ok(()) => json(&Hello::from(&ctx.name.locked(), "")),
+                Err(why) => not_here(why),
+            },
             Err(e) => bad(e),
         },
         ("POST", "/api/bye") => {
@@ -428,14 +422,14 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
             }
             json(&serde_json::json!({ "ok": true }))
         }
-        ("GET", "/api/art") => match art_file(req, ctx) {
+        ("GET", "/api/art") => match ctx.pictures.get(req) {
             Some((bytes, kind)) => ("200 OK", kind, bytes),
             None => text("404 Not Found", ""),
         },
         ("POST", "/api/art") => {
             let target = req.param("target").unwrap_or_default();
             match serde_json::from_slice::<CoverTarget>(&target) {
-                Ok(t) => json(&t.save(&req.body)),
+                Ok(t) => json(&ctx.pictures.save(&t, &req.body)),
                 Err(e) => bad(e),
             }
         }
@@ -453,33 +447,6 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
         }
         _ => text("404 Not Found", ""),
     }
-}
-
-/// The picture asked for: a song's cover, a folder's, or an artist's.
-fn art_file(req: &Request, ctx: &ServerCtx) -> Option<(Vec<u8>, &'static str)> {
-    use std::os::unix::ffi::OsStringExt;
-    let size = req
-        .param("size")
-        .and_then(|s| String::from_utf8(s).ok()?.parse().ok())
-        .unwrap_or(600u32)
-        .clamp(32, 1200);
-    let name = req.param("path").filter(|n| !n.is_empty())?;
-    let path = |n| PathBuf::from(std::ffi::OsString::from_vec(n));
-    let f = match req.param("kind")?.as_slice() {
-        b"track" => crate::art::cached_file(&path(name), size)?,
-        b"dir" => crate::art::cached_dir_file(&path(name), size)?,
-        b"artist" => {
-            let lib = crate::library::Library::open(&ctx.app.library).ok()?;
-            let name = String::from_utf8(name).ok()?;
-            crate::artist_art::cached_file(&lib, &name, size)?
-        }
-        _ => return None,
-    };
-    let kind = match f.extension().and_then(|e| e.to_str()) {
-        Some("png") => "image/png",
-        _ => "image/jpeg",
-    };
-    Some((std::fs::read(f).ok()?, kind))
 }
 
 /// The sound that went out since the sample the other side has up to, for

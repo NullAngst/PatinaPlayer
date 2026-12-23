@@ -138,6 +138,7 @@ impl App {
                         SettingKey::PlexSignIn
                             | SettingKey::SnapRefresh
                             | SettingKey::SnapListen(_)
+                            | SettingKey::ShowOut(_)
                     ) =>
                 {
                     self.b.change_setting(&st.key, Change::Toggle)

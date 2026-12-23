@@ -1,14 +1,12 @@
-//! Other devices: playing on one ([`crate::cast`]), letting another
-//! player control this one, and finding one to control
-//! ([`crate::control`]).
+//! Playing on another device ([`crate::cast`]), a player controlling this
+//! one included.
 
 use std::time::Duration;
 
 use super::Browser;
-use super::settings::{Control, Key};
+use super::settings::Control;
 use crate::cast::{Kind, Target};
-use crate::config::{self, KnownPlayer};
-use crate::control::Found;
+use crate::config;
 use crate::player::{Command, PlayState};
 
 /// How long a search of the network takes.
@@ -22,9 +20,17 @@ pub(super) struct Lent {
     aloud: bool,
 }
 
-impl Browser {
-    // ----- Playing on another device -----
+/// What to call `t`. Two controllers can have the same name: the second is
+/// numbered.
+pub(super) fn numbered(controllers: &[Target], t: &Target) -> String {
+    let mut same = controllers.iter().filter(|c| c.name == t.name);
+    match same.position(|c| c == t) {
+        Some(n) if n > 0 => format!("{} ({})", t.name, n + 1),
+        _ => t.name.clone(),
+    }
+}
 
+impl Browser {
     /// Look for devices to play on, off this thread. What's found shows
     /// in [`Self::cast_targets`] as it comes in.
     pub fn look_for_cast_targets(&mut self) {
@@ -71,15 +77,8 @@ impl Browser {
         if self.is_me(t) {
             return format!("This device  ·  {}", t.name);
         }
-        // Two controllers can have the same name: number them.
-        let mut same = self.controllers.iter().filter(|c| c.name == t.name);
-        match same.position(|c| c == t) {
-            Some(n) if n > 0 => {
-                let name = format!("{} ({})", t.name, n + 1);
-                Target { name, ..t.clone() }.label()
-            }
-            _ => t.label(),
-        }
+        let name = numbered(&self.controllers, t);
+        Target { name, ..t.clone() }.label()
     }
 
     /// And after "Playing on".
@@ -150,173 +149,38 @@ impl Browser {
         self.touch();
     }
 
-    // ----- Being controlled -----
-
-    /// Start or stop the remote control server to match the config.
-    pub(super) fn apply_remote_control(&mut self) {
-        let want = self.config.remote.enabled && !self.config.remote.code.is_empty();
-        let port = self.config.remote.port;
-        let running = self.remote_server.as_ref().map(|s| s.port());
-        if !want {
-            self.remote_server = None;
+    /// The controller that had the sound is gone: it comes back here.
+    pub(super) fn take_sound_back(&mut self) {
+        let gone = |l: &mut Lent| !self.controllers.contains(&l.to);
+        let Some(l) = self.lent.take_if(gone) else {
+            return;
+        };
+        if self.casting().as_ref() != Some(&l.to) {
             return;
         }
-        if running == Some(port) {
-            return;
+        if !l.aloud {
+            self.player.send(Command::Pause);
         }
-        self.remote_server = None;
-        match crate::control::Server::start(
-            self.player.clone(),
-            port,
-            self.config.remote.player_name(),
-            &self.config.remote.code,
-            crate::control::App {
-                asks: self.remote_asks.0.clone(),
-                waker: self.remote_waker.clone(),
-                library: self.settings_info.db_path.clone(),
-                away: self.away.clone(),
-            },
-        ) {
-            Ok(s) => self.remote_server = Some(s),
-            Err(e) => self.error(format!("Remote control can't listen on port {port}: {e}")),
-        }
+        self.player.send(Command::SetCast(None));
+        self.note(format!("{} is gone: the sound is back here", l.to.name));
+        self.cast_generation += 1;
+        self.touch();
     }
 
-    /// A new code for the remote control: whoever had the old one is out.
-    pub fn new_remote_code(&mut self) {
-        far!(self, NewRemoteCode {});
-        let code = crate::control::new_code();
-        if let Err(e) = config::set_value(&self.config_path, "remote", "code", code.as_str()) {
-            return self.error(format!("couldn't save to the config: {e}"));
+    /// The snapserver to play on, typed in Settings.
+    pub(super) fn change_cast_setting(&mut self, new: &Control) -> Result<(), String> {
+        let Control::Text { value, .. } = new else {
+            return Ok(());
+        };
+        let v = value.trim();
+        if !v.is_empty() && Target::snapcast(v).is_none() {
+            return Err(format!("\"{v}\" isn't a host or host:port"));
         }
-        self.config.remote.code = code.clone();
-        // A running server takes the new code in place: no restart, so no
-        // fight over the port and no gap in the network announcement.
-        match &self.remote_server {
-            Some(s) => s.set_code(&code),
-            None => self.apply_remote_control(),
-        }
-        self.note(format!("The remote control code is now {code}"));
-        self.refresh_or_stale(super::Section::Settings);
-    }
-
-    pub(super) fn change_cast_setting(&mut self, key: &Key, new: &Control) -> Result<(), String> {
-        let path = self.config_path.clone();
-        let w = |r: Result<bool, config::ConfigError>| r.map(|_| ()).map_err(|e| e.to_string());
-        match (key, new) {
-            (Key::CastSnapcast, Control::Text { value, .. }) => {
-                let v = value.trim();
-                if !v.is_empty() && Target::snapcast(v).is_none() {
-                    return Err(format!("\"{v}\" isn't a host or host:port"));
-                }
-                w(config::set_value(&path, "cast", "snapcast", v))?;
-                self.config.cast.snapcast = (!v.is_empty()).then(|| v.to_string());
-                self.cast_generation += 1;
-            }
-            (Key::PlayerName, Control::Text { value, .. }) => {
-                let v = crate::control::name::tidy(value);
-                w(config::set_value(&path, "remote", "name", v.as_str()))?;
-                self.config.remote.name = v;
-                if let Some(s) = &self.remote_server {
-                    s.set_name(self.config.remote.player_name());
-                }
-            }
-            (Key::RemoteStream, Control::Toggle(on)) => {
-                w(config::set_value(
-                    &path,
-                    "remote",
-                    "stream_to_controller",
-                    *on,
-                ))?;
-                self.config.remote.stream_to_controller = *on;
-            }
-            (Key::ControlOnStart, Control::Choice { options, index }) => {
-                let addr = options[*index].0.clone();
-                let mut remote = self.config.remote.clone();
-                remote.control_on_start = (!addr.is_empty()).then_some(addr);
-                w(config::set_players(&path, &remote))?;
-                self.config.remote = remote;
-            }
-            (Key::RemotePause, Control::Toggle(on)) => {
-                w(config::set_value(
-                    &path,
-                    "remote",
-                    "pause_when_controlling",
-                    *on,
-                ))?;
-                self.config.remote.pause_when_controlling = *on;
-            }
-            (Key::RemoteEnabled, Control::Toggle(on)) => {
-                if *on && self.config.remote.code.is_empty() {
-                    let code = crate::control::new_code();
-                    w(config::set_value(&path, "remote", "code", code.as_str()))?;
-                    self.config.remote.code = code;
-                }
-                w(config::set_value(&path, "remote", "enabled", *on))?;
-                self.config.remote.enabled = *on;
-                self.apply_remote_control();
-                if *on && self.remote_server.is_some() {
-                    self.note(format!(
-                        "Other players can control this one with code {}",
-                        self.config.remote.code
-                    ));
-                }
-            }
-            _ => {}
-        }
+        config::set_value(&self.config_path, "cast", "snapcast", v).map_err(|e| e.to_string())?;
+        self.config.cast.snapcast = (!v.is_empty()).then(|| v.to_string());
+        self.cast_generation += 1;
         Ok(())
     }
-
-    // ----- Controlling another player -----
-
-    /// Look for players to control, off this thread.
-    pub fn look_for_players(&mut self) {
-        if self.control_job.is_some() {
-            return;
-        }
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        let me = self.remote_server.as_ref().map(|s| s.id().to_string());
-        std::thread::spawn(move || {
-            let _ = tx.send(crate::control::discover(LOOK, me.as_deref()));
-        });
-        self.control_job = Some(rx);
-        self.control_generation += 1;
-    }
-
-    pub fn players_looking(&self) -> bool {
-        self.control_job.is_some()
-    }
-
-    /// Players to control: the ones from before, the last one first, and
-    /// then the others found.
-    pub fn players_found(&self) -> Vec<Found> {
-        let found = &self.control_found;
-        let known = &self.config.remote.players;
-        let at = |p: &KnownPlayer| found.iter().find(|f| f.addr == p.addr);
-        // One that isn't where it was, but here by name, has another
-        // address by now. Calling on it finds it there.
-        let moved = |p: &KnownPlayer| {
-            let new = |f: &&Found| f.name == p.name && known.iter().all(|k| k.addr != f.addr);
-            at(p).is_none().then(|| found.iter().find(new)).flatten()
-        };
-        let new = |f: &&Found| {
-            known
-                .iter()
-                .all(|p| p.addr != f.addr && moved(p) != Some(*f))
-        };
-        let before = known.iter().map(|p| {
-            let now = at(p).or_else(|| moved(p));
-            Found {
-                name: now.map_or(&p.name, |f| &f.name).clone(),
-                addr: p.addr.clone(),
-                known: true,
-                here: now.is_some() || self.players_looking(),
-            }
-        });
-        before.chain(found.iter().filter(new).cloned()).collect()
-    }
-
-    // ----- Every poll -----
 
     pub(super) fn poll_cast(&mut self) {
         if let Some(rx) = &self.cast_check
@@ -340,63 +204,5 @@ impl Browser {
             self.cast_found = found;
             self.cast_generation += 1;
         }
-        if let Some(rx) = &self.control_job
-            && let Ok(found) = rx.try_recv()
-        {
-            self.control_job = None;
-            self.control_found = found;
-            self.control_generation += 1;
-        }
-        self.answer_controllers();
-    }
-
-    /// The port remote control listens on, while it does.
-    pub fn remote_port(&self) -> Option<u16> {
-        self.remote_server.as_ref().map(|s| s.port())
-    }
-
-    /// Do what other players ask. Also for a front end to call when it's
-    /// woken for that ([`Self::set_waker`]), without the rest of a poll.
-    pub fn answer_controllers(&mut self) {
-        self.see_controllers();
-        let asks: Vec<_> = self.remote_asks.1.try_iter().collect();
-        for a in asks {
-            let (sync, to) = a.sync.unzip();
-            let r = self.answer(a.cmd, sync.unwrap_or_default(), a.from);
-            if let Some(to) = to {
-                let _ = to.send(r);
-            }
-        }
-    }
-
-    /// See who's controlling this player. If it played on one that's gone,
-    /// the sound comes back here.
-    fn see_controllers(&mut self) {
-        let server = self.remote_server.as_ref();
-        let here = server.map(|s| s.controllers()).unwrap_or_default();
-        if here != self.controllers {
-            self.controllers = here;
-            self.cast_generation += 1;
-        }
-        let gone = |l: &mut Lent| !self.controllers.contains(&l.to);
-        let Some(l) = self.lent.take_if(gone) else {
-            return;
-        };
-        if self.casting().as_ref() != Some(&l.to) {
-            return;
-        }
-        if !l.aloud {
-            self.player.send(Command::Pause);
-        }
-        self.player.send(Command::SetCast(None));
-        self.note(format!("{} is gone: the sound is back here", l.to.name));
-        self.cast_generation += 1;
-        self.touch();
-    }
-
-    /// Have `f` called, on another thread, whenever another player asks
-    /// this one for something.
-    pub fn set_waker(&self, f: impl Fn() + Send + 'static) {
-        self.remote_waker.set(f);
     }
 }

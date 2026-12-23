@@ -106,6 +106,7 @@ impl Browser {
                 listenbrainz: self.listenbrainz.as_ref().map(|l| l.status()),
                 outputs: &self.outputs,
                 remote_port: self.remote_port(),
+                controllers: &self.controllers,
                 snap: self.snap.live.clone(),
                 open_groups: &self.settings_open,
                 filter: &self.settings_filter,

@@ -52,8 +52,7 @@ pub fn measure_file(path: &Path, stop: &Arc<AtomicBool>) -> Result<Measurement, 
         abort: Some(stop.clone()),
         ..Default::default()
     };
-    let mut src = Source::open_with(&path.to_string_lossy(), opts)
-        .map_err(|e| MeasureError::Decode(e.to_string()))?;
+    let mut src = Source::open_file(path, opts).map_err(|e| MeasureError::Decode(e.to_string()))?;
     let mut meter = Meter::new(src.format().channels, src.format().rate)?;
     let mut buf = Vec::with_capacity(32768);
     loop {

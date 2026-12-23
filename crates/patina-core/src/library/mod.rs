@@ -772,6 +772,14 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Only where the sources are: counting their songs takes a while in a
+    /// big library.
+    pub fn roots(&self) -> Result<Vec<PathBuf>> {
+        let mut st = self.conn.prepare_cached("SELECT root FROM sources")?;
+        let rows = st.query_map([], |r| Ok(bytes_path(r.get(0)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn track_by_path(&self, path: &Path) -> Result<Option<TrackRow>> {
         Ok(self
             .tracks_where("WHERE path = ?1", [path_bytes(path)])?

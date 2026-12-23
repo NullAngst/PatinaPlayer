@@ -37,7 +37,7 @@ use super::{Depth, SharedRef, StreamFormat};
 use crate::dsp::resample::{self, Quality};
 use crate::level::{self, Level, LevelMode, LiveNorm};
 use crate::queue::{EntryId, Queue};
-use crate::track::{MediaKind, TrackInfo};
+use crate::track::{Location, MediaKind, TrackInfo};
 
 #[derive(Debug)]
 pub enum FeedCmd {
@@ -543,7 +543,7 @@ impl Feeder {
             match crate::cache::open_for(r, info.duration, opts.abort.clone()) {
                 Some(Ok(crate::cache::Opening::File { path, original: o })) => {
                     original &= o;
-                    Source::open_with(&path.to_string_lossy(), opts).map_err(|e| e.to_string())
+                    Source::open_file(&path, opts).map_err(|e| e.to_string())
                 }
                 Some(Ok(crate::cache::Opening::Growing {
                     reader,
@@ -572,10 +572,10 @@ impl Feeder {
                     }),
             }
         } else {
+            let opts = self.open_options(&info);
             match info.location() {
-                Some(loc) => {
-                    Source::open_with(&loc, self.open_options(&info)).map_err(|e| e.to_string())
-                }
+                Some(Location::File(p)) => Source::open_file(p, opts).map_err(|e| e.to_string()),
+                Some(Location::Url(u)) => Source::open_with(u, opts).map_err(|e| e.to_string()),
                 None => Err("nothing to open".into()),
             }
         };

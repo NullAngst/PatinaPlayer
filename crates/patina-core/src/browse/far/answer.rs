@@ -7,7 +7,7 @@
 //! are the same thing, one after the other, and nothing in the app needs
 //! to know there are two.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -43,6 +43,8 @@ pub struct Answering {
     dlna: Owed<Vec<Found>>,
     /// A page to sign in on.
     page: Owed<String>,
+    /// The ids of every controller there has been.
+    pub(super) met: HashSet<String>,
 }
 
 /// Something a controller asked for that takes a while to come. It goes
@@ -99,6 +101,7 @@ impl Default for Answering {
             facts: None,
             dlna: Owed::default(),
             page: Owed::default(),
+            met: HashSet::new(),
         }
     }
 }
@@ -221,13 +224,23 @@ impl Browser {
         let level = match self.level() {
             Some(l) if !self.loading() && l.rev != seen.level => {
                 let have = !fresh && sync.have.contains(&l.rev);
-                if quick && !have && l.items.len() > BIG {
+                let touched = l.touched.as_ref().filter(|t| !fresh && t.0 == seen.level);
+                if let Some((_, places)) = touched {
+                    let row = |&i: &usize| Some((i, l.items.get(i)?.clone()));
+                    Some(LevelNews {
+                        rev: l.rev,
+                        items: None,
+                        changed: places.iter().filter_map(row).collect(),
+                        pick: picked(l),
+                    })
+                } else if quick && !have && l.items.len() > BIG {
                     more = true;
                     None
                 } else {
                     Some(LevelNews {
                         rev: l.rev,
                         items: (!have).then(|| l.items.clone()),
+                        changed: Vec::new(),
                         pick: picked(l),
                     })
                 }

@@ -84,6 +84,12 @@ impl Session {
         } else {
             Config::load_or_create()?
         };
+        if let Err(e) = config::close_to_others(&config_path, &cfg.remote) {
+            log::warn!(
+                "others on this computer may read {}: {e}",
+                config_path.display()
+            );
+        }
         // Before anything makes an HTTP client or opens a stream.
         let cert_errors = crate::extra_certs::apply(&cfg.network);
 
