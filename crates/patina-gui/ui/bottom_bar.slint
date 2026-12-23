@@ -93,19 +93,27 @@ export component BottomBar inherits Rectangle {
     property <length> t-min: 220px;
     // The volume slider.
     property <length> volume-w: root.tight ? 80px : 96px;
-    // The controls that always stay: lyrics, queue, mute and
-    // the volume slider.
-    property <length> keep-w: Ui.touch ? 3 * 36px + 40px + 3 * 8px : 3 * 36px + 96px + 40px + 4 * 8px;
-    // One row, short of room for the badges: leave out the ones
-    // that are only status, or open what the sidebar opens too.
-    // Measured on the badges as they'd be (the probe below),
-    // since what's on screen is what this decides.
-    out property <bool> lean: !root.tight && self.width < 2 * bp + np-min + 2 * gap + t-min + keep-w + probe.preferred-width + 8px;
+    // The controls that always stay: cast, the sleep timer, lyrics, queue,
+    // mute and the volume slider.
+    property <length> keep-w: Ui.touch ? 5 * 36px + 40px + 5 * 8px : 5 * 36px + 96px + 40px + 6 * 8px;
+    // What one row has for them and the badges.
+    property <length> room: self.width - 2 * bp - np-min - 2 * gap - t-min;
+    // The output chip is there, and the least it takes: its name is cut
+    // short before anything else gives way, so a long one changes nothing.
+    property <bool> has-output: root.output-label != "" && !root.compact && !root.minimal;
+    property <length> output-min: 80px;
+    // One row, short of room: first the format goes and the output is only
+    // its icon. Measured on what they'd take (the probes below), since
+    // what's on screen is what this decides.
+    property <bool> brief: !root.tight && room < keep-w + status.preferred-width + facts.preferred-width + 16px;
+    // Then the badges that are only status, or open what the sidebar opens
+    // too.
+    out property <bool> lean: !root.tight && room < keep-w + status.preferred-width + (has-output ? 47px : 0px) + 8px;
     // Two rows on a tight window, or when one row still won't
     // fit what's left.
-    out property <bool> two-row: root.tight || self.width < 2 * bp + np-min + 2 * gap + t-min + rgt.preferred-width;
+    out property <bool> two-row: root.tight || room < rgt.min-width;
     // Controls on the right: as wide as they need, within reason.
-    property <length> rw: min(rgt.preferred-width, self.width * 0.6);
+    property <length> rw: max(rgt.min-width, min(rgt.preferred-width, self.width * 0.6));
     // One row: the transport sits in the middle where it fits,
     // and moves right of center when the now-playing side needs room.
     // two-row makes sure np-min and t-min always fit.
@@ -114,9 +122,9 @@ export component BottomBar inherits Rectangle {
     property <length> row-h: two-row ? 66px : self.height;
     Rectangle { height: 1px; y: 0; background: P.border; }
 
-    // Never shown: the badges a lean bar leaves out, laid out
-    // as they would be, for their width.
-    probe := HorizontalLayout {
+    // Never shown: what a lean bar leaves out, and what a brief one does,
+    // laid out as they would be, for their width.
+    status := HorizontalLayout {
         visible: false;
         spacing: 8px;
         if root.speed-label != "": Badge { text: root.speed-label; }
@@ -125,6 +133,13 @@ export component BottomBar inherits Rectangle {
         if !root.minimal: Badge { text: "EQ"; }
         if !root.minimal: Badge { text: "AMP"; }
         if root.level-label != "" && !root.minimal: Badge { text: root.level-label; }
+    }
+    facts := HorizontalLayout {
+        visible: false;
+        spacing: 8px;
+        if root.badge != "" && !root.compact && !root.minimal: Badge { text: root.badge; }
+        if root.resample-label != "" && !root.compact && !root.minimal: Badge { text: root.resample-label; }
+        if root.has-output: Rectangle { width: root.output-min; }
     }
 
         // Now playing.
@@ -426,17 +441,19 @@ export component BottomBar inherits Rectangle {
                     clicked => { root.level-clicked(); }
                 }
             }
-            if root.badge != "" && !root.compact && !root.minimal: Badge {
+            if root.badge != "" && !root.compact && !root.brief && !root.minimal: Badge {
                 y: (parent.height - self.height) / 2;
                 text: root.badge;
             }
-            if root.resample-label != "" && !root.compact && !root.minimal: Badge {
+            if root.resample-label != "" && !root.compact && !root.brief && !root.minimal: Badge {
                 y: (parent.height - self.height) / 2;
                 text: root.resample-label;
                 fg: P.copper;
             }
-            if root.output-label != "" && !root.compact && !root.minimal: Chip {
+            if root.has-output: Chip {
+                min-width: min(self.preferred-width, root.output-min);
                 y: (parent.height - self.height) / 2;
+                icon-only: root.brief;
                 icon: Icons.output;
                 text: root.output-label;
                 clicked => { root.output-clicked(); }
