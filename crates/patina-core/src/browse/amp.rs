@@ -430,8 +430,10 @@ impl Browser {
 
     pub fn amp_set_param(&mut self, k: Kind, i: usize, v: f64) {
         far!(self, AmpSetParam { k, i, v });
-        if let Some(u) = self.amp_unit(k) {
-            u.p[i] = v;
+        if let Some(u) = self.amp_unit(k)
+            && let Some(p) = u.p.get_mut(i)
+        {
+            *p = v;
             *u = u.clamped();
             self.amp_apply();
         }

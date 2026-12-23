@@ -19,9 +19,10 @@
 //! so pause and skip take that long to be heard. Snapcast's delay is its
 //! own buffer setting, a second by default.
 //!
-//! The network side of the first three, a [`Session`], outlives any one output: the player
-//! reopens its output when a song at a different channel count comes up,
-//! and the device mustn't have to reconnect every time.
+//! The network side of the first three, a [`Session`], outlives any one
+//! output: the player reopens its output when a song at a different
+//! channel count comes up, and the device mustn't have to reconnect every
+//! time.
 
 pub mod chromecast;
 pub mod controller;

@@ -203,7 +203,8 @@ pub struct OutputConfig {
     /// Crossfade between songs, 0 to 12000 ms.
     pub crossfade_ms: u32,
     /// Playing on another device instead (a Chromecast, a DLNA renderer,
-    /// a snapserver, a player controlling this one). Not saved: each launch starts on this one.
+    /// a snapserver, a player controlling this one). Not saved: each launch
+    /// starts on this one.
     pub cast: Option<crate::cast::Target>,
 }
 

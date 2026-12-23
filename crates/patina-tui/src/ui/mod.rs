@@ -237,7 +237,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Modal::PickCast { rows, selected, .. } => {
             let on = app.b.casting();
             let here = match app.b.link() {
-                Some(l) => l.name().to_string(),
+                Some(l) => l.name(),
                 None => "This device".into(),
             };
             let names: Vec<String> = rows

@@ -1,5 +1,16 @@
 # Changes
 
+2026.12.23 - Remote control: held to what it's for
+
+* A command with an odd number in it (a skip of a billion years, a knob the amp hasn't got, a sleep timer past the end of the calendar) could stop the player being controlled. It took the code to send one. They're refused now, or taken as far as they go.
+* Someone with the code could have a playlist or a library backup written over any file of yours, and a backup deletes what's there first. What's written for a controller has to be a playlist (`.m3u8`, `.smart.toml`) or a backup (`.db`) by its name, and a backup never replaces anything.
+* Guessing the code gets a hundred tries a minute from everyone together, besides ten from each address, so someone with a whole network of addresses isn't quicker. A device that had the right code lately still gets in meanwhile.
+* `config.toml` can only be read by you once there's a remote control code in it. Before, others with an account on the same computer could, unless your home folder kept them out.
+* The controller doesn't take everything from the player it controls either: a sign-in page has to be a web page to be opened, names are cut to one short line, and it doesn't keep more than a set amount of text.
+* A connection that hasn't shown it has the code is closed after 10 seconds with nothing said, not 20.
+
+Reasons for changes: an audit of the remote control.
+
 2026.12.23 - Two volumes in remote control, and bug fixes
 
 * While controlling another player there's a volume for each of the two devices. On a touch screen the volume popup has a second tall slider on the left, and small orange text under each says "local" or "remote". On the desktop the bottom bar has a second slider under the first. In both, the loudspeaker is this device's and the orange remote control is the controlled player's. Each has its own mute. On a phone, local is the phone's media volume, as ever.

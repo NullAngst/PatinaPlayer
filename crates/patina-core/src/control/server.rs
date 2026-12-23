@@ -17,7 +17,7 @@ use super::{BUSY, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, S
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::cast::{Kind, Target};
-use crate::http_server::{self, Conn, Request};
+use crate::http_server::{self, Conn, DEADLINE, Request};
 use crate::locks::LockExt;
 use crate::player::Player;
 
@@ -246,7 +246,10 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
     let _ = sock.set_nodelay(true);
     let _ = sock.set_write_timeout(Some(WRITE));
     let mut conn = Conn::new(&sock);
-    while conn.wait(IDLE, &ctx.stop) {
+    // Someone who hasn't shown they have the code doesn't get to hold a
+    // place for long.
+    let mut patience = DEADLINE;
+    while conn.wait(patience, &ctx.stop) {
         let Some(mut req) = conn.head() else { return };
         let answer = match req.path.as_str() {
             // Who's there: no code needed, so a list can show the name.
@@ -280,6 +283,9 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
             )),
         };
         let stay = answer.is_ok();
+        if stay && req.path == "/api/sealed" {
+            patience = IDLE;
+        }
         let (status, kind, body) = answer.unwrap_or_else(|no| no);
         if !http_server::respond_and_stay(&sock, &req, stay, status, kind, &body) {
             return http_server::part(&sock);

@@ -6,11 +6,15 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use super::name::tidy;
 use super::sealed::{End, Keys, Pairing};
 use crate::locks::LockExt;
 
 /// Wrong codes one address gets in a minute.
 const MAX_MISSES: u32 = 10;
+/// And everyone together. One computer can have thousands of addresses on
+/// a big network: at this, trying every code takes nearly two years.
+const ALL_MISSES: u32 = 100;
 /// Pairings kept. A controller has one.
 const MAX_SESSIONS: usize = 64;
 /// How long one is kept after its last message. The controller pairs
@@ -21,8 +25,6 @@ const SESSION: Duration = Duration::from_secs(600);
 const GONE: Duration = Duration::from_secs(12);
 /// How long it has to come back with a new code.
 const RETURNS: Duration = Duration::from_secs(3);
-/// The most of a controller's name that's shown.
-const NAME_MAX: usize = 64;
 /// How long to wait for a pairing's first message.
 const FIRST: Duration = Duration::from_secs(20);
 
@@ -107,11 +109,10 @@ impl Door {
         let mut here = self.controllers.locked();
         // Or it paired again, and keeps its place.
         if !here.iter().any(|c| c.id == who) {
-            // It ends up on a screen, which may be a terminal.
-            let name = name.chars().filter(|c| !c.is_control());
             here.push(Controller {
                 id: who.to_string(),
-                name: name.take(NAME_MAX).collect(),
+                // It ends up on a screen, which may be a terminal.
+                name: tidy(name),
                 last: Instant::now(),
             });
         }
@@ -155,10 +156,19 @@ impl Door {
     }
 
     /// True if `ip` may try a code now. It counts as a wrong one until
-    /// [`Self::proved`]: someone guessing doesn't say how it went.
+    /// [`Self::proved`]: someone guessing doesn't say how it went. With a
+    /// lot of guessing going on, only an address that had the right code
+    /// lately still gets to.
     pub fn may_try(&self, ip: IpAddr) -> bool {
+        let known = self
+            .sessions()
+            .values()
+            .any(|s| s.ip == ip && s.standing == Standing::Proved);
         let mut g = self.guards.locked();
         g.retain(|_, v| v.since.elapsed() <= Duration::from_secs(60));
+        if !known && g.values().map(|v| v.misses).sum::<u32>() >= ALL_MISSES {
+            return false;
+        }
         let v = g.entry(ip).or_insert(Guard {
             misses: 0,
             since: Instant::now(),
@@ -274,7 +284,7 @@ mod tests {
         // The same one, pairing again.
         let again = come(&d, "a");
         assert_eq!(here(&d), ["a", "b"]);
-        assert_eq!(d.controllers()[0].1, "Phone[2J", "fit for a terminal");
+        assert_eq!(d.controllers()[0].1, "Phone [2J", "fit for a terminal");
         assert_eq!(d.who(&a).as_deref(), Some("a"));
 
         // One of them is heard from.
@@ -288,6 +298,18 @@ mod tests {
         // A stranger isn't one.
         d.introduce("no such pairing", "c", "C");
         assert!(here(&d).is_empty());
+    }
+
+    #[test]
+    fn guessing_from_many_addresses_is_slow_too() {
+        let d = Door::new("1");
+        come(&d, "a");
+        let tries = |ip: [u8; 4]| (0..20).filter(|_| d.may_try(ip.into())).count();
+        assert_eq!(tries([10, 0, 0, 0]), MAX_MISSES as usize);
+        let all: usize = (1..=250).map(|n| tries([10, 0, 0, n])).sum();
+        assert_eq!(all, (ALL_MISSES - MAX_MISSES) as usize);
+        // Who was let in before can still come back.
+        assert_eq!(tries([127, 0, 0, 1]), MAX_MISSES as usize);
     }
 
     #[test]

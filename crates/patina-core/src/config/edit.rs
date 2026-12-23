@@ -1,7 +1,10 @@
 //! Changing the file from the app: one value, a list, a section, with
 //! comments and layout outside what changes left as they were.
 
+use std::io::Write;
+
 use super::*;
+use crate::atomic_write::{Access, write_with};
 
 /// Load the config file as an editable document, let `f` change it, and
 /// write it back if `f` says it changed something. Comments and layout
@@ -29,9 +32,21 @@ pub(super) fn edit(
         msg,
     })?;
     if changed {
-        crate::atomic_write::write(path, doc.to_string()).map_err(|source| ConfigError::Io {
-            path: path.to_path_buf(),
-            source,
+        // With a remote control code in it, it's nobody else's to read: a
+        // code opens the whole app, here or on the other device.
+        let code = |k| doc.get("remote")?.get(k)?.as_str();
+        let codes = ["code", "control_code"].map(code);
+        let access = if codes.iter().flatten().any(|c| !c.is_empty()) {
+            Access::Private
+        } else {
+            Access::Keep
+        };
+        let text = doc.to_string();
+        write_with(path, access, |f| f.write_all(text.as_bytes())).map_err(|source| {
+            ConfigError::Io {
+                path: path.to_path_buf(),
+                source,
+            }
         })?;
     }
     Ok(changed)

@@ -42,7 +42,10 @@ fn unix_now() -> i64 {
 
 /// Open a page in the desktop's browser. Tests set PATINA_NO_BROWSER.
 pub fn open_url(url: &str) -> bool {
-    if std::env::var_os("PATINA_NO_BROWSER").is_some() {
+    // It can come from the player being controlled, and xdg-open opens
+    // anything: a file, or whatever another app has put itself up for.
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    if !web || std::env::var_os("PATINA_NO_BROWSER").is_some() {
         return false;
     }
     std::process::Command::new("xdg-open")

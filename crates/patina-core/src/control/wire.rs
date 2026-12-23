@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
+use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::locks::LockExt;
@@ -116,6 +117,11 @@ pub mod path_set {
 /// from the message", which nothing read off a network can.
 pub type Fixed = &'static str;
 
+/// Texts kept, and the longest of them: several times what there is, and
+/// an end to what someone could have this device remember.
+const TEXTS: usize = 4096;
+const TEXT: usize = 4096;
+
 /// One copy of each text heard, kept for good. The other player sends the
 /// same few hundred over and over: its settings' names, help and units.
 pub fn keep(t: String) -> Fixed {
@@ -123,6 +129,9 @@ pub fn keep(t: String) -> Fixed {
     let mut kept = KEPT.locked();
     if let Some(k) = kept.get(t.as_str()) {
         return k;
+    }
+    if kept.len() >= TEXTS || t.len() > TEXT {
+        return "";
     }
     let k: Fixed = Box::leak(t.into_boxed_str());
     kept.insert(k);
@@ -139,6 +148,18 @@ pub fn fixed_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Fixed>, D::Er
 
 // ----- Times and numbers -----
 
+/// Further off than any time the two tell each other. A clock has an end,
+/// and adding to it past that stops the app.
+const FAR: Duration = Duration::from_secs(366 * 24 * 3600);
+
+fn time_off<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
+    let t = Duration::deserialize(d)?;
+    if t > FAR {
+        return Err(D::Error::custom("that time is too far off"));
+    }
+    Ok(t)
+}
+
 /// A moment, as how far off it is: the two players' clocks share no zero.
 pub mod instant {
     use super::*;
@@ -148,7 +169,7 @@ pub mod instant {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Instant, D::Error> {
-        Ok(Instant::now() + Duration::deserialize(d)?)
+        Ok(Instant::now() + time_off(d)?)
     }
 }
 
@@ -164,7 +185,7 @@ pub mod wall_clock {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<SystemTime, D::Error> {
-        Ok(SystemTime::now() + Duration::deserialize(d)?)
+        Ok(SystemTime::now() + time_off(d)?)
     }
 }
 
@@ -200,6 +221,27 @@ mod tests {
         let a = keep("dB".to_string());
         let b = keep("dB".to_string());
         assert!(std::ptr::eq(a, b));
+    }
+
+    #[test]
+    fn what_isnt_built_in_text_isnt_kept() {
+        assert_eq!(keep("x".repeat(TEXT + 1)), "");
+    }
+
+    #[test]
+    fn a_time_past_the_end_of_the_clock_is_refused() {
+        #[derive(Debug, Deserialize)]
+        struct T(
+            #[serde(with = "instant")] Instant,
+            #[serde(with = "wall_clock")] SystemTime,
+        );
+        let read = |a: u64, b: u64| {
+            let t = |secs| format!(r#"{{"secs":{secs},"nanos":0}}"#);
+            serde_json::from_str::<T>(&format!("[{},{}]", t(a), t(b)))
+        };
+        let t = read(60, 60).unwrap();
+        assert!(t.0 > Instant::now() && t.1 > SystemTime::now());
+        assert!(read(u64::MAX, 60).is_err() && read(60, 1 << 50).is_err());
     }
 
     #[test]

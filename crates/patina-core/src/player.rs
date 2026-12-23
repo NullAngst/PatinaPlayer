@@ -1063,8 +1063,9 @@ impl Core {
             }
             Command::Seek(pos) => self.seek(pos),
             Command::SeekBy(secs) => {
-                let now = self.position().as_secs_f64();
-                self.seek(Duration::from_secs_f64((now + secs).max(0.0)));
+                let to = self.position().as_secs_f64() + secs;
+                // Within what a Duration takes, however far it was asked.
+                self.seek(Duration::from_secs_f64(to.clamp(0.0, f64::from(u32::MAX))));
             }
             Command::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);

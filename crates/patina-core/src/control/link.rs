@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, never};
 
+use super::name::tidy;
 use super::speaker::Speaker;
 use super::{API, APP, BUSY, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
 use crate::audio::AtomicF64;
@@ -155,7 +156,7 @@ pub fn connect(addr: &str, code: &str, name: &str) -> Result<Connected, String> 
     if hello.app != APP {
         return Err(format!("{} isn't PatinaPlayer", client.addr()));
     }
-    let name = hello.name;
+    let name = tidy(&hello.name);
     if hello.api < API {
         return Err(format!(
             "{name} has an older PatinaPlayer, which can't be controlled from this one. Update it there."
@@ -197,8 +198,8 @@ impl Link {
     }
 
     /// It goes by another one now.
-    pub fn set_name(&self, name: String) {
-        *self.name.locked() = name;
+    pub fn set_name(&self, name: &str) {
+        *self.name.locked() = tidy(name);
     }
 
     /// Its address, as "host:port".

@@ -34,7 +34,7 @@ use crate::dsp::amp::Kind as AmpKind;
 use crate::dsp::biquad::Band;
 use crate::eq::Mode;
 use crate::library::podcasts::EpisodeRow;
-use crate::library::{GenreRow, TrackRow, scope::Pick};
+use crate::library::{GenreRow, TrackRow, scope::Pick, smart_io};
 use crate::player::Command;
 use crate::queue::EntryId;
 use crate::remote::dlna::Found;
@@ -48,6 +48,32 @@ fn typed(p: WirePath) -> PathBuf {
         None => p.0,
     }
 }
+
+/// The same for a file to write, which has to be of a kind this app makes.
+/// Whoever has the code runs this app, not the rest of the device: a
+/// playlist mustn't land on a file that something else reads.
+fn typed_new(b: &mut Browser, p: WirePath, ends: &[&str]) -> Option<PathBuf> {
+    let path = typed(p);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if ends.iter().any(|e| name.ends_with(e)) {
+        return Some(path);
+    }
+    b.error(format!("The file's name has to end in {}", ends[0]));
+    None
+}
+
+/// The same for a backup. It clears what's there first, so there mustn't
+/// be anything.
+fn typed_backup(b: &mut Browser, p: WirePath) -> Option<PathBuf> {
+    let path = typed_new(b, p, &[".db"])?;
+    if path.symlink_metadata().is_ok() {
+        b.error(format!("There's a file at {} already", path.display()));
+        return None;
+    }
+    Some(path)
+}
+
+const PLAYLIST: [&str; 2] = [".m3u8", ".m3u"];
 
 /// What a [`Cmd`] needs of the open view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,9 +284,21 @@ cmds! {
         any DefaultSmartExportPath(name: String) => |b| {
             WirePath(b.default_smart_export_path(&name))
         };
-        rows ExportTo(path: WirePath) => |b| b.export_to(&typed(path));
-        any ExportQueueTo(path: WirePath) => |b| b.export_queue_to(&typed(path));
-        rows ExportSmartTo(path: WirePath) => |b| b.export_smart_to(&typed(path));
+        rows ExportTo(path: WirePath) => |b| {
+            if let Some(p) = typed_new(b, path, &PLAYLIST) {
+                b.export_to(&p);
+            }
+        };
+        any ExportQueueTo(path: WirePath) => |b| {
+            if let Some(p) = typed_new(b, path, &PLAYLIST) {
+                b.export_queue_to(&p);
+            }
+        };
+        rows ExportSmartTo(path: WirePath) => |b| {
+            if let Some(p) = typed_new(b, path, &[smart_io::EXT]) {
+                b.export_smart_to(&p);
+            }
+        };
         any ImportPlaylistFile(path: WirePath) => |b| b.import_playlist_file(&typed(path));
         any ClearHistory() => |b| b.clear_history();
 
@@ -272,7 +310,12 @@ cmds! {
         any TogglePlayed(e: EpisodeRow) => |b| b.toggle_played(&e);
         // Stations go by their place in the list, so what's there is checked:
         // it can have changed while a dialog was up on the controller.
-        any SaveStation(edit: Option<usize>, was: Option<String>, name: String, url: String) => |b| {
+        any SaveStation(
+            edit: Option<usize>,
+            was: Option<String>,
+            name: String,
+            url: String
+        ) => |b| {
             if edit.is_none() || b.still_station(edit, was.as_deref()) {
                 b.save_station(edit, &name, &url);
             }
@@ -369,7 +412,14 @@ cmds! {
         any Rescan() => |b| b.rescan();
         any LookAgain() => |b| b.look_again();
         any ToggleMeasureLibrary() => |b| b.toggle_measure_library();
-        any BackupLibrary(dest: Option<WirePath>) => |b| b.backup_library(dest.map(typed));
+        any BackupLibrary(dest: Option<WirePath>) => |b| match dest {
+            Some(p) => {
+                if let Some(p) = typed_backup(b, p) {
+                    b.backup_library(Some(p));
+                }
+            }
+            None => b.backup_library(None),
+        };
     }
 }
 

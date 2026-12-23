@@ -134,6 +134,8 @@ impl Client {
         let http = crate::net::client_builder()
             .timeout(PROMPT)
             .connect_timeout(Duration::from_secs(3))
+            // A player answers for itself.
+            .redirect(reqwest::redirect::Policy::none())
             // Let go of a connection before the server does, rather than
             // finding out it's closed by using it.
             .pool_idle_timeout(IDLE / 2)

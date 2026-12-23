@@ -976,3 +976,56 @@ fn it_can_play_on_the_controller_from_the_start() {
         b.player.snapshot().state == PlayState::Playing
     });
 }
+
+/// A command can say anything a number or a path can hold. The app does
+/// what it can with it, or doesn't, and is still there after.
+#[test]
+fn odd_commands_dont_bring_it_down() {
+    let h = Host::start();
+    play_album(&h);
+    let c = Client::new(&h.addr, CODE).unwrap();
+    for said in [
+        r#"{"cmd":"seek_by","secs":1e300}"#,
+        r#"{"cmd":"seek","ms":18446744073709551615}"#,
+        r#"{"cmd":"amp_add","k":"tape"}"#,
+        r#"{"cmd":"amp_set_param","k":"tape","i":99,"v":1}"#,
+        r#"{"cmd":"amp_move","k":"tape","by":9223372036854775807}"#,
+        r#"{"cmd":"eq_set_gain","band":99,"db":1e300}"#,
+        r#"{"cmd":"move_station","i":99,"delta":-1}"#,
+        r#"{"cmd":"pop_to","depth":0}"#,
+    ] {
+        let cmd = serde_json::from_str::<Cmd>(said).unwrap();
+        let r = c.sync(Some(cmd), Default::default(), Duration::from_secs(5));
+        assert!(r.is_ok(), "{said}: {r:?}");
+    }
+    // Refused before it gets to the app.
+    let far_off = r#"{"cmd":"set_sleep","t":{"At":{"secs":1000000000000000,"nanos":0}}}"#;
+    assert!(serde_json::from_str::<Cmd>(far_off).is_err());
+    // The player too.
+    h.on(|b| b.player.send(Command::SetVolume(0.25)));
+    wait(&h, "the player", |b| b.player.snapshot().volume == 0.25);
+}
+
+/// Whoever has the code runs the app, not the rest of the device: what it
+/// writes for them is a playlist or a backup, and by name too.
+#[test]
+fn a_controller_writes_no_other_files() {
+    let h = Host::start();
+    let mut far = h.control();
+    open(&mut far, Section::Songs);
+    let dir = h.root.parent().unwrap().to_path_buf();
+    let (other, list, db) = (dir.join("profile"), dir.join("a.m3u8"), dir.join("a.db"));
+    std::fs::write(&other, "mine").unwrap();
+    std::fs::write(&db, "mine").unwrap();
+    far.export_to(&other);
+    far.backup_library(Some(other.clone()));
+    far.backup_library(Some(db.clone()));
+    far.export_to(&list);
+    assert!(list.exists());
+    for f in [other, db] {
+        assert_eq!(std::fs::read_to_string(f).unwrap(), "mine");
+    }
+    let said = far.take_notes();
+    let no = said.iter().filter(|n| matches!(n, Note::Error(_)));
+    assert_eq!(no.count(), 3, "{said:?}");
+}

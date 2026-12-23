@@ -91,6 +91,24 @@ mod tests {
         );
     }
 
+    /// Other people on this computer can read a config, but not one with a
+    /// remote control code in it.
+    #[test]
+    fn a_config_with_a_code_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "# mine\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        set_value(&path, "remote", "code", "").unwrap();
+        assert_eq!(mode(), 0o644);
+        set_value(&path, "remote", "control_code", "12345678").unwrap();
+        assert_eq!(mode(), 0o600);
+        set_value(&path, "playback", "volume", 50i64).unwrap();
+        assert_eq!(mode(), 0o600);
+    }
+
     #[test]
     fn cache_section() {
         let c = Config::parse(

@@ -452,7 +452,7 @@ impl Browser {
         self.section = m.section;
         let Some(f) = &mut self.far else { return };
         f.seen.main = v;
-        f.link.set_name(m.name);
+        f.link.set_name(&m.name);
         f.has = m.has;
         f.undo = m.undo;
         f.looking = m.cast.looking;
