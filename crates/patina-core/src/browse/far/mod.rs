@@ -276,6 +276,7 @@ pub struct Look {
     pub backdrop: Backdrop,
     pub backdrop_strength: u8,
     pub cover_accent: bool,
+    /// What the System theme looks like there.
     pub system: Option<Vec<i32>>,
 }
 
