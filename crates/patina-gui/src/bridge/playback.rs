@@ -105,7 +105,7 @@ impl State {
             Repeat::All => 1,
             Repeat::One => 2,
         });
-        ui.set_volume(self.volume_now() as f32);
+        ui.set_volume(s.volume as f32);
         self.sync_own_volume(ui);
         let s = &self.snap;
         ui.set_volume_locked(s.volume_locked);

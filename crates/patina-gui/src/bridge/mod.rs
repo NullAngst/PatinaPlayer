@@ -25,7 +25,7 @@ use patina_core::config::Theme;
 use patina_core::library::PlaylistRow;
 use patina_core::remote::ServerState;
 use patina_core::track::MediaKind;
-use patina_core::{Command, Event, PlayState, Player, Repeat, Snapshot, TrackInfo};
+use patina_core::{Command, Event, PlayState, Repeat, Snapshot, TrackInfo};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
@@ -95,7 +95,6 @@ use sheet::*;
 use sidebar::*;
 use smart_edit::*;
 use visualizer::*;
-use volume::DeviceVolume;
 
 enum Dlg {
     None,
@@ -268,8 +267,6 @@ pub struct State {
     /// The screen an Undo note was shown on: leaving it takes the note
     /// down (Ctrl+Z still works while the offer stands).
     toast_screen: Option<(Section, usize)>,
-    /// This device's own volume, whichever player the window shows.
-    own_volume: DeviceVolume,
     /// Recent searches, newest first, kept in recent-searches.txt in the
     /// data folder. Offered under the search box while it's empty.
     recent: Vec<String>,
@@ -535,7 +532,6 @@ impl State {
             back_from_left: Rc::default(),
             toast_until: None,
             toast_screen: None,
-            own_volume: DeviceVolume::default(),
             recent: load_recent(),
             recent_model: Rc::new(VecModel::default()),
             search_q: None,

@@ -21,7 +21,10 @@ use crate::cast::controller::Outlet;
 use crate::queue::{EntryId, Queue, Repeat};
 use crate::track::TrackInfo;
 
+mod device_volume;
 mod stand_in;
+pub use device_volume::DeviceVolume;
+use device_volume::Followed;
 pub use stand_in::StandIn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -178,6 +181,10 @@ pub struct Snapshot {
     pub duration: Option<Duration>,
     /// Slider position, 0.0 to 1.0.
     pub volume: f64,
+    /// That's the device's own media volume, which the device applies: a
+    /// phone.
+    #[serde(default)]
+    pub device_volume: bool,
     #[serde(with = "crate::control::wire::decibels")]
     pub volume_db: f64,
     pub muted: bool,
@@ -308,6 +315,8 @@ pub type ProgressHook = Box<dyn Fn(&TrackInfo, Duration, bool) + Send>;
 pub struct Hooks {
     pub played: Option<PlayedHook>,
     pub progress: Option<ProgressHook>,
+    /// The device's media volume, where that's to be the player's.
+    pub device_volume: Option<Arc<dyn DeviceVolume>>,
     /// Replaces the output backend, for tests that capture the audio.
     pub output: Option<OutputFactory>,
 }
@@ -441,6 +450,9 @@ struct Core {
     state: PlayState,
     current: Option<EntryId>,
     volume: f64,
+    /// The device's media volume, which stands in for `volume` where it
+    /// can: see [`Core::on_device`].
+    device: Option<Followed>,
     muted: bool,
     /// Turn sound back on once the decoder announces the new segment.
     resume_on_segment: bool,
@@ -471,7 +483,14 @@ impl Core {
     ) -> Self {
         let shared: SharedRef = Arc::new(Shared::default());
         shared.fade_ms.store(cfg.fade_ms, Ordering::Relaxed);
-        shared.volume.store(volume_to_gain(cfg.volume));
+        // With the device's volume to go by, its own is only for playing on
+        // another one, and starts at full there.
+        let volume = if hooks.device_volume.is_some() {
+            1.0
+        } else {
+            cfg.volume
+        };
+        shared.volume.store(volume_to_gain(volume));
         shared
             .podcast_tempo
             .store(cfg.podcast_tempo.clamp(0.5, 3.0));
@@ -500,9 +519,9 @@ impl Core {
         let (feed_msg_tx, feed_rx) = unbounded();
         feeder::spawn(shared.clone(), queue.clone(), feed_cmd_rx, feed_msg_tx);
         let probe_tx = spawn_prober(queue.clone(), events.clone());
-        let volume = cfg.volume;
         Self {
             cfg,
+            device: hooks.device_volume.map(Followed::new),
             factory: hooks.output,
             played_hook: hooks.played,
             progress_hook: hooks.progress,
@@ -573,8 +592,52 @@ impl Core {
         }
     }
 
+    /// The device's media volume is the one that counts. Not while playing
+    /// on another device, whose volume is this player's to set, or
+    /// bit-perfect.
+    fn on_device(&self) -> bool {
+        let exclusive = || {
+            self.output
+                .as_ref()
+                .is_some_and(|o| o.exclusive().is_some())
+        };
+        self.device.as_ref().is_some_and(|d| d.level().is_some())
+            && self.cfg.output.cast.is_none()
+            && !exclusive()
+    }
+
+    /// Where the volume is, for a slider.
+    fn volume_shown(&self) -> f64 {
+        self.device
+            .as_ref()
+            .filter(|_| self.on_device())
+            .and_then(Followed::level)
+            .unwrap_or(self.volume)
+    }
+
+    /// What's left for the player to turn down itself, 0 to 1.
+    fn slider(&self) -> f64 {
+        if self.muted {
+            0.0
+        } else if self.on_device() {
+            1.0
+        } else {
+            self.volume
+        }
+    }
+
+    /// The device's volume, as its buttons or another app left it.
+    fn follow_device(&mut self) {
+        let Some(d) = &mut self.device else { return };
+        let told = d.level().is_some();
+        d.follow();
+        if d.level().is_some() != told {
+            self.apply_volume();
+        }
+    }
+
     fn apply_volume(&self) {
-        let slider = if self.muted { 0.0 } else { self.volume };
+        let slider = self.slider();
         if let Some(o) = self.output.as_ref().filter(|o| o.exclusive().is_some()) {
             // Bit-perfect: the samples go out at unity. The DAC's own mixer
             // does the volume if it has one; otherwise volume stays at
@@ -1073,7 +1136,14 @@ impl Core {
                 self.seek(moved(self.position(), secs));
             }
             Command::SetVolume(v) => {
-                self.volume = v.clamp(0.0, 1.0);
+                let v = v.clamp(0.0, 1.0);
+                if self.on_device()
+                    && let Some(d) = &mut self.device
+                {
+                    d.set(v);
+                } else {
+                    self.volume = v;
+                }
                 self.muted = false;
                 self.apply_volume();
             }
@@ -1088,6 +1158,7 @@ impl Core {
             Command::SetCast(target) => {
                 if self.cfg.output.cast != target {
                     self.cfg.output.cast = target;
+                    self.apply_volume();
                     self.set_out_cast();
                     self.store_bit_perfect();
                     self.exclusive_refused = None;
@@ -1271,8 +1342,7 @@ impl Core {
                             }
                             self.exclusive_refused = Some(msg);
                             renderer = r;
-                            let slider = if self.muted { 0.0 } else { self.volume };
-                            self.shared.volume.store(volume_to_gain(slider));
+                            self.shared.volume.store(volume_to_gain(self.slider()));
                             renderer.sync_volume();
                         }
                     }
@@ -1410,6 +1480,7 @@ impl Core {
 
     /// Runs every tick: work out what's playing and refresh the snapshot.
     fn update(&mut self) {
+        self.follow_device();
         let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
 
         // Drop segments that are fully behind the play head.
@@ -1512,11 +1583,13 @@ impl Core {
             let q = self.queue.locked();
             (q.shuffle(), q.repeat)
         };
+        let volume = self.volume_shown();
         let gain = if self.muted {
             0.0
         } else {
-            volume_to_gain(self.volume)
+            volume_to_gain(volume)
         };
+        let device_volume = self.on_device();
         let mut snap = self.snapshot.locked();
         snap.state = self.state;
         snap.current = self.current;
@@ -1532,7 +1605,8 @@ impl Core {
         } else {
             position
         };
-        snap.volume = self.volume;
+        snap.volume = volume;
+        snap.device_volume = device_volume;
         snap.volume_db = gain_to_db(gain);
         snap.muted = self.muted;
         snap.shuffle = shuffle;

@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::browse::{Browser, SettingsInfo, Startup};
 use crate::config::{self, Config};
 use crate::library::{Library, LibraryService};
-use crate::player::{Hooks, PlayedHook, ProgressHook};
+use crate::player::{DeviceVolume, Hooks, PlayedHook, ProgressHook};
 use crate::podcast::PodcastService;
 use crate::track::{self, MediaKind};
 use crate::{Backend, Command, OutputConfig, Player, PlayerConfig, TrackInfo};
@@ -39,6 +39,8 @@ pub struct Options {
     pub device: Option<String>,
     pub buffer_ms: Option<u32>,
     pub volume: Option<u8>,
+    /// The device's media volume, on a phone. It's the player's then.
+    pub device_volume: Option<Arc<dyn DeviceVolume>>,
     pub fade_ms: Option<u32>,
     pub shuffle: bool,
     /// Files or folders to queue and play right away.
@@ -170,6 +172,7 @@ impl Session {
             Hooks {
                 played,
                 progress,
+                device_volume: opts.device_volume.clone(),
                 ..Default::default()
             },
         );

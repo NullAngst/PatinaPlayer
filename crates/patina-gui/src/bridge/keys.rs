@@ -168,11 +168,11 @@ impl State {
                 "n" => p.send(Command::Next),
                 "b" => p.send(Command::Back),
                 "+" | "=" => {
-                    let v = self.volume_now();
+                    let v = self.snap.volume;
                     self.set_volume((v + 0.05).min(1.0));
                 }
                 "-" | "_" => {
-                    let v = self.volume_now();
+                    let v = self.snap.volume;
                     self.set_volume((v - 0.05).max(0.0));
                 }
                 "m" => p.send(Command::ToggleMute),

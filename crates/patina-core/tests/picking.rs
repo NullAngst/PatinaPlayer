@@ -787,6 +787,23 @@ fn now_playing_names_the_format_and_the_chain() {
         ["Leveling", "Amp stack", "EQ", "Channel tools", "Limiter"]
     );
     assert_eq!(np.chain[1].1, "off");
+
+    // A station: the song it says it's playing, and its own name once.
+    let station = patina_core::track::TrackInfo {
+        kind: patina_core::track::MediaKind::Radio,
+        title: Some("Harbor FM".into()),
+        album: Some("Harbor FM".into()),
+        ..Default::default()
+    };
+    let snap = patina_core::player::Snapshot {
+        track: Some(station),
+        live_title: Some("Mara Quill - Low Tide".into()),
+        ..snap
+    };
+    let np = b.now_playing(&snap);
+    assert_eq!(np.title, "Harbor FM");
+    assert_eq!(np.artist, "Mara Quill - Low Tide");
+    assert_eq!(np.album, "");
 }
 
 #[test]

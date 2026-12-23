@@ -113,6 +113,7 @@ fn main() -> Result<()> {
         fade_ms: args.fade_ms,
         shuffle: args.shuffle,
         paths: args.paths.clone(),
+        ..Default::default()
     }) {
         Ok(s) => s,
         Err(session::SessionError::NoFiles) => bail!("no audio files found in the paths given"),

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use patina_core::session::{Options, Session};
+use patina_core::session::Session;
 use patina_gui::platform;
 
 use crate::jni_glue;
@@ -83,7 +83,7 @@ pub fn take() -> Option<Session> {
 }
 
 fn run(calls: mpsc::Receiver<Call>, asked: mpsc::Sender<Call>) {
-    let mut session = match Session::open(Options::default()) {
+    let mut session = match Session::open(crate::media_volume::options()) {
         Ok(s) => s,
         Err(e) => {
             log::error!("can't start the player for the car: {e}");
