@@ -39,13 +39,48 @@ pub struct Answering {
     build: bool,
     /// The answers worked out ahead, and what they were worked out from.
     facts: Option<Facts>,
-    /// A controller asked for this DLNA search, so the list of what it
-    /// found goes there, not on the screen here.
-    pub(in crate::browse) dlna_asked: bool,
-    dlna: Option<Vec<Found>>,
-    /// The same for a page to sign in on.
-    pub(in crate::browse) page_asked: Option<Instant>,
-    page: Option<String>,
+    /// What a DLNA search finds.
+    dlna: Owed<Vec<Found>>,
+    /// A page to sign in on.
+    page: Owed<String>,
+}
+
+/// Something a controller asked for that takes a while to come. It goes
+/// to that one, not on the screen here or to another controller.
+struct Owed<T> {
+    to: Option<(String, Instant)>,
+    come: Option<(String, T)>,
+}
+
+impl<T> Default for Owed<T> {
+    fn default() -> Self {
+        Self {
+            to: None,
+            come: None,
+        }
+    }
+}
+
+/// How long it may take. After that, someone here asked again.
+const OWED: Duration = Duration::from_secs(60);
+
+impl<T> Owed<T> {
+    fn ask(&mut self, who: &str) {
+        self.to = Some((who.into(), Instant::now()));
+    }
+
+    /// It's here. Gives it back if nobody else asked for it.
+    fn settle(&mut self, v: T) -> Option<T> {
+        match self.to.take().filter(|(_, t)| t.elapsed() < OWED) {
+            Some((who, _)) => self.come = Some((who, v)),
+            None => return Some(v),
+        }
+        None
+    }
+
+    fn collect(&mut self, who: &str) -> Option<T> {
+        self.come.take_if(|(w, _)| w == who).map(|(_, v)| v)
+    }
 }
 
 /// Answers, with the app's count of its changes and the playing song they
@@ -62,10 +97,8 @@ impl Default for Answering {
             logged: 0,
             build: false,
             facts: None,
-            dlna_asked: false,
-            dlna: None,
-            page_asked: None,
-            page: None,
+            dlna: Owed::default(),
+            page: Owed::default(),
         }
     }
 }
@@ -99,22 +132,13 @@ impl Browser {
     /// What a DLNA search found, unless a controller asked for it: then
     /// it's kept for that one.
     pub(in crate::browse) fn dlna_for_here(&mut self, found: Vec<Found>) -> Option<Vec<Found>> {
-        if std::mem::take(&mut self.answering.dlna_asked) {
-            self.answering.dlna = Some(found);
-            return None;
-        }
-        Some(found)
+        self.answering.dlna.settle(found)
     }
 
     /// Hand a page to sign in on to the controller that asked for it.
     /// False when it was asked for here.
     pub(in crate::browse) fn page_for_controller(&mut self, url: &str) -> bool {
-        let asked = self.answering.page_asked.take();
-        let theirs = asked.is_some_and(|t| t.elapsed() < Duration::from_secs(60));
-        if theirs {
-            self.answering.page = Some(url.to_string());
-        }
-        theirs
+        self.answering.page.settle(url.to_string()).is_none()
     }
 
     /// The station at `i` is still the one the controller meant.
@@ -135,8 +159,13 @@ impl Browser {
         }
     }
 
-    /// Do what a controller asks, and say what's new to it.
-    pub(in crate::browse) fn answer(&mut self, cmd: Option<Cmd>, sync: Sync) -> Reply {
+    /// Do what the controller `from` asks, and say what's new to it.
+    pub(in crate::browse) fn answer(
+        &mut self,
+        cmd: Option<Cmd>,
+        sync: Sync,
+        from: String,
+    ) -> Reply {
         self.answering.seq += 1;
         let seq = self.answering.seq;
         let boot = self.answering.boot;
@@ -156,8 +185,8 @@ impl Browser {
                     pick = cmd.need() != Need::Nothing;
                     let new_code = matches!(cmd, Cmd::NewRemoteCode {});
                     match &cmd {
-                        Cmd::FindDlna {} => self.answering.dlna_asked = true,
-                        Cmd::LastfmLink {} => self.answering.page_asked = Some(Instant::now()),
+                        Cmd::FindDlna {} => self.answering.dlna.ask(&from),
+                        Cmd::LastfmLink {} => self.answering.page.ask(&from),
                         _ => {}
                     }
                     // Not reading a long list while the controller's
@@ -217,6 +246,7 @@ impl Browser {
         let v = stamp(&side);
         let side = (v != seen.side).then_some((v, side));
         self.log_notes();
+        let pick = self.level().filter(|_| pick).map(picked);
         let a = &mut self.answering;
         Reply {
             boot,
@@ -240,10 +270,10 @@ impl Browser {
                     .collect()
             },
             noted: a.noted,
-            pick: if pick { self.level().map(picked) } else { None },
+            pick,
             more,
-            dlna: self.answering.dlna.take(),
-            page: self.answering.page.take(),
+            dlna: a.dlna.collect(&from),
+            page: a.page.collect(&from),
             code,
             off,
         }
@@ -418,4 +448,24 @@ pub(super) fn marked(items: &[Item], runs: &Runs) -> std::collections::HashSet<S
         .flatten()
         .map(Item::key)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_asked_gets_it() {
+        let mut o = Owed::default();
+        assert_eq!(o.settle(1), Some(1), "it was asked for here");
+        o.ask("a");
+        assert_eq!(o.settle(2), None);
+        assert_eq!(o.collect("b"), None);
+        assert_eq!(o.collect("a"), Some(2));
+        assert_eq!(o.collect("a"), None);
+        // Nothing came of that, and later someone here asks.
+        o.ask("a");
+        o.to = Instant::now().checked_sub(OWED).map(|t| ("a".into(), t));
+        assert_eq!(o.settle(3), Some(3));
+    }
 }

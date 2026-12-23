@@ -131,7 +131,8 @@ impl State {
             }
             PlayerRow::Type => {
                 self.dlg = Dlg::PlayerAddr;
-                let last = self.b.config.remote.control.clone().unwrap_or_default();
+                let last = self.b.config.remote.players.first();
+                let last = last.map(|p| p.addr.clone()).unwrap_or_default();
                 open_text(
                     ui,
                     "Control another player",
@@ -144,9 +145,23 @@ impl State {
         }
     }
 
+    /// The x on a row of the player picker: it isn't remembered any more.
+    pub(super) fn player_forget(&mut self, i: usize) {
+        if let Dlg::Players(rows) = &self.dlg
+            && let Some(PlayerRow::Found(f)) = rows.get(i)
+        {
+            self.b.forget_player(&f.addr);
+        }
+    }
+
     /// Every tick: pickers whose search finished.
-    pub(super) fn other_devices_tick(&mut self) {
+    pub(super) fn other_devices_tick(&mut self, ui: &AppWindow) {
         self.fill_cast();
         self.fill_players();
+        let known = |r: &&PlayerRow| matches!(r, PlayerRow::Found(f) if f.known);
+        ui.set_dlg_known(match &self.dlg {
+            Dlg::Players(rows) => rows.iter().take_while(known).count() as i32,
+            _ => 0,
+        });
     }
 }

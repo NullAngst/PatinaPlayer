@@ -26,6 +26,9 @@ pub struct Crossing {
     pub going: bool,
     /// The other player's name.
     pub name: String,
+    /// Up until the other player answers: remote control starts with the
+    /// app.
+    pub waiting: bool,
     since: Instant,
     started: bool,
 }
@@ -37,14 +40,19 @@ impl Crossing {
         Self {
             going,
             name,
+            waiting: false,
             since: Instant::now(),
             started: false,
         }
     }
 
-    /// How far along it is, 0 to 1.
+    /// How far along it is, 0 to 1. Out and in again while it waits.
     pub fn along(&self) -> f32 {
-        (self.since.elapsed().as_secs_f32() / CROSSING.as_secs_f32()).min(1.0)
+        let t = self.since.elapsed().as_secs_f32();
+        if self.waiting {
+            return (1.0 - (t * std::f32::consts::PI).cos()) / 2.0;
+        }
+        (t / CROSSING.as_secs_f32()).min(1.0)
     }
 
     /// True once, before it's first drawn.
@@ -118,7 +126,10 @@ impl App {
             Some(PlayerRow::Type) => {
                 self.modal = Modal::Input {
                     purpose: InputPurpose::PlayerAddr,
-                    buf: self.b.config.remote.control.clone().unwrap_or_default(),
+                    buf: match self.b.config.remote.players.first() {
+                        Some(last) => last.addr.clone(),
+                        None => String::new(),
+                    },
                 }
             }
             None => {}
@@ -130,6 +141,16 @@ impl App {
             purpose: InputPurpose::PlayerCode { addr, name },
             buf: String::new(),
         };
+    }
+
+    /// Straight over to another player, if this one is set to that: the
+    /// page that says so shows before this one's app does.
+    pub fn start_remote(&mut self) {
+        if let Some(name) = self.b.call_on_start() {
+            let mut c = Crossing::new(true, name);
+            c.waiting = true;
+            self.crossing = Some(c);
+        }
     }
 
     /// Every tick: the picker's search, a call that was answered, and the
@@ -160,7 +181,14 @@ impl App {
             self.exit_remote();
             self.b.error(why);
         }
-        self.crossing.take_if(|c| c.along() >= 1.0);
+        let calling = self.b.calling();
+        self.crossing.take_if(|c| {
+            if c.waiting {
+                !calling
+            } else {
+                c.along() >= 1.0
+            }
+        });
     }
 
     /// Put another player's app on this screen.
@@ -230,10 +258,15 @@ mod tests {
 
     /// A player with no library, listening for controllers or not.
     fn browser(listen: bool) -> Browser {
+        browser_with(listen, |_| {})
+    }
+
+    fn browser_with(listen: bool, change: impl FnOnce(&mut Config)) -> Browser {
         let mut config = Config::default();
         config.remote.enabled = listen;
         config.remote.port = 0;
         config.remote.code = CODE.into();
+        change(&mut config);
         Browser::new(Startup {
             player: Player::spawn(PlayerConfig {
                 output: OutputConfig {
@@ -256,8 +289,9 @@ mod tests {
         })
     }
 
-    /// This terminal, controlling a player on a thread of its own.
-    fn controlling() -> App {
+    /// A player on a thread of its own, listening for controllers. Gives
+    /// its address.
+    fn host() -> String {
         let (tx, port) = crossbeam_channel::bounded(1);
         std::thread::spawn(move || {
             let mut there = browser(true);
@@ -268,7 +302,12 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        let addr = format!("127.0.0.1:{}", port.recv().unwrap());
+        format!("127.0.0.1:{}", port.recv().unwrap())
+    }
+
+    /// This terminal, controlling another player.
+    fn controlling() -> App {
+        let addr = host();
         let mut app = App::new(browser(false), ArtView::new(crate::art::Mode::Off));
         app.toast = Some(("Connecting…".into(), Instant::now(), false));
         app.enter_remote(connect(&addr, CODE, "here").unwrap());
@@ -321,6 +360,71 @@ mod tests {
         for gone in ["remote", " on ", "exits"] {
             assert!(!all.contains(gone), "{gone} is still there: {all}");
         }
+    }
+
+    /// This terminal with the player at `addr` to control from the start.
+    fn starting(addr: String) -> App {
+        let b = browser_with(false, |c| {
+            c.remote.control_on_start = Some(addr.clone());
+            c.remote.players = vec![patina_core::config::KnownPlayer {
+                name: "Kitchen".into(),
+                addr,
+                code: CODE.into(),
+            }];
+        });
+        let mut app = App::new(b, ArtView::new(crate::art::Mode::Off));
+        app.start_remote();
+        let b = screen(&mut app, 60, 20);
+        let all: String = (0..20).map(|y| row(&b, y, 60)).collect();
+        for said in ["Starting remote control", "Kitchen", "Any key stays"] {
+            assert!(all.contains(said), "{said} isn't there: {all}");
+        }
+        app
+    }
+
+    #[test]
+    fn it_can_start_with_another_player() {
+        let mut app = starting(host());
+        let until = Instant::now() + Duration::from_secs(5);
+        while !app.b.is_far() {
+            assert!(app.crossing.as_ref().is_some_and(|c| c.waiting));
+            assert!(Instant::now() < until, "it doesn't come");
+            app.controlling_tick();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.crossing.as_ref().is_some_and(|c| !c.waiting));
+
+        // Nobody there: it waits, unless told not to.
+        let mut app = starting("127.0.0.1:9".into());
+        std::thread::sleep(Duration::from_millis(300));
+        app.controlling_tick();
+        assert!(app.crossing.is_some());
+        press(&mut app, KeyCode::Char('3'));
+        app.controlling_tick();
+        assert!(app.crossing.is_none() && !app.b.calling() && !app.b.is_far());
+        assert_ne!(app.b.section, Section::Albums, "the key did only that");
+    }
+
+    #[test]
+    fn a_player_can_be_taken_off_the_list() {
+        let mut app = starting("127.0.0.1:9".into());
+        press(&mut app, KeyCode::Esc);
+        app.open_players();
+        let b = screen(&mut app, 80, 24);
+        let all: String = (0..24).map(|y| row(&b, y, 80)).collect();
+        assert!(
+            all.contains("Kitchen - 127.0.0.1:9") && all.contains("[x]"),
+            "{all}"
+        );
+        press(&mut app, KeyCode::Char('x'));
+        app.controlling_tick();
+        let b = screen(&mut app, 80, 24);
+        let all: String = (0..24).map(|y| row(&b, y, 80)).collect();
+        assert!(
+            !all.contains("Kitchen") && all.contains("By address"),
+            "{all}"
+        );
+        assert!(app.b.config.remote.control_on_start.is_none());
     }
 
     #[test]

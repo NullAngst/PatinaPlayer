@@ -369,6 +369,8 @@ pub struct State {
     /// finishes while they're open.
     cast_shown: u64,
     players_shown: u64,
+    /// Remote control starts with the app, once the other player answers.
+    starting: bool,
     /// The smart playlist editor, while it's open as rows.
     smart_edit: Option<SmartEdit>,
     /// Now Playing's visualizer: the analyzer and its bars' model.
@@ -565,6 +567,7 @@ impl State {
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,
+            starting: false,
             smart_edit: None,
             vis: patina_core::visual::Analyzer::new(VIS_BARS),
             vis_bars: Rc::new(VecModel::default()),

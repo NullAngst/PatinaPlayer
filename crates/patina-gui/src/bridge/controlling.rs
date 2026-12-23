@@ -73,12 +73,33 @@ impl State {
         }
     }
 
+    /// Straight over to another player, if this one is set to that: the
+    /// page that says so shows before the window's own app does.
+    pub(super) fn start_remote(&mut self, ui: &AppWindow) {
+        if let Some(name) = self.b.call_on_start() {
+            self.starting = true;
+            ui.invoke_cross_wait(ss(name));
+        }
+    }
+
+    /// Stay here after all.
+    pub(super) fn dont_start_remote(&mut self, ui: &AppWindow) {
+        self.b.hang_up();
+        self.dismiss_toast(ui);
+    }
+
     /// Every tick: a call that was answered, and the app behind this one.
     pub(super) fn controlling_tick(&mut self, ui: &AppWindow) {
         match self.b.called() {
             Some(Called::Ready(c)) => self.enter_remote(ui, *c),
             Some(Called::WrongCode { addr, name }) => self.ask_player_code(ui, addr, name),
             None => {}
+        }
+        if self.starting && !self.b.calling() {
+            self.starting = false;
+            if self.home.is_none() {
+                ui.invoke_cross_give_up();
+            }
         }
         if let Some(h) = &mut self.home
             && let Some(why) = h.b.poll_behind(&mut self.b)
@@ -92,7 +113,7 @@ impl State {
         open_text(
             ui,
             &format!("Control {name}"),
-            "Its code (Settings, Other devices, on that one)",
+            "Its code (Settings, Remote control, on that one)",
             "",
             None,
             "Connect",

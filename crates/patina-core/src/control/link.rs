@@ -11,7 +11,7 @@ use crossbeam_channel::{Receiver, Sender, bounded, never};
 
 use super::name::tidy;
 use super::speaker::Speaker;
-use super::{API, APP, BUSY, Client, Cmd, Picture, Reply, Sync, WRONG_CODE};
+use super::{API, APP, BUSY, Client, Cmd, FULL, Picture, Reply, Sync, WRONG_CODE};
 use crate::audio::AtomicF64;
 use crate::audio::output::OutputConfig;
 use crate::audio::scope::Scope;
@@ -48,7 +48,7 @@ const NEWS: Duration = Duration::from_secs(5);
 const LONG: Duration = Duration::from_secs(20);
 /// Without an answer for this long, say so, and for the other, give up.
 const TROUBLE: Duration = Duration::from_secs(2);
-const LOST: Duration = Duration::from_secs(12);
+pub(crate) const LOST: Duration = Duration::from_secs(12);
 
 /// A player that answered, and the first of what it said.
 pub struct Connected {
@@ -354,6 +354,11 @@ impl Link {
                 "{} went into remote control mode itself",
                 self.name()
             ));
+            return;
+        }
+        if e == FULL {
+            // Out of touch for a while, and another one has its place.
+            h.lost = Some(format!("Can't control {} any more: {e}", self.name()));
             return;
         }
         let since = *h.failing.get_or_insert_with(Instant::now);

@@ -136,10 +136,17 @@ fn main() -> Result<()> {
         ratatui::crossterm::event::EnableMouseCapture
     );
     let Session {
-        browser, fade_ms, ..
+        browser,
+        fade_ms,
+        playing_files,
+        ..
     } = session;
     let mut app = app::App::new(browser, art);
     app.b.switch(start);
+    // Files given are to be heard here.
+    if !playing_files {
+        app.start_remote();
+    }
     let result = app.run(&mut terminal);
     let _ = ratatui::crossterm::execute!(
         std::io::stdout(),

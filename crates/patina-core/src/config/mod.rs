@@ -103,10 +103,54 @@ mod tests {
         let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         set_value(&path, "remote", "code", "").unwrap();
         assert_eq!(mode(), 0o644);
-        set_value(&path, "remote", "control_code", "12345678").unwrap();
+        let mut known = RemoteConfig::default();
+        known.players.push(KnownPlayer {
+            name: "Attic".into(),
+            addr: "10.0.0.9:7373".into(),
+            code: "12345678".into(),
+        });
+        set_players(&path, &known).unwrap();
         assert_eq!(mode(), 0o600);
         set_value(&path, "playback", "volume", 50i64).unwrap();
         assert_eq!(mode(), 0o600);
+    }
+
+    /// From when it was only the last player controlled.
+    #[test]
+    fn the_player_controlled_last_is_still_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let old = "[remote]\nport = 7374\ncontrol = \"10.0.0.9:7373\"\n\
+                   control_code = \"12345678\"\ncontrol_name = \"Attic\"\n\n[network]\n# mine\n";
+        std::fs::write(&path, old).unwrap();
+        let mut r = Config::load_from(&path).unwrap().remote;
+        let attic = KnownPlayer {
+            name: "Attic".into(),
+            addr: "10.0.0.9:7373".into(),
+            code: "12345678".into(),
+        };
+        assert_eq!(r.players, std::slice::from_ref(&attic));
+        r.players.insert(
+            0,
+            KnownPlayer {
+                name: "Den".into(),
+                addr: "den.local:7373".into(),
+                ..attic
+            },
+        );
+        r.control_on_start = Some("10.0.0.9:7373".into());
+        set_players(&path, &r).unwrap();
+        assert_eq!(Config::load_from(&path).unwrap().remote, r);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("control_name") && text.contains("# mine"),
+            "{text}"
+        );
+        // None left, and one to start with that isn't there.
+        r.players.clear();
+        set_players(&path, &r).unwrap();
+        let r = Config::load_from(&path).unwrap().remote;
+        assert!(r.players.is_empty() && r.control_on_start.is_none());
     }
 
     #[test]

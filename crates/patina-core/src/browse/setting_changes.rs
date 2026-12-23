@@ -286,6 +286,7 @@ impl Browser {
                     | Key::PlayerName
                     | Key::RemoteCode
                     | Key::ControlAnother
+                    | Key::ControlOnStart
                     | Key::RemoteStream
                     | Key::RemotePause,
                     _,

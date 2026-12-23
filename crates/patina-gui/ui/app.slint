@@ -476,6 +476,14 @@ export component AppWindow inherits Window {
     public function cross(going: bool, name: string) {
         crossing.show(going, name);
     }
+    // It starts with this one, once that answers.
+    public function cross-wait(name: string) {
+        crossing.wait(name);
+    }
+    public function cross-give-up() {
+        crossing.give-up();
+    }
+    callback cross-cancel <=> crossing.cancel;
     // Another player asked this one for something.
     callback woken;
     // Click the output chip to pick a device.
@@ -547,6 +555,9 @@ export component AppWindow inherits Window {
     // A code to read off and type elsewhere (dialog 7): Plex's PIN.
     in property <string> dlg-code;
     in property <[string]> dlg-items;
+    // How many of them, from the top, have an x that takes them off.
+    in property <int> dlg-known;
+    callback dlg-forget(int);
     // The pick list starts with "New playlist…", drawn in the accent.
     in property <bool> dlg-new-first;
     callback dlg-accept;
@@ -637,6 +648,11 @@ export component AppWindow inherits Window {
         width: root.width - root.inset-left - root.inset-right;
         height: root.height - root.inset-top - root.inset-bottom;
         key-pressed(e) => {
+            // Before remote control starts by itself, there's only not to.
+            if crossing.waiting {
+                if e.text == Key.Escape || e.text == Key.Back { crossing.cancel(); }
+                return accept;
+            }
             // A text shown whole closes first.
             if Peek.open && (e.text == Key.Escape || e.text == Key.Back) {
                 Peek.open = false;
@@ -2142,6 +2158,8 @@ export component AppWindow inherits Window {
             dlg-edited(a0, a1) => { root.dlg-edited(a0, a1); }
             dlg-four-fields: root.dlg-four-fields;
             dlg-items: root.dlg-items;
+            dlg-known: root.dlg-known;
+            dlg-forget(a0) => { root.dlg-forget(a0); }
             dlg-label1: root.dlg-label1;
             dlg-label2: root.dlg-label2;
             dlg-label3: root.dlg-label3;

@@ -23,10 +23,10 @@ mod library;
 mod limiter;
 mod lyrics;
 mod mixes;
-mod other_devices;
 mod output;
 mod playback;
 mod podcasts;
+mod remote_control;
 
 /// Which option a row is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -197,6 +197,8 @@ pub enum Key {
     RemoteCode,
     /// Find another player to control. The window does it.
     ControlAnother,
+    /// Which one to control as soon as the app starts.
+    ControlOnStart,
     /// Play on whoever starts controlling this one.
     RemoteStream,
     /// Pause while this one controls another.
@@ -331,6 +333,22 @@ pub struct Setting {
     /// Greyed out, and why: leveling while bit-perfect is on.
     #[serde(deserialize_with = "crate::control::wire::fixed_opt")]
     pub disabled: Option<Fixed>,
+}
+
+impl Setting {
+    /// The value as its row shows it.
+    pub fn display(&self) -> String {
+        let all = self.control.display();
+        match &self.control {
+            // Which player: where it is only shows in the list.
+            Control::Choice { options, index } if self.key == Key::ControlOnStart => {
+                let addr = options.get(*index).map_or("", |o| &o.0);
+                let name = all.strip_suffix(&format!(" - {addr}"));
+                name.map_or_else(|| all.clone(), str::to_string)
+            }
+            _ => all,
+        }
+    }
 }
 
 /// A change to a setting, as a frontend expresses it.
@@ -541,7 +559,7 @@ pub fn rows(
     library::rows(&mut v, &c);
     mixes::rows(&mut v, &c);
     appearance::rows(&mut v, &c);
-    other_devices::rows(&mut v, &c);
+    remote_control::rows(&mut v, &c);
     desktop::rows(&mut v, &c);
     connections::rows(&mut v, &c);
     playback::rows(&mut v, &c);

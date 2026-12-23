@@ -103,6 +103,7 @@ pub fn install(
         .b
         .set_sidebar(landscape, fold));
     on!(on_exit_remote, |s, u| s.exit_remote(&u));
+    on!(on_cross_cancel, |s, u| s.dont_start_remote(&u));
     {
         let st = st.clone();
         ui.on_woken(move || {
@@ -468,6 +469,7 @@ pub fn install(
     });
     on!(on_sleep_act, |s, u, a| s.sleep_act(&u, a.as_str()));
     on!(on_dlg_pick, |s, u, i| s.dlg_pick(&u, i as usize));
+    on!(on_dlg_forget, |s, _u, i| s.player_forget(i as usize));
     on!(on_dlg_cancel, |s, u| {
         if matches!(s.dlg, Dlg::PlexCode(_) | Dlg::PlexChoose(_)) {
             s.b.cancel_plex_sign_in();
@@ -519,7 +521,14 @@ pub fn install(
             }
         });
     }
-    st.borrow_mut().tick(ui);
+    {
+        let mut s = st.borrow_mut();
+        // Files opened with the app are to be heard here.
+        if !playing_files {
+            s.start_remote(ui);
+        }
+        s.tick(ui);
+    }
     ui.invoke_focus_root();
     Bridge {
         _timer: timer,

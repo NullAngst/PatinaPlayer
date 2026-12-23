@@ -16,10 +16,11 @@ use patina_core::browse::{
 };
 use patina_core::cast::Kind;
 use patina_core::config::{
-    AppearanceConfig, Backdrop, Config, LibraryConfig, SidebarMode, Station, Theme, Visualizer,
+    AppearanceConfig, Backdrop, Config, KnownPlayer, LibraryConfig, SidebarMode, Station, Theme,
+    Visualizer,
 };
 use patina_core::control::link::connect;
-use patina_core::control::{Client, Cmd, Picture};
+use patina_core::control::{Client, Cmd, FULL, Picture};
 use patina_core::library::Library;
 use patina_core::scrobble::{LastFmSetup, ScrobbleService};
 use patina_core::secrets::Secrets;
@@ -591,7 +592,7 @@ fn a_player_doesnt_control_itself() {
         std::thread::sleep(Duration::from_millis(20));
     }
     // It isn't kept as the one to offer next time.
-    assert!(h.on(|b| b.config.remote.control.is_none()));
+    assert!(h.on(|b| b.config.remote.players.is_empty()));
     assert!(h.control().is_far(), "others still can");
 }
 
@@ -678,9 +679,12 @@ fn it_goes_by_the_name_its_given() {
             .map(|f| f.label())
             .collect::<Vec<_>>()
     });
-    assert_eq!(listed, [format!("Living room - {} (last time)", h.addr)]);
+    assert_eq!(listed, [format!("Living room - {} (not found)", h.addr)]);
     let file = std::fs::read_to_string(&me.config).unwrap();
-    assert!(file.contains("control_name = \"Living room\""), "{file}");
+    assert!(
+        file.contains("[[remote.player]]\nname = \"Living room\""),
+        "{file}"
+    );
 
     // Emptied, it's the device's own again.
     h.on(|b| b.change_setting(&Key::PlayerName, Change::Set(" ".into())));
@@ -696,8 +700,11 @@ fn no_saved_secret_is_sent() {
     let h = Host::with(move |c| {
         c.lastfm.api_key = "key".into();
         c.lastfm.api_secret = secrets[0].into();
-        c.remote.control = Some("10.0.0.9:7373".into());
-        c.remote.control_code = secrets[1].into();
+        c.remote.players = vec![KnownPlayer {
+            name: "Attic".into(),
+            addr: "10.0.0.9:7373".into(),
+            code: secrets[1].into(),
+        }];
     });
     let c = Client::new(&h.addr, CODE).unwrap();
     let sections = h.on(|b| {
@@ -1163,4 +1170,193 @@ fn its_own_music_can_wait() {
     me.on(|b| b.player.send(Command::Pause));
     wait(&me, "the pause", |b| b.player.snapshot().state == Paused);
     assert_eq!(control(), (Paused, Paused));
+}
+
+/// Five can control it at once. Each sees what the others do and any of
+/// them can be played on, one at a time; from the start it's the first
+/// that came. There's no sixth until one of them is done.
+#[test]
+fn five_can_control_it_at_once() {
+    let h = Host::with(|c| c.remote.stream_to_controller = true);
+    play_album(&h);
+    let me = Host::start();
+    let mut all: Vec<Browser> = (1..=5)
+        .map(|n| {
+            let there = connect(&h.addr, CODE, &format!("Phone {n}")).unwrap();
+            let mut far = me.on(|b| b.go_over(there));
+            until(&mut far, "all of them", |b| controllers(b).len() == n);
+            far
+        })
+        .collect();
+    let sixth = || connect(&h.addr, CODE, "Phone 6");
+    assert_eq!(sixth().err().as_deref(), Some(FULL));
+
+    let on = |h: &Host| h.on(|b| b.casting().map(|t| t.name));
+    wait(&h, "the sound to go", |b| b.casting().is_some());
+    assert_eq!(on(&h).as_deref(), Some("Phone 1"));
+    until(&mut all[0], "the sound", |b| b.plays_here());
+
+    // Each does something, and the others hear of it.
+    for n in 0..5 {
+        let v = 0.1 + n as f64 / 10.0;
+        all[n].player.send(Command::SetVolume(v));
+        for b in &mut all {
+            let there = |b: &mut Browser| (b.player.snapshot().volume - v).abs() < 0.001;
+            until(b, "the volume", there);
+        }
+        let s = [Section::Songs, Section::Albums][n % 2];
+        open(&mut all[n], s);
+        for b in &mut all {
+            until(b, "the view", |b| b.section == s && !b.loading());
+        }
+        // As a click on the cover does.
+        all[n].next_visualizer();
+        let v = all[n].config.appearance.visualizer;
+        assert_eq!(h.on(|b| b.config.appearance.visualizer), v);
+        for b in &mut all {
+            until(b, "the visualizer", |b| b.config.appearance.visualizer == v);
+        }
+    }
+
+    // Another one takes the sound over.
+    let third = h.on(|b| b.cast_targets()).remove(2);
+    assert_eq!(third.name, "Phone 3");
+    h.on(|b| b.cast_to(Some(third)));
+    until(&mut all[2], "the sound", |b| b.plays_here());
+    until(&mut all[0], "silence", |b| !b.plays_here());
+    assert!(all[1..].iter().filter(|b| b.plays_here()).count() == 1);
+
+    // One is done: off the list at once, and there's room again.
+    drop(all.remove(2));
+    let start = Instant::now();
+    wait(&h, "it to be gone", |b| controllers(b).len() == 4);
+    wait(&h, "the sound to come back", |b| b.casting().is_none());
+    assert!(start.elapsed() < Duration::from_millis(700));
+    let there = sixth().unwrap();
+    all.push(me.on(|b| b.go_over(there)));
+    for b in &mut all {
+        until(b, "the new list", |b| {
+            controllers(b).last().is_some_and(|c| c.contains("Phone 6"))
+        });
+        assert_eq!(controllers(b).len(), 5);
+    }
+    assert!(on(&h).is_none(), "it isn't the first");
+}
+
+/// One that's closed, or crashes, doesn't say goodbye. Its connections do.
+#[test]
+fn a_controller_that_vanishes_is_gone() {
+    let h = Host::start();
+    let c = Client::new(&h.addr, CODE).unwrap().called("Phone");
+    c.sync(None, Default::default(), Duration::from_secs(5))
+        .unwrap();
+    let there = h.on(|b| controllers(b));
+    assert!(
+        there.len() == 1 && there[0].starts_with("Phone"),
+        "{there:?}"
+    );
+    drop(c);
+    let start = Instant::now();
+    wait(&h, "it to be gone", |b| controllers(b).is_empty());
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+/// Two with the same name can be told apart in the list.
+#[test]
+fn controllers_with_one_name_are_numbered() {
+    let h = Host::start();
+    let _all = [h.control(), h.control()];
+    wait(&h, "both", |b| controllers(b).len() == 2);
+    assert_eq!(
+        h.on(|b| controllers(b)),
+        ["tester  ·  Remote control", "tester (2)  ·  Remote control"]
+    );
+}
+
+/// Every player controlled is remembered with its code, the last one
+/// first, until it's taken off the list. One of them can be the one to
+/// start with.
+#[test]
+fn players_are_remembered() {
+    let hosts = ["Kitchen", "Attic"].map(|n| Host::with(move |c| c.remote.name = n.into()));
+    let addrs = hosts.each_ref().map(|h| h.addr.clone());
+    let me = Host::start();
+    let call = |b: &mut Browser| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match b.called() {
+                Some(Called::Ready(c)) => return c.link.addr(),
+                Some(Called::WrongCode { .. }) => panic!("it's the right one"),
+                None => assert!(b.calling() && Instant::now() < deadline),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let list = |b: &mut Browser| {
+        let v = b.players_found().into_iter();
+        v.map(|f| (f.name, f.known)).collect::<Vec<_>>()
+    };
+    let start = |b: &Browser| {
+        let rows = b.level().into_iter().flat_map(|l| &l.items);
+        let mut rows = rows.filter_map(|i| match i {
+            Item::Setting(s) if s.key == Key::ControlOnStart => Some(s.clone()),
+            _ => None,
+        });
+        rows.next().expect("the row is there")
+    };
+    me.on(|b| {
+        b.switch(Section::Settings);
+        b.set_settings_groups(true);
+        assert!(b.call_on_start().is_none(), "none unless it's picked");
+    });
+    assert_eq!(me.on(move |b| start(b)).display(), "None");
+    for a in addrs.clone() {
+        let to = a.clone();
+        let got = me.on(move |b| {
+            b.call_player(&a, CODE, "there");
+            call(b)
+        });
+        assert_eq!(got, to);
+    }
+    let both = [("Attic".to_string(), true), ("Kitchen".to_string(), true)];
+    assert_eq!(me.on(move |b| list(b)), both);
+
+    // Picked by where they are, and shown by name.
+    let row = me.on(move |b| start(b));
+    let Control::Choice { options, .. } = &row.control else {
+        panic!("{row:?}");
+    };
+    let shown: Vec<_> = options.iter().map(|o| o.1.clone()).collect();
+    let named = |n: &str, a: &str| format!("{n} - {a}");
+    assert_eq!(
+        shown,
+        [
+            "None".to_string(),
+            named("Attic", &addrs[1]),
+            named("Kitchen", &addrs[0])
+        ]
+    );
+    me.on(|b| b.change_setting(&Key::ControlOnStart, Change::Choose(2)));
+    assert_eq!(me.on(move |b| start(b)).display(), "Kitchen");
+    let saved = || Config::load_from(&me.config).unwrap().remote;
+    assert_eq!(saved().control_on_start.as_ref(), Some(&addrs[0]));
+    let there = me.on(move |b| {
+        let name = b.call_on_start();
+        (name, call(b))
+    });
+    assert_eq!(there, (Some("Kitchen".into()), addrs[0].clone()));
+    // That's the last one now.
+    let names = |r: &patina_core::config::RemoteConfig| {
+        r.players.iter().map(|p| p.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&saved()), ["Kitchen", "Attic"]);
+
+    // Off the list: no code, and nothing to start with.
+    let (gone, a) = (addrs[0].clone(), addrs[0].clone());
+    me.on(move |b| b.forget_player(&gone));
+    assert!(me.on(move |b| b.player_code(&a)).is_none());
+    assert_eq!(names(&saved()), ["Attic"]);
+    assert_eq!(saved().control_on_start, None);
+    assert_eq!(me.on(move |b| start(b)).display(), "None");
+    assert!(me.on(|b| b.call_on_start().is_none()));
 }

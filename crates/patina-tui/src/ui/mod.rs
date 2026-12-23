@@ -137,7 +137,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 }
                 InputPurpose::PlayerAddr => "Player to control: host or host:port",
                 InputPurpose::PlayerCode { .. } => {
-                    "Its code (Settings, Other devices, on that one)"
+                    "Its code (Settings, Remote control, on that one)"
                 }
                 InputPurpose::Sleep if app.snap.sleep.is_some() => {
                     "Sleep timer (empty turns it off)"
@@ -267,12 +267,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let names: Vec<String> = rows
                 .iter()
                 .map(|r| match r {
+                    PlayerRow::Found(p) if p.known => format!("{} [x]", pad(&p.label(), 43)),
                     PlayerRow::Found(p) => p.label(),
                     PlayerRow::Looking => "Looking for players…".to_string(),
                     PlayerRow::Type => "By address…".to_string(),
                 })
                 .collect();
-            let title = "Control another player. Enter picks";
+            let title = "Control another player. Enter picks, x forgets";
             draw_pick(f, app, area, title, &names, *selected, false);
         }
         Modal::PickRate {

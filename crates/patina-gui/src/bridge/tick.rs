@@ -91,7 +91,7 @@ impl State {
         if self.home.is_none() {
             self.sync_widget_colors(ui);
         }
-        self.other_devices_tick();
+        self.other_devices_tick(ui);
         for t in self.b.take_new_covers() {
             self.forget_cover(&t);
         }

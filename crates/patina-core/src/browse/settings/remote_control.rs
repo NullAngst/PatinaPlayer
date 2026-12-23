@@ -1,7 +1,10 @@
-//! Settings, Other devices: Snapcast, casting and remote control.
+//! Settings, Remote control: being controlled, and controlling another
+//! player.
 
 use super::*;
+use crate::config::KnownPlayer;
 use crate::control::name::device_name;
+use crate::control::named;
 
 pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     let Ctx {
@@ -9,7 +12,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     } = *c;
     let mut push = |group: &'static str, s: Setting| v.push((Some(group), s));
     push(
-        "Other devices",
+        "Remote control",
         Setting {
             disabled: None,
             key: Key::RemoteEnabled,
@@ -19,7 +22,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         },
     );
     push(
-        "Other devices",
+        "Remote control",
         Setting {
             disabled: None,
             key: Key::PlayerName,
@@ -32,7 +35,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         },
     );
     push(
-        "Other devices",
+        "Remote control",
         Setting {
             disabled: (!cfg.remote.enabled).then_some("Needs remote control on"),
             key: Key::RemoteCode,
@@ -49,7 +52,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         },
     );
     push(
-        "Other devices",
+        "Remote control",
         Setting {
             disabled: None,
             key: Key::ControlAnother,
@@ -58,8 +61,27 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             control: Control::Action("Find players"),
         },
     );
+    let start = cfg.remote.control_on_start.as_ref();
+    let players = cfg.remote.players.iter();
+    let at = players.clone().position(|p| Some(&p.addr) == start);
+    let label = |p: &KnownPlayer| (p.addr.clone(), named(&p.name, &p.addr));
     push(
-        "Other devices",
+        "Remote control",
+        Setting {
+            disabled: None,
+            key: Key::ControlOnStart,
+            label: "Control player on startup".into(),
+            help: "Starts remote control of the selected player when the app starts.",
+            control: Control::Choice {
+                options: std::iter::once((String::new(), "None".into()))
+                    .chain(players.map(label))
+                    .collect(),
+                index: at.map_or(0, |i| i + 1),
+            },
+        },
+    );
+    push(
+        "Remote control",
         Setting {
             disabled: (!cfg.remote.enabled).then_some("Needs remote control on"),
             key: Key::RemoteStream,
@@ -69,7 +91,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         },
     );
     push(
-        "Other devices",
+        "Remote control",
         Setting {
             disabled: None,
             key: Key::RemotePause,

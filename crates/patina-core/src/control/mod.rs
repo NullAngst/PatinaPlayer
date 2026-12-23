@@ -48,7 +48,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-pub use self::client::{Client, Found, discover};
+pub use self::client::{Client, Found, discover, named};
 pub use self::server::{App, Ask, Server, Waker};
 pub use crate::browse::far::{Cmd, Reply, Sync};
 
@@ -57,8 +57,8 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// ends: two that don't match say so, rather than half work. 1, which
 /// didn't say, had only play, pause and the like. 3 is encrypted. 4 can
 /// play on the controller. 5 has names people choose. 6 says how it looks,
-/// 8 with everything in Appearance.
-pub const API: u32 = 8;
+/// 8 with everything in Appearance. 9 has players remembered.
+pub const API: u32 = 9;
 
 /// What PatinaPlayer calls itself in a [`Hello`].
 const APP: &str = "PatinaPlayer";
@@ -69,6 +69,12 @@ pub const WRONG_CODE: &str = "wrong code";
 /// controls it meanwhile: two that controlled each other would go round in
 /// circles, and so would a longer ring.
 pub const BUSY: &str = "it's in remote control mode itself";
+/// Players that may control this one at once.
+pub const MAX_CONTROLLERS: usize = 5;
+/// What it says to one more.
+pub const FULL: &str = "five devices control it already";
+/// How a player that didn't answer is told from one that said no.
+pub(crate) const UNREACHED: &str = "can't reach";
 /// The most a player takes from someone who hasn't shown they have its
 /// code, or the other way round: half a key, or the message that shows it.
 const STRANGER_MAX: usize = 1024;

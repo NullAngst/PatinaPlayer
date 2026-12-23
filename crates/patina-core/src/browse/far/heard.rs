@@ -68,13 +68,14 @@ impl Browser {
     }
 
     /// Have the other player play here, if it's set to do that for whoever
-    /// starts controlling it.
+    /// starts controlling it: the first one, when there are more.
     pub(super) fn take_sound(&mut self) {
         let Some(f) = &mut self.far else { return };
         let me = f.link.me().clone();
         if std::mem::take(&mut f.arrived)
             && f.link.can_play()
             && self.config.remote.stream_to_controller
+            && self.controllers.first() == Some(&me)
             && self.casting().is_none()
         {
             self.cast_to(Some(me));

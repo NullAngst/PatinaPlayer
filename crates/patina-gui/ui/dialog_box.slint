@@ -3,11 +3,11 @@
 // one shows, and what's in it, comes from the Rust side.
 
 import { ListView } from "std-widgets.slint";
-import { Chip, PeekArea, Switch } from "controls.slint";
+import { Chip, PeekArea, Switch, Tip } from "controls.slint";
 import { Cover } from "cover.slint";
 import { Field, Pick, SmallField } from "fields.slint";
 import { RuleRow } from "smart_rules.slint";
-import { P } from "theme.slint";
+import { Icon, Icons, P, Ui } from "theme.slint";
 import { CoverPick, SmartRule } from "types.slint";
 
 export component DialogBox inherits Rectangle {
@@ -29,7 +29,10 @@ export component DialogBox inherits Rectangle {
     in property <string> dlg-code;
     callback dlg-edited(int, string);
     in property <bool> dlg-four-fields;
+    callback dlg-forget(int);
     in property <[string]> dlg-items;
+    // The first ones of those have an x that takes them off the list.
+    in property <int> dlg-known;
     in property <string> dlg-label1;
     in property <string> dlg-label2;
     in property <string> dlg-label3;
@@ -243,6 +246,7 @@ export component DialogBox inherits Rectangle {
                 height: min(root.dlg-items.length * 38px, 380px, root.scope-height - 180px);
                 for it[i] in root.dlg-items: Rectangle {
                     height: 38px;
+                    property <bool> known: i < root.dlg-known;
                     Rectangle {
                         y: 1px;
                         height: 36px;
@@ -250,7 +254,7 @@ export component DialogBox inherits Rectangle {
                         background: dta.has-hover ? P.raised : transparent;
                         pick := Text {
                             x: 12px;
-                            width: parent.width - 24px;
+                            width: parent.width - (known ? 56px : 24px);
                             text: it;
                             overflow: elide;
                             vertical-alignment: center;
@@ -261,6 +265,33 @@ export component DialogBox inherits Rectangle {
                             full: it;
                             cut: pick.preferred-width > pick.width + 0.5px;
                             tapped => { root.dlg-pick(i); }
+                        }
+                        // As high as the row, so a finger hits it.
+                        if known: Rectangle {
+                            x: parent.width - self.width;
+                            width: 40px;
+                            accessible-role: button;
+                            accessible-label: "Forget " + it;
+                            accessible-action-default => { root.dlg-forget(i); }
+                            Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 5px * P.round;
+                                border-width: 1px;
+                                border-color: fta.has-hover ? P.copper : P.border;
+                                Icon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    d: Icons.close;
+                                    size: 12px;
+                                    stroke: fta.has-hover ? P.copper : P.muted;
+                                }
+                            }
+                            fta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.dlg-forget(i); }
+                            }
+                            if !Ui.touch: Tooltip { Tip { text: "Forget this player"; } }
                         }
                     }
                 }

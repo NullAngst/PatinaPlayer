@@ -12,7 +12,7 @@ use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
 use super::name::{device_name, tidy};
 use super::sealed::{End, Keys, Pairing};
 use super::server::controller;
-use super::{BUSY, WRONG_CODE};
+use super::{BUSY, FULL, UNREACHED, WRONG_CODE};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
@@ -27,21 +27,26 @@ pub struct Found {
     pub name: String,
     /// "host:port".
     pub addr: String,
-    /// It didn't answer this time. It's the one controlled last.
-    pub last_time: bool,
+    /// Controlled before, and remembered with its code.
+    pub known: bool,
+    /// It answered this time.
+    pub here: bool,
 }
 
 impl Found {
     /// As a list of players has it: "Living room - 192.168.1.5:7373".
     pub fn label(&self) -> String {
-        let Found { name, addr, .. } = self;
-        let last = if self.last_time { " (last time)" } else { "" };
-        if name == addr {
-            // There's no name to say.
-            return format!("{addr}{last}");
-        }
-        format!("{name} - {addr}{last}")
+        let not = if self.here { "" } else { " (not found)" };
+        format!("{}{not}", named(&self.name, &self.addr))
     }
+}
+
+/// A player's name and where it is. There may be no name to say.
+pub fn named(name: &str, addr: &str) -> String {
+    if name == addr {
+        return addr.into();
+    }
+    format!("{name} - {addr}")
 }
 
 /// Players that announced themselves within `wait`, apart from the one
@@ -78,7 +83,8 @@ pub fn discover(wait: Duration, me: Option<&str>) -> Vec<Found> {
                 out.push(Found {
                     name: if name.is_empty() { addr.clone() } else { name },
                     addr,
-                    last_time: false,
+                    known: false,
+                    here: true,
                 });
             }
             Ok(_) => {}
@@ -185,7 +191,7 @@ impl Client {
     ) -> Result<Option<Vec<u8>>, String> {
         let r = r
             .send()
-            .map_err(|e| format!("can't reach {}: {}", self.addr(), root_cause(&e)))?;
+            .map_err(|e| format!("{UNREACHED} {}: {}", self.addr(), root_cause(&e)))?;
         if r.status() == reqwest::StatusCode::GONE {
             return Ok(None);
         }
@@ -250,8 +256,10 @@ impl Client {
         // Whether the codes were the same shows now, to both ends. Until
         // then this is a stranger, who gets nothing worth having.
         let me = say(&Hello::from(&self.name, &self.id))?;
-        self.through(&l, "POST /api/hello", &me, until, STRANGER_MAX)?
+        let (status, _) = self
+            .through(&l, "POST /api/hello", &me, until, STRANGER_MAX)?
             .ok_or_else(odd)?;
+        check(status)?;
         *line = Some(l.clone());
         Ok(l)
     }
@@ -424,6 +432,7 @@ fn check(status: u16) -> Result<(), String> {
         200..=299 => Ok(()),
         401 => Err(WRONG_CODE.into()),
         409 => Err(BUSY.into()),
+        423 => Err(FULL.into()),
         429 => Err("too many wrong codes: wait a minute".into()),
         s => Err(format!("it answered {s}")),
     }

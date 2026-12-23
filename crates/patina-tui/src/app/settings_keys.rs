@@ -89,7 +89,9 @@ impl App {
                 Control::Toggle(_) => self.change_setting(st.key, Change::Toggle),
                 // A long list opens as a list to pick from; a short one
                 // just steps.
-                Control::Choice { options, index } if options.len() > 3 => {
+                Control::Choice { options, index }
+                    if options.len() > 3 || st.key == SettingKey::ControlOnStart =>
+                {
                     self.modal = Modal::PickChoice {
                         title: format!("{}. Enter picks it", st.label),
                         key: st.key.clone(),

@@ -14,7 +14,7 @@ pub(super) fn draw_crossing(f: &mut Frame, app: &App, area: Rect, c: &Crossing) 
     } else {
         ("Exiting remote control", 1.0 - c.along())
     };
-    let lines = vec![
+    let mut lines = vec![
         Line::from(Span::styled(
             says,
             Style::default().fg(t.text).add_modifier(Modifier::BOLD),
@@ -28,6 +28,12 @@ pub(super) fn draw_crossing(f: &mut Frame, app: &App, area: Rect, c: &Crossing) 
             Style::default().fg(t.remote),
         )),
     ];
+    if c.waiting {
+        lines.push(Line::from(Span::styled(
+            "Any key stays on this device",
+            Style::default().fg(t.muted),
+        )));
+    }
     let h = (lines.len() as u16).min(area.height);
     let middle = Rect::new(area.x, area.y + (area.height - h) / 2, area.width, h);
     f.render_widget(Paragraph::new(lines).centered(), middle);

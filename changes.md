@@ -1,5 +1,17 @@
 # Changes
 
+2026.12.23 - Remote control: players remembered, one to start with, and five at once
+
+* Settings, Other devices is called Remote control now, since that's what is in it.
+* Control another player remembers every player you've controlled, the last one first, each with its code. The small x beside one takes it off the list (`x` in the terminal app). The one remembered before is on it. If a player has another address now, it's found again by its name.
+* Control player on startup, under that: pick a remembered player, and the app goes straight into controlling it when it starts, with "Starting remote control" on screen until it answers. It tries for 12 seconds, as long as remote control waits for a player that's out of touch, then stays on this device; a tap, a click or a key does so at once. Not when it's started with files to play. None by default.
+* Up to five devices can control a player at once, and a sixth is told so. There was room for two or three before their connections ran out. Each hears what the others do, and what one asked for (a search for DLNA servers, a page to sign in on) goes to that one only.
+* Stream to the controlling device plays on the first one that connected, not on whichever came when nothing else was playing there. Every connected device is in Play on, and two with the same name are numbered.
+* A device that stops controlling is off the Play on list at once, one whose app was closed or crashed within about a second, and one that lost the network after 6 seconds instead of 12. One that was only out of touch is back on it by itself; it used to be missing until it connected again.
+* Both devices need this version to control each other.
+
+Reasons for changes: requests to have one device always control another, and several control the same one.
+
 2026.12.23 - Remote control: the other player's theme, and bug fixes
 
 * While controlling another player, the window has all of that player's Appearance settings: theme, sidebar, cover backdrop and accent, Minimal UX and visualizer (the terminal, its theme). Changing them, on either device, shows on both right away, and so do the sidebar's own fold buttons and a click on the cover for the next visualizer. An Android phone's Material You colors come along too. On exit this device's own are back; nothing about them is changed or saved. The Drive screen comes up only while controlling an Android device, if it's on there.

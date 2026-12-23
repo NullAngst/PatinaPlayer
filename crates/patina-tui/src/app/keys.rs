@@ -5,10 +5,16 @@ use super::*;
 
 impl App {
     pub(super) fn key(&mut self, k: KeyEvent) {
-        self.crossing = None;
+        let waiting = self.crossing.take().is_some_and(|c| c.waiting);
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && matches!(k.code, KeyCode::Char('q') | KeyCode::Char('c')) {
             self.quit = true;
+            return;
+        }
+        if waiting {
+            // Any key: stay here after all.
+            self.b.hang_up();
+            self.toast = None;
             return;
         }
         if ctrl && k.code == KeyCode::Char('e') && matches!(self.modal, Modal::None) {
@@ -221,6 +227,11 @@ impl App {
                     KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
                     KeyCode::Down | KeyCode::Char('j') => {
                         selected = (selected + 1).min(rows.len().saturating_sub(1));
+                    }
+                    KeyCode::Char('x') | KeyCode::Delete => {
+                        if let Some(PlayerRow::Found(p)) = rows.get(selected) {
+                            self.b.forget_player(&p.addr);
+                        }
                     }
                     _ => {}
                 }

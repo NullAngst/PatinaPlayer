@@ -7,11 +7,12 @@ use std::time::Duration;
 use super::Browser;
 use super::settings::{Control, Key};
 use crate::cast::{Kind, Target};
-use crate::config;
+use crate::config::{self, KnownPlayer};
+use crate::control::Found;
 use crate::player::{Command, PlayState};
 
 /// How long a search of the network takes.
-const LOOK: Duration = Duration::from_secs(3);
+pub(super) const LOOK: Duration = Duration::from_secs(3);
 
 /// The sound went to a controller, and comes back when that's gone.
 pub(super) struct Lent {
@@ -68,9 +69,16 @@ impl Browser {
     /// sits at it.
     pub fn cast_label(&self, t: &Target) -> String {
         if self.is_me(t) {
-            format!("This device  ·  {}", t.name)
-        } else {
-            t.label()
+            return format!("This device  ·  {}", t.name);
+        }
+        // Two controllers can have the same name: number them.
+        let mut same = self.controllers.iter().filter(|c| c.name == t.name);
+        match same.position(|c| c == t) {
+            Some(n) if n > 0 => {
+                let name = format!("{} ({})", t.name, n + 1);
+                Target { name, ..t.clone() }.label()
+            }
+            _ => t.label(),
         }
     }
 
@@ -222,6 +230,13 @@ impl Browser {
                 ))?;
                 self.config.remote.stream_to_controller = *on;
             }
+            (Key::ControlOnStart, Control::Choice { options, index }) => {
+                let addr = options[*index].0.clone();
+                let mut remote = self.config.remote.clone();
+                remote.control_on_start = (!addr.is_empty()).then_some(addr);
+                w(config::set_players(&path, &remote))?;
+                self.config.remote = remote;
+            }
             (Key::RemotePause, Control::Toggle(on)) => {
                 w(config::set_value(
                     &path,
@@ -272,43 +287,33 @@ impl Browser {
         self.control_job.is_some()
     }
 
-    /// Players found to control, and the one controlled last if it
-    /// didn't answer this time.
-    pub fn players_found(&self) -> Vec<crate::control::Found> {
-        let mut v = self.control_found.clone();
-        let r = &self.config.remote;
-        if let Some(last) = &r.control
-            && !v.iter().any(|f| &f.addr == last)
-        {
-            let known = !r.control_name.is_empty();
-            v.push(crate::control::Found {
-                name: if known { &r.control_name } else { last }.clone(),
-                addr: last.clone(),
-                last_time: true,
-            });
-        }
-        v
-    }
-
-    /// The code saved for the player at `addr`, if it's the last one.
-    pub fn player_code(&self, addr: &str) -> Option<String> {
-        (self.config.remote.control.as_deref() == Some(addr)
-            && !self.config.remote.control_code.is_empty())
-        .then(|| self.config.remote.control_code.clone())
-    }
-
-    /// Remember the player controlled, its code and its name, for next time.
-    pub fn remember_player(&mut self, addr: &str, code: &str, name: &str) {
-        let path = self.config_path.clone();
-        let saved = config::set_value(&path, "remote", "control", addr)
-            .and_then(|_| config::set_value(&path, "remote", "control_code", code))
-            .and_then(|_| config::set_value(&path, "remote", "control_name", name));
-        if let Err(e) = saved {
-            self.error(format!("couldn't save to the config: {e}"));
-        }
-        self.config.remote.control = Some(addr.to_string());
-        self.config.remote.control_code = code.to_string();
-        self.config.remote.control_name = name.to_string();
+    /// Players to control: the ones from before, the last one first, and
+    /// then the others found.
+    pub fn players_found(&self) -> Vec<Found> {
+        let found = &self.control_found;
+        let known = &self.config.remote.players;
+        let at = |p: &KnownPlayer| found.iter().find(|f| f.addr == p.addr);
+        // One that isn't where it was, but here by name, has another
+        // address by now. Calling on it finds it there.
+        let moved = |p: &KnownPlayer| {
+            let new = |f: &&Found| f.name == p.name && known.iter().all(|k| k.addr != f.addr);
+            at(p).is_none().then(|| found.iter().find(new)).flatten()
+        };
+        let new = |f: &&Found| {
+            known
+                .iter()
+                .all(|p| p.addr != f.addr && moved(p) != Some(*f))
+        };
+        let before = known.iter().map(|p| {
+            let now = at(p).or_else(|| moved(p));
+            Found {
+                name: now.map_or(&p.name, |f| &f.name).clone(),
+                addr: p.addr.clone(),
+                known: true,
+                here: now.is_some() || self.players_looking(),
+            }
+        });
+        before.chain(found.iter().filter(new).cloned()).collect()
     }
 
     // ----- Every poll -----
@@ -357,7 +362,7 @@ impl Browser {
         let asks: Vec<_> = self.remote_asks.1.try_iter().collect();
         for a in asks {
             let (sync, to) = a.sync.unzip();
-            let r = self.answer(a.cmd, sync.unwrap_or_default());
+            let r = self.answer(a.cmd, sync.unwrap_or_default(), a.from);
             if let Some(to) = to {
                 let _ = to.send(r);
             }

@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use super::MAX_CONTROLLERS;
 use super::name::tidy;
 use super::sealed::{End, Keys, Pairing};
 use crate::locks::LockExt;
@@ -22,9 +23,12 @@ const MAX_SESSIONS: usize = 64;
 const SESSION: Duration = Duration::from_secs(600);
 /// A controller that's been quiet for this long is gone. Even with
 /// nothing going on it asks what's new more often.
-const GONE: Duration = Duration::from_secs(12);
+const GONE: Duration = Duration::from_secs(6);
 /// How long it has to come back with a new code.
 const RETURNS: Duration = Duration::from_secs(3);
+/// And with none of its connections open. It keeps one, so its app is
+/// closed, or starting over on a new one.
+const REOPENS: Duration = Duration::from_secs(1);
 /// How long to wait for a pairing's first message.
 const FIRST: Duration = Duration::from_secs(20);
 
@@ -42,8 +46,8 @@ struct Session {
     ip: IpAddr,
     standing: Standing,
     last: Instant,
-    /// The controller's id, once it has said who it is.
-    who: Option<String>,
+    /// The controller's id and name, once it has said who it is.
+    who: Option<(String, String)>,
 }
 
 /// A player controlling this one. Not a [`Session`]: it can have a few,
@@ -52,6 +56,17 @@ struct Controller {
     id: String,
     name: String,
     last: Instant,
+    /// Its last connection closed: it holds no place another one needs.
+    leaving: bool,
+}
+
+impl Controller {
+    /// Gone, unless something comes from it `within` that.
+    fn wait_only(&mut self, within: Duration) {
+        if let Some(t) = Instant::now().checked_sub(GONE - within) {
+            self.last = self.last.min(t);
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,6 +86,8 @@ pub struct Door {
     sessions: Mutex<HashMap<String, Session>>,
     /// Who's controlling this player, in the order they came.
     controllers: Mutex<Vec<Controller>>,
+    /// How many connections each has open.
+    lines: Mutex<HashMap<String, usize>>,
 }
 
 impl Door {
@@ -80,6 +97,7 @@ impl Door {
             guards: Mutex::default(),
             sessions: Mutex::default(),
             controllers: Mutex::default(),
+            lines: Mutex::default(),
         }
     }
 
@@ -92,41 +110,89 @@ impl Door {
         self.sessions.locked().clear();
         self.guards.locked().clear();
         // Whoever knows the new one, having asked for it, pairs again.
-        let soon = Instant::now().checked_sub(GONE - RETURNS);
         for c in self.controllers.locked().iter_mut() {
-            c.last = soon.map_or(c.last, |t| c.last.min(t));
+            c.wait_only(RETURNS);
         }
     }
 
     /// The controller at the other end of pairing `id` says who it is.
-    pub fn introduce(&self, id: &str, who: &str, name: &str) {
-        if who.is_empty() {
-            return;
+    /// False if there's no room for it.
+    pub fn introduce(&self, id: &str, who: &str, name: &str) -> bool {
+        if let Some(s) = self.sessions.locked().get_mut(id)
+            && !who.is_empty()
+        {
+            // It ends up on a screen, which may be a terminal.
+            s.who = Some((who.to_string(), tidy(name)));
         }
-        let mut all = self.sessions.locked();
-        let Some(s) = all.get_mut(id) else { return };
-        s.who = Some(who.to_string());
+        self.heard_from(id)
+    }
+
+    /// Something came from the controller at the other end of pairing
+    /// `id`: it's here, or here again after it was quiet for long. False if
+    /// its place is taken.
+    pub fn heard_from(&self, id: &str) -> bool {
+        let all = self.sessions.locked();
+        let Some((who, name)) = all.get(id).and_then(|s| s.who.as_ref()) else {
+            return true;
+        };
         let mut here = self.controllers.locked();
-        // Or it paired again, and keeps its place.
-        if !here.iter().any(|c| c.id == who) {
+        here.retain(|c| c.id == *who || c.last.elapsed() < GONE);
+        let last = Instant::now();
+        // Having paired again, it keeps its place.
+        if let Some(c) = here.iter_mut().find(|c| c.id == *who) {
+            c.last = last;
+            c.leaving = false;
+            return true;
+        }
+        if here.len() >= MAX_CONTROLLERS
+            && let Some(i) = here.iter().position(|c| c.leaving)
+        {
+            here.remove(i);
+        }
+        let room = here.len() < MAX_CONTROLLERS;
+        if room {
             here.push(Controller {
-                id: who.to_string(),
-                // It ends up on a screen, which may be a terminal.
-                name: tidy(name),
-                last: Instant::now(),
+                id: who.clone(),
+                name: name.clone(),
+                last,
+                leaving: false,
             });
         }
+        room
     }
 
     /// The controller at the other end of pairing `id`.
     pub fn who(&self, id: &str) -> Option<String> {
-        self.sessions.locked().get(id)?.who.clone()
+        let all = self.sessions.locked();
+        all.get(id)?.who.as_ref().map(|(who, _)| who.clone())
     }
 
     /// The controller at the other end of pairing `id` is done.
     pub fn leave(&self, id: &str) {
-        if let Some(who) = self.sessions.locked().remove(id).and_then(|s| s.who) {
+        if let Some((who, _)) = self.sessions.locked().remove(id).and_then(|s| s.who) {
             self.controllers.locked().retain(|c| c.id != who);
+        }
+    }
+
+    /// The controller `who` has one more connection open.
+    pub fn picked_up(&self, who: &str) {
+        *self.lines.locked().entry(who.to_string()).or_default() += 1;
+    }
+
+    /// And one less. With none left it's gone, rather than only quiet.
+    pub fn hung_up(&self, who: &str) {
+        let mut lines = self.lines.locked();
+        if let Some(n) = lines.get_mut(who) {
+            *n -= 1;
+            if *n > 0 {
+                return;
+            }
+        }
+        lines.remove(who);
+        let mut here = self.controllers.locked();
+        if let Some(c) = here.iter_mut().find(|c| c.id == who) {
+            c.wait_only(REOPENS);
+            c.leaving = true;
         }
     }
 
@@ -237,12 +303,6 @@ impl Door {
         // Not there if the code changed just now, and then it stays out.
         let Some(s) = all.get_mut(id) else { return };
         s.last = Instant::now();
-        if let Some(who) = &s.who {
-            let mut here = self.controllers.locked();
-            if let Some(c) = here.iter_mut().find(|c| c.id == *who) {
-                c.last = s.last;
-            }
-        }
         if s.standing != Standing::Proved {
             s.standing = Standing::Proved;
             if let Some(v) = self.guards.locked().get_mut(&s.ip) {
@@ -289,7 +349,7 @@ mod tests {
 
         // One of them is heard from.
         quiet_for(&d, GONE - Duration::from_secs(1));
-        d.proved(&again);
+        assert!(d.heard_from(&again));
         quiet_for(&d, Duration::from_secs(2));
         assert_eq!(here(&d), ["a"]);
         d.leave(&again);
@@ -297,6 +357,50 @@ mod tests {
 
         // A stranger isn't one.
         d.introduce("no such pairing", "c", "C");
+        assert!(here(&d).is_empty());
+    }
+
+    #[test]
+    fn theres_room_for_five() {
+        let d = Door::new("1");
+        let all: Vec<_> = ["a", "b", "c", "d", "e"].map(|w| come(&d, w)).into();
+        let late = come(&d, "f");
+        assert_eq!(here(&d), ["a", "b", "c", "d", "e"]);
+        assert!(!d.heard_from(&late) && d.heard_from(&all[4]));
+        // One is quiet for too long, and the next one has its place.
+        d.controllers.locked()[1].wait_only(Duration::ZERO);
+        assert!(d.heard_from(&late));
+        assert_eq!(here(&d), ["a", "c", "d", "e", "f"]);
+        assert!(!d.heard_from(&all[1]), "it can't come back now");
+        d.leave(&late);
+        assert!(d.heard_from(&all[1]), "or it can");
+        assert_eq!(here(&d), ["a", "c", "d", "e", "b"]);
+        // One that has closed its connections doesn't keep another out.
+        d.picked_up("c");
+        d.hung_up("c");
+        assert_eq!(here(&d).len(), 5);
+        come(&d, "g");
+        assert_eq!(here(&d), ["a", "d", "e", "b", "g"]);
+    }
+
+    /// Its app was closed, or stopped, without a goodbye.
+    #[test]
+    fn with_its_connections_closed_its_gone() {
+        let d = Door::new("1");
+        let a = come(&d, "a");
+        d.picked_up("a");
+        d.picked_up("a");
+        d.hung_up("a");
+        quiet_for(&d, REOPENS);
+        assert_eq!(here(&d), ["a"], "it has another");
+        d.hung_up("a");
+        assert_eq!(here(&d), ["a"], "it may be back in a moment");
+        d.picked_up("a");
+        assert!(d.heard_from(&a));
+        quiet_for(&d, REOPENS);
+        assert_eq!(here(&d), ["a"]);
+        d.hung_up("a");
+        quiet_for(&d, REOPENS);
         assert!(here(&d).is_empty());
     }
 

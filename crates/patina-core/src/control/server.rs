@@ -13,7 +13,10 @@ use serde::Serialize;
 use super::door::Door;
 use super::envelope::{SEALED, pack_answer, unpack_request};
 use super::sealed::Keys;
-use super::{BUSY, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync, WRONG_CODE};
+use super::{
+    BUSY, Cmd, FULL, Hello, IDLE, MAX_CONTROLLERS, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync,
+    WRONG_CODE,
+};
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
 use crate::cast::{Kind, Target};
@@ -26,6 +29,8 @@ pub struct Ask {
     pub cmd: Option<Cmd>,
     /// What to answer, and where to.
     pub sync: Option<(Sync, Sender<Reply>)>,
+    /// The controller that asks, by its id.
+    pub from: String,
 }
 
 /// Rouses the app when there's something for it in [`App::asks`]. A front
@@ -61,8 +66,9 @@ pub struct App {
 }
 
 /// Connections at once. A controller keeps up to six open: for commands,
-/// for news, for the sound, for the visualizer and two for covers.
-const MAX_CONNS: usize = 16;
+/// for news, for the sound, for the visualizer and two for covers. With
+/// some left for whoever is only looking.
+const MAX_CONNS: usize = 6 * MAX_CONTROLLERS + 6;
 /// The biggest body: a cover someone picked, or a long list of songs for
 /// a playlist. Only taken from whoever has the code.
 const BODY_MAX: usize = 48 << 20;
@@ -87,13 +93,34 @@ impl ServerCtx {
     }
 
     /// The same, and wait for its answer.
-    fn ask(&self, cmd: Option<Cmd>, sync: Sync) -> Option<Reply> {
+    fn ask(&self, cmd: Option<Cmd>, sync: Sync, from: String) -> Option<Reply> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.tell(Ask {
             cmd,
             sync: Some((sync, tx)),
+            from,
         });
         rx.recv_timeout(ANSWER).ok()
+    }
+}
+
+/// A connection of a controller's, for as long as it's open. See
+/// [`Door::hung_up`].
+struct Line<'a> {
+    door: &'a Door,
+    who: String,
+}
+
+impl<'a> Line<'a> {
+    fn new(door: &'a Door, who: String) -> Self {
+        door.picked_up(&who);
+        Self { door, who }
+    }
+}
+
+impl Drop for Line<'_> {
+    fn drop(&mut self) {
+        self.door.hung_up(&self.who);
     }
 }
 
@@ -249,6 +276,7 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
     // Someone who hasn't shown they have the code doesn't get to hold a
     // place for long.
     let mut patience = DEADLINE;
+    let mut line = None;
     while conn.wait(patience, &ctx.stop) {
         let Some(mut req) = conn.head() else { return };
         let answer = match req.path.as_str() {
@@ -272,7 +300,11 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
                         if conn.body(&mut req, max).is_none() {
                             return;
                         }
-                        unseal(std::mem::take(&mut req.body), &id, &keys, proved, ctx)
+                        let answer = unseal(std::mem::take(&mut req.body), &id, &keys, proved, ctx);
+                        if line.is_none() {
+                            line = ctx.door.who(&id).map(|w| Line::new(&ctx.door, w));
+                        }
+                        answer
                     }
                 }
             }
@@ -349,12 +381,15 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
     if ctx.app.away.load(Ordering::Relaxed) && req.path != "/api/hello" {
         return text("409 Conflict", BUSY);
     }
+    let full = || text("423 Locked", FULL);
+    if !ctx.door.heard_from(id) {
+        return full();
+    }
+    let from = || ctx.door.who(id).unwrap_or_default();
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/api/hello") => match serde_json::from_slice::<Hello>(&req.body) {
-            Ok(who) => {
-                ctx.door.introduce(id, &who.id, &who.name);
-                json(&Hello::from(&ctx.name.locked(), ""))
-            }
+            Ok(who) if !ctx.door.introduce(id, &who.id, &who.name) => full(),
+            Ok(_) => json(&Hello::from(&ctx.name.locked(), "")),
             Err(e) => bad(e),
         },
         ("POST", "/api/bye") => {
@@ -364,7 +399,7 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
             json(&serde_json::json!({ "ok": true }))
         }
         ("POST", "/api/state") => match serde_json::from_slice::<Sync>(&req.body) {
-            Ok(sync) => reply(ctx.ask(None, sync)),
+            Ok(sync) => reply(ctx.ask(None, sync, from())),
             Err(e) => bad(e),
         },
         ("POST", "/api/cmd") => {
@@ -382,10 +417,14 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
                 None => Some(cmd),
             };
             if let Some(sync) = sync {
-                return reply(ctx.ask(cmd, sync));
+                return reply(ctx.ask(cmd, sync, from()));
             }
             if cmd.is_some() {
-                ctx.tell(Ask { cmd, sync: None });
+                ctx.tell(Ask {
+                    cmd,
+                    sync: None,
+                    from: from(),
+                });
             }
             json(&serde_json::json!({ "ok": true }))
         }

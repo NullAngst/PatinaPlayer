@@ -182,10 +182,12 @@ It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` o
 - **Listening to Snapcast**: the Snapcast page also lists the snapserver's streams (all but Patina's own). Listen here plays one on this device and puts it in Radio as a station, `snapcast://host:1704/<stream>`, to come back to. PatinaPlayer connects as one more snapclient and plays what the server sends: FLAC, Ogg, PCM or Opus. It doesn't keep in step with the rooms the way a real snapclient does, so it runs about a buffer's length (a second, by default) ahead of them, and Snapweb's volume for it does nothing; the app's own volume does. It shows in Snapweb as "<your machine> (PatinaPlayer)" and never in PatinaPlayer's own room list, so it can't end up playing itself. Playing to a snapserver and listening to it at once would loop the sound, so Listen here stops playing to that one first. Icecast is the other way round from Snapcast: an Icecast server is something you listen to, so it's under Sources.
 - **Snapcast rooms**: the Snapcast page lists the snapclients the snapserver knows. Turn one on and PatinaPlayer plays in that room, with nothing else changing: a room that shares a Snapcast group with others is moved into a group of its own first, so the others keep what they were playing. Turning it off puts it back on the stream it had. If the snapserver has no stream but Patina's, PatinaPlayer adds a silent one called "Patina-idle" (a TCP source on port 4954 that nothing sends to) and parks the room there, so its own volume and mute stay as they were. Like the Patina stream, it lasts until the snapserver restarts. Each room has its own volume there too. Turning the first room on starts playing on that snapserver if PatinaPlayer isn't already. It all goes through the snapserver's control API (`Group.SetClients`, `Group.SetStream`, `Client.SetVolume`).
 - **Remote control**: run the whole app on another device from here: its library, playlists, radio, queue, EQ and settings. It takes on that player's Appearance settings, at this window's own size. A phone, a desktop window and a terminal can each control any of the others.
-  - To start, turn on Remote control in Settings, Other devices on the player to be controlled. On the other device, pick Control another player in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. The code is kept for next time. Both need the same version of remote control, and it says so if one has to be updated.
+  - To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control another player in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
+  - Control player on startup picks a remembered player to control as soon as the app starts. If it doesn't answer within 12 seconds, or you tap or press a key, the app stays on this device.
   - While it lasts, the sidebar says "remote" and every page says which player it's for. **Exit remote control**, at the bottom of the sidebar (Ctrl+X in the terminal app), brings back this device's own.
   - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
   - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
+  - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
   - Player name is what a player is called on other devices. New code shuts out whoever had the old one.
 
 ### The desktop
@@ -451,9 +453,11 @@ port = 7373
 code = ""                # made up when you first turn it on
 stream_to_controller = false    # play on the device that controls this one
 pause_when_controlling = false  # pause its own music while it controls another
-control = ""             # the player this one last controlled, its code and its name
-control_code = ""
-control_name = ""
+control_on_start = ""    # control this one when the app starts: the address of a player below
+# [[remote.player]]      # the players this one has controlled; the app keeps this list
+# name = "Living room"
+# addr = "192.168.1.5:7373"
+# code = "12345678"
 
 [network]
 ca_file = ""             # a PEM file of your own CA, trusted on top of the system's

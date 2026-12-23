@@ -96,11 +96,15 @@ code = ""
 stream_to_controller = false
 # Pause this one's own music while it controls another player.
 pause_when_controlling = false
-# The player this one last controlled, its code and its name. Set from the
-# app.
-control = ""
-control_code = ""
-control_name = ""
+# Control another player as soon as the app starts: the address of one of
+# those below. Empty for none.
+control_on_start = ""
+# The players this one has controlled, the last one first, to pick again
+# without their code. The app keeps this list.
+# [[remote.player]]
+# name = "Living room"
+# addr = "192.168.1.5:7373"
+# code = "12345678"
 
 [network]
 # A PEM file with your own certificate authority, for servers whose HTTPS

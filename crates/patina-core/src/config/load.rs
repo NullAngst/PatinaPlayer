@@ -432,6 +432,23 @@ impl Config {
             remote: {
                 use crate::control::name::tidy;
                 let r = raw.remote.unwrap_or_default();
+                let before = r.control.map(|addr| RawPlayer {
+                    name: r.control_name.unwrap_or_default(),
+                    addr,
+                    code: r.control_code.unwrap_or_default(),
+                });
+                let mut players: Vec<KnownPlayer> = Vec::new();
+                for p in r.player.into_iter().chain(before) {
+                    let (addr, name) = (p.addr.trim().to_string(), tidy(&p.name));
+                    if addr.is_empty() || players.iter().any(|q| q.addr == addr) {
+                        continue;
+                    }
+                    players.push(KnownPlayer {
+                        name: if name.is_empty() { addr.clone() } else { name },
+                        addr,
+                        code: p.code.trim().to_string(),
+                    });
+                }
                 RemoteConfig {
                     enabled: r.enabled.unwrap_or(false),
                     name: tidy(&r.name.unwrap_or_default()),
@@ -439,12 +456,11 @@ impl Config {
                     code: r.code.unwrap_or_default().trim().to_string(),
                     stream_to_controller: r.stream_to_controller.unwrap_or(false),
                     pause_when_controlling: r.pause_when_controlling.unwrap_or(false),
-                    control: r
-                        .control
+                    control_on_start: r
+                        .control_on_start
                         .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty()),
-                    control_code: r.control_code.unwrap_or_default().trim().to_string(),
-                    control_name: tidy(&r.control_name.unwrap_or_default()),
+                        .filter(|s| players.iter().any(|p| p.addr == *s)),
+                    players,
                 }
             },
             network: {

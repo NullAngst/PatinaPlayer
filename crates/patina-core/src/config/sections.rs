@@ -37,11 +37,19 @@ pub struct RemoteConfig {
     pub stream_to_controller: bool,
     /// While this one controls another, what it plays itself waits.
     pub pause_when_controlling: bool,
-    /// The player this one controlled last, "host:port", its code, and
-    /// what it was called.
-    pub control: Option<String>,
-    pub control_code: String,
-    pub control_name: String,
+    /// The players this one has controlled, the last one first.
+    pub players: Vec<KnownPlayer>,
+    /// The one of them to control when the app starts, by its address.
+    pub control_on_start: Option<String>,
+}
+
+/// A player this one has controlled, to pick again without its code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownPlayer {
+    pub name: String,
+    /// "host:port".
+    pub addr: String,
+    pub code: String,
 }
 
 impl RemoteConfig {
@@ -67,9 +75,8 @@ impl Default for RemoteConfig {
             code: String::new(),
             stream_to_controller: false,
             pause_when_controlling: false,
-            control: None,
-            control_code: String::new(),
-            control_name: String::new(),
+            players: Vec::new(),
+            control_on_start: None,
         }
     }
 }
