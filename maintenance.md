@@ -207,7 +207,6 @@ Once in a while, after a release:
 
 ## 8. Things that age on their own
 
-- `spake2`, which the remote control pairs with, still uses `curve25519-dalek` 4. RUSTSEC-2026-0620 is about that, but only in a build with nightly Rust, on a processor with AVX-512. Ours are built with stable. When `spake2` 0.5 is out, move to it.
 - The bundled fonts in `crates/patina-gui/ui/fonts/`. Check Inter and JetBrains Mono for new releases once a year. They're drop-in replacements.
 - The AppImage's minimum glibc follows the runner. When `ubuntu-24.04` is retired, move both workflows to the next LTS and update the glibc line in the README.
 - `changes.md`: add an entry for every update, in the same format as the ones there.
