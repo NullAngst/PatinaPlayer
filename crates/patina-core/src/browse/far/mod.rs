@@ -14,8 +14,11 @@
 //! - [`calls`]: what can be asked for.
 //! - [`answer`]: the controlled player doing it, and saying what changed.
 //! - [`mirror`]: the controller's copy, and sending the calls.
-//! - [`calling`]: connecting to a player in the first place.
+//! - [`controlled`]: letting others in, and who's there.
+//! - [`finding`]: the players there are to control.
+//! - [`calling`]: connecting to one of them.
 //! - [`heard`]: the other player playing on this device.
+//! - [`remote_settings`]: the settings for all of this.
 //! - [`crate::control`]: getting it across the network, as commands to
 //!   the same small HTTP server that takes play, pause and skip.
 //!
@@ -73,8 +76,11 @@ macro_rules! far_look {
 pub(super) mod answer;
 mod calling;
 mod calls;
+mod controlled;
+mod finding;
 mod heard;
 pub(super) mod mirror;
+mod remote_settings;
 
 pub use answer::Answering;
 pub(super) use calling::Call;
@@ -186,6 +192,9 @@ pub struct LevelNews {
     pub rev: u64,
     /// None when the controller said it still has them.
     pub items: Option<Vec<Item>>,
+    /// Or only these changed in the ones it shows, by their places: after
+    /// each song, one play count in a list of 80,000.
+    pub changed: Vec<(usize, Item)>,
     pub pick: Picked,
 }
 

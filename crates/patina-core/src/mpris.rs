@@ -354,6 +354,10 @@ impl PlayerIface {
             .filter(|u| u.scheme() == "file")
             .and_then(|u| u.to_file_path().ok())
             .ok_or_else(|| zbus::fdo::Error::NotSupported("only file:// URIs".into()))?;
+        if self.shared.heard.locked().is_elsewhere() {
+            let why = "another device's player has the sound";
+            return Err(zbus::fdo::Error::NotSupported(why.into()));
+        }
         self.send(Command::SetQueue {
             paths: vec![path],
             start: 0,

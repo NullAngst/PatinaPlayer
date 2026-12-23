@@ -25,6 +25,10 @@ use crate::track::TrackInfo;
 pub enum DecodeError {
     #[error("{0}")]
     Ffmpeg(#[from] ffmpeg::Error),
+    #[error("{0}")]
+    File(#[from] std::io::Error),
+    #[error("that address has a character in it that no address can have")]
+    Address,
     #[error("no audio stream in file")]
     NoAudio,
     #[error("unsupported sample format {0:?}")]
@@ -125,46 +129,66 @@ pub struct Source {
 /// nothing downstream knows what to do with a 24-channel file.
 pub const MAX_CHANNELS: u16 = 8;
 
+/// Have FFmpeg open a file. Its wrapper only takes a name that's text, and
+/// panics at any other. A file can have one that isn't (from an old disk,
+/// say), so that's opened here and read through.
+pub(crate) fn file_input(path: &Path) -> Result<ffmpeg::format::context::Input, DecodeError> {
+    init_ffmpeg();
+    if let Some(name) = path.to_str().filter(|n| !n.contains('\0')) {
+        return Ok(ffmpeg::format::input(name)?);
+    }
+    let file = std::io::BufReader::new(std::fs::File::open(path)?);
+    let io = ffmpeg::format::context::StreamIo::from_read_seek(file)?;
+    // For its extension, which helps to tell the format.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let input = ffmpeg::format::input_from_stream_with_interrupt(io, Some(&*name), None, || false)?;
+    Ok(input)
+}
+
 impl Source {
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
-        Self::open_with(&path.to_string_lossy(), OpenOptions::default())
+        Self::open_file(path, OpenOptions::default())
+    }
+
+    /// Open a file, whatever its name.
+    pub fn open_file(path: &Path, opts: OpenOptions) -> Result<Self, DecodeError> {
+        Self::from_input(file_input(path)?, path, opts)
     }
 
     /// Open a file path or a URL. Network sources get FFmpeg's reconnect,
     /// a read timeout and, for live streams, ICY metadata.
     pub fn open_with(loc: &str, opts: OpenOptions) -> Result<Self, DecodeError> {
+        if !is_network(loc) {
+            return Self::open_file(Path::new(loc), opts);
+        }
+        // From a radio playlist, it can be anything. The FFmpeg wrapper
+        // panics at this one.
+        if loc.contains('\0') {
+            return Err(DecodeError::Address);
+        }
         init_ffmpeg();
-        let input = if is_network(loc) {
-            let mut d = ffmpeg::Dictionary::new();
-            d.set("user_agent", crate::version::USER_AGENT);
-            // Read stall timeout, in microseconds.
-            d.set("rw_timeout", "15000000");
-            d.set("reconnect", "1");
-            d.set("reconnect_on_network_error", "1");
-            d.set("reconnect_delay_max", "10");
-            // Android's Mbed TLS has no CA store of its own.
-            if let Some(ca) = crate::net::ffmpeg_ca_file() {
-                d.set("ca_file", ca);
-            }
-            if opts.live {
-                d.set("icy", "1");
-                d.set("reconnect_streamed", "1");
-            }
-            let abort = opts.abort.clone();
-            ffmpeg::format::input_with_interrupt_and_dictionary(
-                loc,
-                move || abort.as_ref().is_some_and(|a| a.load(Ordering::Relaxed)),
-                d,
-            )?
-        } else {
-            ffmpeg::format::input(loc)?
-        };
-        let path = if is_network(loc) {
-            Path::new("")
-        } else {
-            Path::new(loc)
-        };
-        Self::from_input(input, path, opts)
+        let mut d = ffmpeg::Dictionary::new();
+        d.set("user_agent", crate::version::USER_AGENT);
+        // Read stall timeout, in microseconds.
+        d.set("rw_timeout", "15000000");
+        d.set("reconnect", "1");
+        d.set("reconnect_on_network_error", "1");
+        d.set("reconnect_delay_max", "10");
+        // Android's Mbed TLS has no CA store of its own.
+        if let Some(ca) = crate::net::ffmpeg_ca_file() {
+            d.set("ca_file", ca);
+        }
+        if opts.live {
+            d.set("icy", "1");
+            d.set("reconnect_streamed", "1");
+        }
+        let abort = opts.abort.clone();
+        let input = ffmpeg::format::input_with_interrupt_and_dictionary(
+            loc,
+            move || abort.as_ref().is_some_and(|a| a.load(Ordering::Relaxed)),
+            d,
+        )?;
+        Self::from_input(input, Path::new(""), opts)
     }
 
     /// Open from a reader, like a song that's still downloading. `name`
@@ -869,6 +893,14 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One from a radio playlist full of junk.
+    #[test]
+    fn an_odd_address_is_an_error() {
+        for loc in ["http://x/\0", "\0", "/tmp/\0.flac"] {
+            assert!(Source::open_with(loc, OpenOptions::default()).is_err());
+        }
+    }
 
     #[test]
     fn icy_titles() {

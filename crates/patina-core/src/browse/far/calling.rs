@@ -8,9 +8,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, SendError, bounded};
 
 use super::Browser;
-use super::Section;
 use crate::browse::cast::LOOK;
-use crate::config::{self, KnownPlayer};
+use crate::config::KnownPlayer;
 use crate::control::link::{Connected, LOST, connect};
 use crate::control::{BUSY, Found, UNREACHED, WRONG_CODE, discover};
 
@@ -209,52 +208,5 @@ impl Browser {
             super::super::lastfm::open_url(&url);
         }
         far.far_over()
-    }
-
-    // ----- The ones it knows -----
-
-    /// The code of the player at `addr`, if it was controlled before.
-    pub fn player_code(&self, addr: &str) -> Option<String> {
-        let p = self.config.remote.players.iter().find(|p| p.addr == addr)?;
-        (!p.code.is_empty()).then(|| p.code.clone())
-    }
-
-    /// Remember a player controlled, for next time.
-    pub(in crate::browse) fn remember_player(&mut self, addr: &str, code: &str, name: &str) {
-        let r = &mut self.config.remote;
-        // The same one can have another code or name now, or another
-        // address.
-        let same = |p: &KnownPlayer| p.addr == addr || (p.code == code && p.name == name);
-        let start = r.control_on_start.as_ref();
-        if r.players.iter().any(|p| same(p) && Some(&p.addr) == start) {
-            r.control_on_start = Some(addr.into());
-        }
-        r.players.retain(|p| !same(p));
-        r.players.insert(
-            0,
-            KnownPlayer {
-                name: name.into(),
-                addr: addr.into(),
-                code: code.into(),
-            },
-        );
-        self.save_players();
-    }
-
-    /// Forget the player at `addr`, and its code.
-    pub fn forget_player(&mut self, addr: &str) {
-        let r = &mut self.config.remote;
-        r.players.retain(|p| p.addr != addr);
-        r.control_on_start.take_if(|a| a == addr);
-        self.save_players();
-    }
-
-    fn save_players(&mut self) {
-        if let Err(e) = config::set_players(&self.config_path, &self.config.remote) {
-            self.error(format!("couldn't save to the config: {e}"));
-        }
-        self.control_generation += 1;
-        // The one to start with is picked from them.
-        self.refresh_or_stale(Section::Settings);
     }
 }

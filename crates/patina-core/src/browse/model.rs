@@ -304,7 +304,11 @@ impl JobRow {
         if self.active {
             return match self.total {
                 Some(t) if t > 0 => {
-                    format!("{}% of {}", (self.done * 100 / t).min(100), fmt_bytes(t))
+                    format!(
+                        "{}% of {}",
+                        (self.done.saturating_mul(100) / t).min(100),
+                        fmt_bytes(t)
+                    )
                 }
                 _ => format!("{} so far", fmt_bytes(self.done)),
             };
@@ -424,6 +428,9 @@ pub struct Level {
     /// Changes whenever `items` does, so a frontend that keeps rows built
     /// from them (the GUI) can tell when to build them again.
     pub rev: u64,
+    /// How `rev` came about, when it was a few rows changing where they
+    /// are: the one before it, and their places.
+    pub(super) touched: Option<(u64, Vec<usize>)>,
 }
 
 /// A new value for [`Level::rev`], different from every one before.
@@ -443,6 +450,7 @@ impl Level {
             marked: Default::default(),
             anchor: None,
             rev: next_rev(),
+            touched: None,
         }
     }
 
@@ -452,6 +460,7 @@ impl Level {
         let key = self.selected_item().map(Item::key);
         self.items = items;
         self.rev = next_rev();
+        self.touched = None;
         if !self.marked.is_empty() {
             let keys: std::collections::HashSet<String> =
                 self.items.iter().map(Item::key).collect();
@@ -461,6 +470,12 @@ impl Level {
             self.selected = i;
         }
         self.selected = self.snap(self.selected, 1);
+    }
+
+    /// The rows at `places` were changed where they are.
+    pub(super) fn touch(&mut self, places: Vec<usize>) {
+        let before = std::mem::replace(&mut self.rev, next_rev());
+        self.touched = Some((before, places));
     }
 
     pub fn is_marked(&self, index: usize) -> bool {
@@ -542,6 +557,8 @@ pub struct SettingsState<'a> {
     pub outputs: &'a [crate::audio::output::OutDevice],
     /// The remote control's port while other players can control this one.
     pub remote_port: Option<u16>,
+    /// The players controlling this one.
+    pub controllers: &'a [crate::cast::Target],
     pub snap: super::settings::SnapLive,
     /// Settings groups that are open; the rest are folded.
     pub open_groups: &'a std::collections::HashSet<String>,
@@ -681,6 +698,7 @@ pub fn build(ctx: &Ctx, source: &Source) -> Result<(String, Vec<Item>), String> 
                     listenbrainz: st.listenbrainz.clone(),
                     outputs: st.outputs.to_vec(),
                     remote_port: st.remote_port,
+                    controllers: st.controllers.to_vec(),
                     snap: st.snap.clone(),
                 },
             );

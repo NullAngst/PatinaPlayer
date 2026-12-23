@@ -1,14 +1,15 @@
 //! Who gets in: pairing with whoever has the code, and turning away
-//! whoever is guessing it.
+//! whoever is guessing it, or was shown out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use super::MAX_CONTROLLERS;
 use super::name::tidy;
 use super::sealed::{End, Keys, Pairing};
+use super::{FULL, MAX_CONTROLLERS, SHOWN_OUT};
 use crate::locks::LockExt;
 
 /// Wrong codes one address gets in a minute.
@@ -16,6 +17,10 @@ const MAX_MISSES: u32 = 10;
 /// And everyone together. One computer can have thousands of addresses on
 /// a big network: at this, trying every code takes nearly two years.
 const ALL_MISSES: u32 = 100;
+/// Connections one address may have open before it has shown on them that
+/// it has the code. Without this, anyone on the network could hold every
+/// one there is, by opening them and saying nothing.
+const MAX_STRANGERS: usize = 8;
 /// Pairings kept. A controller has one.
 const MAX_SESSIONS: usize = 64;
 /// How long one is kept after its last message. The controller pairs
@@ -69,6 +74,58 @@ impl Controller {
     }
 }
 
+/// How many connections each has open.
+struct Tally<K>(Mutex<HashMap<K, usize>>);
+
+impl<K: Eq + Hash> Tally<K> {
+    /// One more, unless `k` has `most` already.
+    fn add(&self, k: K, most: usize) -> bool {
+        let mut all = self.0.locked();
+        let n = all.entry(k).or_default();
+        let room = *n < most;
+        *n += usize::from(room);
+        room
+    }
+
+    /// One less. True if that was the last.
+    fn take(&self, k: &K) -> bool {
+        let mut all = self.0.locked();
+        if let Some(n) = all.get_mut(k)
+            && *n > 1
+        {
+            *n -= 1;
+            return false;
+        }
+        all.remove(k);
+        true
+    }
+}
+
+/// A connection whose other end hasn't shown it has the code. Dropped
+/// once it has, or it's closed.
+pub struct Stranger<'a> {
+    door: &'a Door,
+    ip: IpAddr,
+}
+
+impl Drop for Stranger<'_> {
+    fn drop(&mut self) {
+        self.door.strangers.take(&self.ip);
+    }
+}
+
+/// A connection of a controller's, for as long as it's open.
+pub struct Line<'a> {
+    door: &'a Door,
+    who: String,
+}
+
+impl Drop for Line<'_> {
+    fn drop(&mut self) {
+        self.door.hung_up(&self.who);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Standing {
     /// Nothing came yet that shows the code was right.
@@ -86,8 +143,11 @@ pub struct Door {
     sessions: Mutex<HashMap<String, Session>>,
     /// Who's controlling this player, in the order they came.
     controllers: Mutex<Vec<Controller>>,
-    /// How many connections each has open.
-    lines: Mutex<HashMap<String, usize>>,
+    /// The ids of those who were shown out.
+    shown_out: Mutex<HashSet<String>>,
+    /// By controller, and by address.
+    lines: Tally<String>,
+    strangers: Tally<IpAddr>,
 }
 
 impl Door {
@@ -97,8 +157,18 @@ impl Door {
             guards: Mutex::default(),
             sessions: Mutex::default(),
             controllers: Mutex::default(),
-            lines: Mutex::default(),
+            shown_out: Mutex::default(),
+            lines: Tally(Mutex::default()),
+            strangers: Tally(Mutex::default()),
         }
+    }
+
+    /// Someone at `ip` opened a connection. None if there are too many of
+    /// those with nothing to show for it.
+    pub fn knock(&self, ip: IpAddr) -> Option<Stranger<'_>> {
+        let room = self.strangers.add(ip, MAX_STRANGERS);
+        // Not then_some: one that's made counts itself out again.
+        room.then(|| Stranger { door: self, ip })
     }
 
     /// Swap the code. Whoever had the old one is out.
@@ -115,9 +185,9 @@ impl Door {
         }
     }
 
-    /// The controller at the other end of pairing `id` says who it is.
-    /// False if there's no room for it.
-    pub fn introduce(&self, id: &str, who: &str, name: &str) -> bool {
+    /// The controller at the other end of pairing `id` says who it is. As
+    /// [`Self::heard_from`].
+    pub fn introduce(&self, id: &str, who: &str, name: &str) -> Result<(), &'static str> {
         if let Some(s) = self.sessions.locked().get_mut(id)
             && !who.is_empty()
         {
@@ -128,13 +198,16 @@ impl Door {
     }
 
     /// Something came from the controller at the other end of pairing
-    /// `id`: it's here, or here again after it was quiet for long. False if
-    /// its place is taken.
-    pub fn heard_from(&self, id: &str) -> bool {
+    /// `id`: it's here, or here again after it was quiet for long. An error
+    /// is why it can't be: its place is taken, or it was shown out.
+    pub fn heard_from(&self, id: &str) -> Result<(), &'static str> {
         let all = self.sessions.locked();
         let Some((who, name)) = all.get(id).and_then(|s| s.who.as_ref()) else {
-            return true;
+            return Ok(());
         };
+        if self.shown_out.locked().contains(who) {
+            return Err(SHOWN_OUT);
+        }
         let mut here = self.controllers.locked();
         here.retain(|c| c.id == *who || c.last.elapsed() < GONE);
         let last = Instant::now();
@@ -142,23 +215,30 @@ impl Door {
         if let Some(c) = here.iter_mut().find(|c| c.id == *who) {
             c.last = last;
             c.leaving = false;
-            return true;
+            return Ok(());
         }
         if here.len() >= MAX_CONTROLLERS
             && let Some(i) = here.iter().position(|c| c.leaving)
         {
             here.remove(i);
         }
-        let room = here.len() < MAX_CONTROLLERS;
-        if room {
-            here.push(Controller {
-                id: who.clone(),
-                name: name.clone(),
-                last,
-                leaving: false,
-            });
+        if here.len() >= MAX_CONTROLLERS {
+            return Err(FULL);
         }
-        room
+        here.push(Controller {
+            id: who.clone(),
+            name: name.clone(),
+            last,
+            leaving: false,
+        });
+        Ok(())
+    }
+
+    /// Show the controller `who` out. It doesn't come back by itself: only
+    /// a remote control started anew has another id.
+    pub fn show_out(&self, who: &str) {
+        self.shown_out.locked().insert(who.to_string());
+        self.controllers.locked().retain(|c| c.id != who);
     }
 
     /// The controller at the other end of pairing `id`.
@@ -174,23 +254,21 @@ impl Door {
         }
     }
 
-    /// The controller `who` has one more connection open.
-    pub fn picked_up(&self, who: &str) {
-        *self.lines.locked().entry(who.to_string()).or_default() += 1;
+    /// The controller at the other end of pairing `id` has one more
+    /// connection open.
+    pub fn pick_up(&self, id: &str) -> Option<Line<'_>> {
+        let who = self.who(id)?;
+        self.lines.add(who.clone(), usize::MAX);
+        Some(Line { door: self, who })
     }
 
     /// And one less. With none left it's gone, rather than only quiet.
-    pub fn hung_up(&self, who: &str) {
-        let mut lines = self.lines.locked();
-        if let Some(n) = lines.get_mut(who) {
-            *n -= 1;
-            if *n > 0 {
-                return;
-            }
+    fn hung_up(&self, who: &String) {
+        if !self.lines.take(who) {
+            return;
         }
-        lines.remove(who);
         let mut here = self.controllers.locked();
-        if let Some(c) = here.iter_mut().find(|c| c.id == who) {
+        if let Some(c) = here.iter_mut().find(|c| c.id == *who) {
             c.wait_only(REOPENS);
             c.leaving = true;
         }
@@ -214,6 +292,11 @@ impl Door {
         let id = crate::random::hex::<16>();
         self.admit(id.clone(), keys, ip);
         Some((ours, id))
+    }
+
+    /// Pairing `id` still holds: the code hasn't changed since.
+    pub fn knows(&self, id: &str) -> bool {
+        self.sessions.locked().contains_key(id)
     }
 
     /// Pairing `id` had the wrong code.
@@ -322,7 +405,7 @@ mod tests {
         let ip = IpAddr::from([127, 0, 0, 1]);
         let (_, id) = d.pair(&share, ip).unwrap();
         d.proved(&id);
-        d.introduce(&id, who, "Phone\u{1b}[2J");
+        let _ = d.introduce(&id, who, "Phone\u{1b}[2J");
         id
     }
 
@@ -349,14 +432,14 @@ mod tests {
 
         // One of them is heard from.
         quiet_for(&d, GONE - Duration::from_secs(1));
-        assert!(d.heard_from(&again));
+        assert!(d.heard_from(&again).is_ok());
         quiet_for(&d, Duration::from_secs(2));
         assert_eq!(here(&d), ["a"]);
         d.leave(&again);
         assert!(here(&d).is_empty());
 
         // A stranger isn't one.
-        d.introduce("no such pairing", "c", "C");
+        let _ = d.introduce("no such pairing", "c", "C");
         assert!(here(&d).is_empty());
     }
 
@@ -366,18 +449,18 @@ mod tests {
         let all: Vec<_> = ["a", "b", "c", "d", "e"].map(|w| come(&d, w)).into();
         let late = come(&d, "f");
         assert_eq!(here(&d), ["a", "b", "c", "d", "e"]);
-        assert!(!d.heard_from(&late) && d.heard_from(&all[4]));
+        assert_eq!(d.heard_from(&late), Err(FULL));
+        assert_eq!(d.heard_from(&all[4]), Ok(()));
         // One is quiet for too long, and the next one has its place.
         d.controllers.locked()[1].wait_only(Duration::ZERO);
-        assert!(d.heard_from(&late));
+        assert!(d.heard_from(&late).is_ok());
         assert_eq!(here(&d), ["a", "c", "d", "e", "f"]);
-        assert!(!d.heard_from(&all[1]), "it can't come back now");
+        assert!(d.heard_from(&all[1]).is_err(), "it can't come back now");
         d.leave(&late);
-        assert!(d.heard_from(&all[1]), "or it can");
+        assert!(d.heard_from(&all[1]).is_ok(), "or it can");
         assert_eq!(here(&d), ["a", "c", "d", "e", "b"]);
         // One that has closed its connections doesn't keep another out.
-        d.picked_up("c");
-        d.hung_up("c");
+        drop(d.pick_up(&all[2]));
         assert_eq!(here(&d).len(), 5);
         come(&d, "g");
         assert_eq!(here(&d), ["a", "d", "e", "b", "g"]);
@@ -388,18 +471,17 @@ mod tests {
     fn with_its_connections_closed_its_gone() {
         let d = Door::new("1");
         let a = come(&d, "a");
-        d.picked_up("a");
-        d.picked_up("a");
-        d.hung_up("a");
+        let (one, another) = (d.pick_up(&a), d.pick_up(&a));
+        drop(one);
         quiet_for(&d, REOPENS);
         assert_eq!(here(&d), ["a"], "it has another");
-        d.hung_up("a");
+        drop(another);
         assert_eq!(here(&d), ["a"], "it may be back in a moment");
-        d.picked_up("a");
-        assert!(d.heard_from(&a));
+        let again = d.pick_up(&a);
+        assert!(d.heard_from(&a).is_ok());
         quiet_for(&d, REOPENS);
         assert_eq!(here(&d), ["a"]);
-        d.hung_up("a");
+        drop(again);
         quiet_for(&d, REOPENS);
         assert!(here(&d).is_empty());
     }
@@ -414,6 +496,33 @@ mod tests {
         assert_eq!(all, (ALL_MISSES - MAX_MISSES) as usize);
         // Who was let in before can still come back.
         assert_eq!(tries([127, 0, 0, 1]), MAX_MISSES as usize);
+    }
+
+    #[test]
+    fn who_was_shown_out_stays_out() {
+        let d = Door::new("1");
+        let all = ["a", "b"].map(|w| come(&d, w));
+        d.show_out("a");
+        assert_eq!(here(&d), ["b"]);
+        assert_eq!(d.heard_from(&all[0]), Err(SHOWN_OUT));
+        // Pairing again doesn't help it. The other one stays.
+        let again = come(&d, "a");
+        assert_eq!(d.heard_from(&again), Err(SHOWN_OUT));
+        assert_eq!(d.heard_from(&all[1]), Ok(()));
+        assert_eq!(here(&d), ["b"]);
+    }
+
+    #[test]
+    fn one_address_cant_hold_every_connection() {
+        let d = Door::new("1");
+        let ip = |n| IpAddr::from([10, 0, 0, n]);
+        let mut held: Vec<_> = (0..20).filter_map(|_| d.knock(ip(1))).collect();
+        assert_eq!(held.len(), MAX_STRANGERS);
+        assert!(d.knock(ip(2)).is_some(), "that's someone else");
+        // One of them had the code after all, or went.
+        held.pop();
+        let more = d.knock(ip(1));
+        assert!(more.is_some() && d.knock(ip(1)).is_none());
     }
 
     #[test]

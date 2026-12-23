@@ -58,17 +58,20 @@ impl Browser {
 
     /// Move station `i` by `delta`. Returns its new index.
     pub fn move_station(&mut self, i: usize, delta: isize) -> usize {
-        far!(self, MoveStation { i, delta });
-        let to = i as isize + delta;
-        if to < 0 || to as usize >= self.stations.len() || i >= self.stations.len() {
-            return i;
+        if self.far.is_some() {
+            let was = self.stations.get(i).map(|s| s.url.clone());
+            return self.ask(far::Cmd::MoveStation { i, delta, was });
         }
-        self.stations.swap(i, to as usize);
+        let n = self.stations.len();
+        let Some(to) = i.checked_add_signed(delta).filter(|to| i.max(*to) < n) else {
+            return i;
+        };
+        self.stations.swap(i, to);
         self.save_stations();
         if let Some(l) = self.level_mut() {
-            l.selected = to as usize;
+            l.selected = to;
         }
-        to as usize
+        to
     }
 
     /// Resolve and open a station in the background; the result arrives

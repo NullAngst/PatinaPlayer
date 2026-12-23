@@ -261,6 +261,21 @@ pub fn cached_dir_file(dir: &Path, size: u32) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// The most a picture from another device may measure each way: several
+/// times what's asked for.
+const SENT_MAX: u32 = 4096;
+
+/// Decode a picture another device sent. A small file can say it's a huge
+/// one, and the memory for that would be taken before the first pixel.
+pub(crate) fn decode_sent(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+    let mut r = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(SENT_MAX);
+    limits.max_image_height = Some(SENT_MAX);
+    r.limits(limits);
+    r.decode()
+}
+
 /// A file in the cache for a picture that came from another device.
 pub(crate) fn keep(bytes: &[u8]) -> Option<PathBuf> {
     let ext = image::guess_format(bytes).ok()?.extensions_str().first()?;
@@ -310,6 +325,19 @@ mod tests {
         );
         let s = square(DynamicImage::ImageRgb8(img), 16);
         assert_eq!((s.width(), s.height()), (16, 16));
+    }
+
+    #[test]
+    fn a_huge_picture_from_afar_is_refused() {
+        let png = |w| {
+            let mut out = Cursor::new(Vec::new());
+            let img = image::GrayImage::new(w, 1);
+            img.write_to(&mut out, ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        assert_eq!(decode_sent(&png(SENT_MAX)).unwrap().width(), SENT_MAX);
+        assert!(decode_sent(&png(SENT_MAX + 1)).is_err());
+        assert!(decode_sent(b"not one").is_err());
     }
 
     #[test]

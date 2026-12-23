@@ -16,7 +16,7 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 
 use super::RATE;
-use crate::http_server;
+use crate::http_server::{self, Serving};
 
 /// Blocks a listener can fall behind by before it misses some: two
 /// seconds of 20 ms blocks.
@@ -32,7 +32,8 @@ type Listeners = Arc<Mutex<Vec<Sender<Block>>>>;
 
 pub(super) struct Broadcast {
     clients: Listeners,
-    stop: Arc<AtomicBool>,
+    /// Until it's closed.
+    serving: Mutex<Option<Serving>>,
 }
 
 impl Broadcast {
@@ -40,13 +41,11 @@ impl Broadcast {
     pub(super) fn start(stop: Arc<AtomicBool>) -> std::io::Result<(Broadcast, u16)> {
         let listener = TcpListener::bind("0.0.0.0:0")?;
         let port = listener.local_addr()?.port();
-        listener.set_nonblocking(true)?;
         let clients: Listeners = Arc::default();
         let (c2, s2) = (clients.clone(), stop.clone());
-        // The accept loop ends with `stop`; nothing waits for it.
-        http_server::serve(
+        let serving = http_server::serve(
             listener,
-            stop.clone(),
+            stop,
             MAX_LISTENERS,
             "patina-cast-http",
             move |sock, ip| {
@@ -54,7 +53,8 @@ impl Broadcast {
                 serve(sock, &c2, &s2);
             },
         )?;
-        Ok((Broadcast { clients, stop }, port))
+        let serving = Mutex::new(Some(serving));
+        Ok((Broadcast { clients, serving }, port))
     }
 
     /// Hand a block to everyone listening. A listener too far behind
@@ -70,7 +70,7 @@ impl Broadcast {
     }
 
     pub(super) fn close(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        drop(self.serving.locked().take());
         // Dropping the senders ends each client's loop.
         self.clients.locked().clear();
     }

@@ -64,7 +64,7 @@ fn stored(name: &str) -> Option<PathBuf> {
 /// would be the whole library's).
 pub fn artist_dir(lib: &Library, name: &str) -> Option<PathBuf> {
     let albums = lib.artist_albums(name, ArtistMode::AlbumArtist).ok()?;
-    let roots: Vec<PathBuf> = lib.sources().ok()?.into_iter().map(|s| s.root).collect();
+    let roots = lib.roots().ok()?;
     let mut parent: Option<PathBuf> = None;
     for a in &albums {
         let album = a

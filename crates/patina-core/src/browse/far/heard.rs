@@ -27,6 +27,11 @@ impl From<Player> for Heard {
 }
 
 impl Heard {
+    /// It's another device's player: files on this one are nothing to it.
+    pub fn is_elsewhere(&self) -> bool {
+        self.link.is_some()
+    }
+
     /// A picture file for one of its songs, `size` pixels square. Can be
     /// slow.
     pub fn art_file(&self, track: &Path, size: u32) -> Option<PathBuf> {

@@ -32,17 +32,7 @@ pub(super) fn edit(
         msg,
     })?;
     if changed {
-        // With a remote control code in it, it's nobody else's to read: a
-        // code opens the whole app, here or on the other device.
-        let remote = doc.get("remote");
-        let code = |k| remote?.get(k)?.as_str();
-        let players = remote.and_then(|r| r.get("player")?.as_array_of_tables());
-        let theirs = players
-            .into_iter()
-            .flatten()
-            .map(|p| p.get("code")?.as_str());
-        let mut codes = theirs.chain(["code", "control_code"].map(code)).flatten();
-        let access = if codes.any(|c| !c.is_empty()) {
+        let access = if codes::has_codes(&doc) {
             Access::Private
         } else {
             Access::Keep

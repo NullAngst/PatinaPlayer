@@ -399,7 +399,9 @@ impl Library {
         let Some(i) = list.iter().position(|f| f.id == id) else {
             return Ok(());
         };
-        let j = (i as i64 + by).clamp(0, list.len() as i64 - 1) as usize;
+        let j = (i as i64)
+            .saturating_add(by)
+            .clamp(0, list.len() as i64 - 1) as usize;
         let mut ids: Vec<i64> = list.iter().map(|f| f.id).collect();
         let x = ids.remove(i);
         ids.insert(j, x);

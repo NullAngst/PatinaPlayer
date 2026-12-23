@@ -13,6 +13,7 @@ use crate::cache::{CacheConfig, PrefetchMode};
 use crate::remote::{ServerConfig, ServerKind, StreamFormat};
 
 mod appearance;
+mod codes;
 mod edit;
 mod load;
 mod paths;
@@ -22,6 +23,7 @@ mod sections;
 mod template;
 
 pub use appearance::*;
+pub use codes::close_to_others;
 pub use edit::*;
 pub use paths::*;
 use raw::*;
@@ -112,6 +114,13 @@ mod tests {
         set_players(&path, &known).unwrap();
         assert_eq!(mode(), 0o600);
         set_value(&path, "playback", "volume", 50i64).unwrap();
+        assert_eq!(mode(), 0o600);
+
+        // One saved before that was seen to, or changed by hand since.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        close_to_others(&path, &RemoteConfig::default()).unwrap();
+        assert_eq!(mode(), 0o644, "no codes");
+        close_to_others(&path, &known).unwrap();
         assert_eq!(mode(), 0o600);
     }
 

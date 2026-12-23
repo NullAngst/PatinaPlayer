@@ -234,7 +234,9 @@ impl State {
                     Control::Action(_)
                         if matches!(
                             st.key,
-                            SettingKey::RemoteCode | SettingKey::ControlAnother
+                            SettingKey::RemoteCode
+                                | SettingKey::ControlAnother
+                                | SettingKey::ShowOut(_)
                         ) =>
                     {
                         (11, false)

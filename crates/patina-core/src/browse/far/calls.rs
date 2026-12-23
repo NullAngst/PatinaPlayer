@@ -325,7 +325,13 @@ cmds! {
                 b.delete_station(i);
             }
         };
-        any MoveStation(i: usize, delta: isize) => |b| b.move_station(i, delta);
+        any MoveStation(i: usize, delta: isize, was: Option<String>) => |b| {
+            if b.still_station(Some(i), was.as_deref()) {
+                b.move_station(i, delta)
+            } else {
+                i
+            }
+        };
         any TestStation(url: String) => |b| b.test_station(url);
 
         // ----- Downloads and offline -----

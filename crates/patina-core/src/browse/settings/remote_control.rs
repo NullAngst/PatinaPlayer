@@ -2,13 +2,17 @@
 //! player.
 
 use super::*;
+use crate::browse::cast::numbered;
 use crate::config::KnownPlayer;
 use crate::control::name::device_name;
 use crate::control::named;
 
 pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     let Ctx {
-        cfg, remote_port, ..
+        cfg,
+        remote_port,
+        controllers,
+        ..
     } = *c;
     let mut push = |group: &'static str, s: Setting| v.push((Some(group), s));
     push(
@@ -51,6 +55,18 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             control: Control::Action("New code"),
         },
     );
+    for t in controllers {
+        push(
+            "Remote control",
+            Setting {
+                disabled: None,
+                key: Key::ShowOut(t.addr.clone()),
+                label: numbered(controllers, t),
+                help: "Is controlling this player now. Whoever has the code can come back: a new one keeps them out.",
+                control: Control::Action("Disconnect"),
+            },
+        );
+    }
     push(
         "Remote control",
         Setting {
