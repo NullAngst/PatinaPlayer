@@ -188,7 +188,8 @@ It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` o
   - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
   - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
   - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
-  - Player name is what a player is called on other devices. New code shuts out whoever had the old one.
+  - Whoever controls this player is listed in Settings, Remote control, each with a Disconnect button, and a note says so when someone starts to. Disconnect ends that one's remote control and leaves the others alone. It can come back with the code; New code shuts out whoever had the old one.
+  - Player name is what a player is called on other devices.
 
 ### The desktop
 
@@ -324,8 +325,8 @@ Without a release key in the environment it signs with a debug key kept in `targ
 The Release workflow builds the AppImage, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `V4.4.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
-3. Write the notes and click Publish release.
+2. Under Choose a tag, type a new tag (like `v4.5.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+3. Paste in the notes: everything in [CHANGELOG.md](CHANGELOG.md) above the version before this one. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
 6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up.
@@ -607,7 +608,7 @@ crates/
   patina-android/   the Android app's native library and its JNI glue
 android/            manifest, icons and the Java side (permissions, media session, Android Auto, devices)
 assets/             app icon (SVG sources and their PNGs) and desktop file
-packaging/          AppImage and APK builds, FFmpeg for each, and the patch for Slint's Android backend
+packaging/          AppImage, APK and FreeBSD builds, FFmpeg for each, and the patches they need
 .github/workflows/  tests on every push, real servers in containers, releases when you run them on a tag
 ```
 
@@ -654,8 +655,13 @@ A crash writes what happened, with a backtrace, to `crash.txt` in the app's data
 - In the terminal app, smart playlists are typed rules, not a form of drop-downs. The dialog checks them as you type and the examples are one click away, but it's still a small language to learn. The window's rows go one group deep; anything deeper is text there too.
 - FFmpeg doesn't check certificates on HTTPS radio and podcast streams. Server, Last.fm and lyrics calls go through the app's own HTTP client, which does.
 - Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. A player controlling this one is about a third of a second behind. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
-- Whoever has the remote control code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
+- Whoever has the remote control code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music and no other files. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
 - Crossfeed is a simple bs2b-style crossfeed, not a measured head model. Width, balance and crossfeed only touch stereo; anything with more channels passes through untouched.
+
+## More
+
+- [CHANGELOG.md](CHANGELOG.md): what changed in each update, and why.
+- [maintenance.md](maintenance.md): what to check every couple of months.
 
 ## License
 
