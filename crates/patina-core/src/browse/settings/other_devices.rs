@@ -64,8 +64,18 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             disabled: (!cfg.remote.enabled).then_some("Needs remote control on"),
             key: Key::RemoteStream,
             label: "Stream to the controlling device".into(),
-            help: "When another player starts controlling this one, the sound comes out there instead of here, until it exits. \"Play on\" changes it any time while it's controlled.",
+            help: "Plays music on the controlling device when remote control starts.",
             control: Control::Toggle(cfg.remote.stream_to_controller),
+        },
+    );
+    push(
+        "Other devices",
+        Setting {
+            disabled: None,
+            key: Key::RemotePause,
+            label: "Pause when controlling another player".into(),
+            help: "Pauses current music playback when remote control starts.",
+            control: Control::Toggle(cfg.remote.pause_when_controlling),
         },
     );
 }

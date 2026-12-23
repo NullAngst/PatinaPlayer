@@ -199,6 +199,8 @@ pub enum Key {
     ControlAnother,
     /// Play on whoever starts controlling this one.
     RemoteStream,
+    /// Pause while this one controls another.
+    RemotePause,
     /// A PEM file of CAs to trust too.
     CaFile,
     /// Android: trust certificates installed on the phone.

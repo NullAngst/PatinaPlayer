@@ -5,7 +5,7 @@
 //! Drawing and keys don't know which of the two is showing. They ask
 //! [`App::b`], which is either this device's own browser or one standing
 //! for the other player's (see `patina_core::browse::far`). What belongs
-//! to this device either way (its colours) goes through [`App::home`].
+//! to this device either way (its media keys) goes through [`App::home`].
 
 use super::*;
 use patina_core::browse::far::{Called, Heard};

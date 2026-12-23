@@ -386,8 +386,8 @@ impl App {
                     self.quit = true;
                 }
             }
-            // The colours stay this device's own.
-            let theme = self.home().config.appearance.theme;
+            // It goes with the app on screen.
+            let theme = self.b.config.appearance.theme;
             if self.theme.kind != theme {
                 self.theme = Theme::new(theme);
             }

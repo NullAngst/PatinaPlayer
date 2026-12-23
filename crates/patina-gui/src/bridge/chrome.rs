@@ -2,6 +2,7 @@
 //! and what an empty view says.
 
 use super::*;
+use crate::system_theme::SystemColors;
 
 impl State {
     /// Columns, title actions and layout for the open level. Every view
@@ -300,6 +301,17 @@ impl State {
             self.b.ipod_connected().hash(h);
             self.look().theme.is_kawaii().hash(h);
         })
+    }
+
+    /// The system's colors for the System theme: this device's, or those
+    /// of the one being controlled.
+    pub(super) fn system_colors(&mut self) -> Option<SystemColors> {
+        if !self.b.is_far() {
+            let own = platform::system_colors();
+            self.b.system_colors = own.as_ref().map(SystemColors::to_flat);
+            return own;
+        }
+        SystemColors::from_flat(self.b.system_colors.as_deref()?)
     }
 
     /// Send the theme's colors to the home screen widget when they change:

@@ -198,11 +198,6 @@ impl Browser {
         self.has().mixes
     }
 
-    /// It can use music servers.
-    pub fn has_servers(&self) -> bool {
-        self.has().servers
-    }
-
     /// How the library is getting on. None without one.
     pub fn library_status(&self) -> Option<ServiceStatus> {
         match &self.far {
@@ -503,6 +498,12 @@ impl Browser {
         self.config.channel.on = m.channel_on;
         (self.config.limiter.on, self.config.limiter.ceiling_db) = m.limiter;
         self.config.cast.snapcast = m.snapcast;
+        let look = &mut self.config.appearance;
+        look.theme = m.look.theme;
+        look.backdrop = m.look.backdrop;
+        look.backdrop_strength = m.look.backdrop_strength.min(100);
+        look.cover_accent = m.look.cover_accent;
+        self.system_colors = m.look.system;
         self.stations = m.stations;
         self.config.remote.stream_to_controller = m.stream_to_controller;
         self.cast_generation = m.cast.generation;

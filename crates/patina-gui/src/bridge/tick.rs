@@ -64,17 +64,17 @@ impl State {
         self.sync_insets(ui);
         self.poll_backup();
         self.sync_window_size(ui);
-        let look = self.look();
-        ui.set_side_land(look.sidebar_landscape.index());
-        ui.set_side_port(look.sidebar_portrait.index());
-        let theme = look.theme;
+        let layout = self.layout();
+        ui.set_side_land(layout.sidebar_landscape.index());
+        ui.set_side_port(layout.sidebar_portrait.index());
+        let theme = self.look().theme;
         if theme == Theme::System
             && self
                 .system_checked
                 .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
         {
             self.system_checked = Some(Instant::now());
-            let colors = platform::system_colors();
+            let colors = self.system_colors();
             if self.system_shown.as_ref() != Some(&colors) {
                 let (pal, light) = crate::system_theme::palette(colors.as_ref());
                 ui.global::<P>().set_system(pal);
@@ -88,7 +88,9 @@ impl State {
             // The sidebar's Japanese names and the album kicker change too.
             self.last_gen = u64::MAX;
         }
-        self.sync_widget_colors(ui);
+        if self.home.is_none() {
+            self.sync_widget_colors(ui);
+        }
         self.other_devices_tick();
         for t in self.b.take_new_covers() {
             self.forget_cover(&t);

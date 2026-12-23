@@ -13,9 +13,10 @@ impl State {
         {
             self.driving = (platform::driving(), Some(Instant::now()));
         }
+        let layout = self.layout();
+        let drive = layout.minimal_driving && self.driving.0;
+        ui.set_minimal(layout.minimal || drive);
         let look = self.look().clone();
-        let drive = look.minimal_driving && self.driving.0;
-        ui.set_minimal(look.minimal || drive);
         if ui.get_drive() != drive {
             ui.set_drive(drive);
             // Full app lasts until driving ends; the next drive starts on

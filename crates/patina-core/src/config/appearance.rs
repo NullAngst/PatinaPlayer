@@ -47,7 +47,9 @@ impl Default for AppearanceConfig {
 
 /// Where the GUI draws the blurred cover of the song playing, over the
 /// theme's own colors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Backdrop {
     #[default]
     Off,
@@ -226,7 +228,9 @@ impl std::str::FromStr for SidebarMode {
 }
 
 /// How both apps look. The TUI follows it as well as the GUI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Theme {
     /// Dark verdigris and copper, Runout's palette.
     #[default]

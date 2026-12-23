@@ -1,12 +1,12 @@
-//! Controlling another player: its app takes this window's place, drawn
-//! here with this device's own look, until you exit. This device's own app
-//! keeps running behind it.
+//! Controlling another player: its app takes this window's place, in its
+//! own theme and this window's layout, until you exit. This device's own
+//! app keeps running behind it.
 //!
 //! The rest of the window doesn't know which of the two it's showing. It
 //! asks [`State::b`] for everything, and that's either this device's own
 //! browser or one standing for the other player's (see
 //! `patina_core::browse::far`). What belongs to this device whatever the
-//! window shows (its theme, the sidebar's width) goes through
+//! window shows (its settings, the sidebar's width) goes through
 //! [`State::home`], and what goes with the sound (media keys, the tray)
 //! through [`State::heard`].
 
@@ -51,9 +51,15 @@ impl State {
         }
     }
 
-    /// How this window looks, which is up to this device.
-    pub(super) fn look(&self) -> &AppearanceConfig {
+    /// How this window is laid out, which is up to this device.
+    pub(super) fn layout(&self) -> &AppearanceConfig {
         &self.home().config.appearance
+    }
+
+    /// Its theme, and what the playing cover does to that. They come with
+    /// the app in the window, and go with it.
+    pub(super) fn look(&self) -> &AppearanceConfig {
+        &self.b.config.appearance
     }
 
     /// The name of the player being controlled, while one is.
@@ -163,6 +169,7 @@ impl State {
         self.queue_art.clear();
         self.queue_shown.clear();
         self.blur_key = None;
+        self.system_checked = None;
         self.search_q = None;
         self.fresh_view = false;
         self.marking = false;

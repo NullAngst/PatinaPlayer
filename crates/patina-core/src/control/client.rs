@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -203,12 +203,28 @@ impl Client {
 
     // ----- Encrypted -----
 
-    /// The pairing in use, or a new one.
-    fn line(&self) -> Result<Arc<Line>, String> {
-        let mut line = self.line.locked();
+    /// The pairing, for this thread alone. Another one can be busy making
+    /// it, and a few more waiting to, with nobody at the other end.
+    fn hold(&self, until: Instant) -> Result<MutexGuard<'_, Option<Arc<Line>>>, String> {
+        loop {
+            match self.line.try_lock() {
+                Ok(l) => return Ok(l),
+                Err(TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
+                Err(TryLockError::WouldBlock) => {
+                    let left = self.left(until)?;
+                    std::thread::sleep(left.min(Duration::from_millis(5)));
+                }
+            }
+        }
+    }
+
+    /// The pairing in use, or a new one by `until`.
+    fn line(&self, until: Instant) -> Result<Arc<Line>, String> {
+        let mut line = self.hold(until)?;
         if let Some(l) = &*line {
             return Ok(l.clone());
         }
+        let until = until.min(Instant::now() + PROMPT);
         if self.gone.load(Ordering::Relaxed) {
             return Err(format!("done with {}", self.addr()));
         }
@@ -221,6 +237,7 @@ impl Client {
         let r = self
             .http
             .post(format!("{}/api/pair", self.base))
+            .timeout(self.left(until)?)
             .header("Content-Type", "application/json")
             .body(serde_json::to_vec(&ask).map_err(|e| e.to_string())?);
         let body = self.fetch(r, STRANGER_MAX)?.ok_or_else(odd)?;
@@ -233,10 +250,18 @@ impl Client {
         // Whether the codes were the same shows now, to both ends. Until
         // then this is a stranger, who gets nothing worth having.
         let me = say(&Hello::from(&self.name, &self.id))?;
-        self.through(&l, "POST /api/hello", &me, PROMPT, STRANGER_MAX)?
+        self.through(&l, "POST /api/hello", &me, until, STRANGER_MAX)?
             .ok_or_else(odd)?;
         *line = Some(l.clone());
         Ok(l)
+    }
+
+    /// How long there is until `until`.
+    fn left(&self, until: Instant) -> Result<Duration, String> {
+        until
+            .checked_duration_since(Instant::now())
+            .filter(|t| !t.is_zero())
+            .ok_or_else(|| format!("{} took too long", self.addr()))
     }
 
     /// Ask something by way of pairing `l`. None if the other end doesn't
@@ -246,7 +271,7 @@ impl Client {
         l: &Line,
         what: &str,
         body: &[u8],
-        patience: Duration,
+        until: Instant,
         max: usize,
     ) -> Result<Option<(u16, Vec<u8>)>, String> {
         let (n, sealed) = l
@@ -258,7 +283,7 @@ impl Client {
             .post(format!("{}/api/sealed", self.base))
             .header("X-Session", &l.session)
             .header("Content-Type", SEALED)
-            .timeout(patience)
+            .timeout(self.left(until)?)
             .body(sealed);
         let Some(sealed) = self.fetch(r, max)? else {
             return Ok(None);
@@ -270,22 +295,24 @@ impl Client {
             .ok_or_else(|| format!("what {} answered can't be read", self.addr()))
     }
 
-    /// Ask something: "GET /api/scope". The status and the body it gives.
+    /// Ask something: "GET /api/scope". The status and the body it gives,
+    /// within `patience`, whatever it takes to get them.
     fn ask(&self, what: &str, body: &[u8], patience: Duration) -> Result<(u16, Vec<u8>), String> {
-        let l = self.line()?;
-        if let Some(a) = self.through(&l, what, body, patience, ANSWER_MAX)? {
+        let until = Instant::now() + patience;
+        let l = self.line(until)?;
+        if let Some(a) = self.through(&l, what, body, until, ANSWER_MAX)? {
             return Ok(a);
         }
         // It started again, or this end was quiet for long. Or it has a
         // new code, which pairing again finds out.
         {
-            let mut line = self.line.locked();
+            let mut line = self.hold(until)?;
             if line.as_ref().is_some_and(|now| Arc::ptr_eq(now, &l)) {
                 *line = None;
             }
         }
-        let l = self.line()?;
-        self.through(&l, what, body, patience, ANSWER_MAX)?
+        let l = self.line(until)?;
+        self.through(&l, what, body, until, ANSWER_MAX)?
             .ok_or_else(|| format!("{} keeps forgetting the pairing", self.addr()))
     }
 
@@ -308,7 +335,11 @@ impl Client {
     }
 
     pub fn send(&self, c: &Cmd) -> Result<(), String> {
-        self.post("/api/cmd", &say(c)?, PROMPT).map(|_| ())
+        self.send_within(c, PROMPT)
+    }
+
+    pub(super) fn send_within(&self, c: &Cmd, patience: Duration) -> Result<(), String> {
+        self.post("/api/cmd", &say(c)?, patience).map(|_| ())
     }
 
     /// Do `cmd`, if there is one, and hear what's new since `sync`. Waits
@@ -364,7 +395,8 @@ impl Client {
             line.take()
         };
         if let Some(l) = l {
-            let _ = self.through(&l, "POST /api/bye", &[], PROMPT, STRANGER_MAX);
+            let until = Instant::now() + PROMPT;
+            let _ = self.through(&l, "POST /api/bye", &[], until, STRANGER_MAX);
         }
     }
 

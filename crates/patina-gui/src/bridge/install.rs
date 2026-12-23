@@ -95,13 +95,15 @@ pub fn install(
                     f.push(l.to_string());
                 }
                 s.home_mut().set_sidebar_folded(f);
+                s.side_again();
             }
             _ => {}
         }
     });
-    on!(on_side_fold, |s, _u, landscape, fold| s
-        .home_mut()
-        .set_sidebar(landscape, fold));
+    on!(on_side_fold, |s, _u, landscape, fold| {
+        s.home_mut().set_sidebar(landscape, fold);
+        s.side_again();
+    });
     on!(on_exit_remote, |s, u| s.exit_remote(&u));
     {
         let st = st.clone();
@@ -463,7 +465,7 @@ pub fn install(
     on!(on_vis_next, |s, u| {
         s.home_mut().next_visualizer();
         s.vis_tick(&u);
-        let v = s.look().visualizer;
+        let v = s.layout().visualizer;
         s.b.note(format!("Visualizer: {}", v.label()));
     });
     on!(on_sleep_act, |s, u, a| s.sleep_act(&u, a.as_str()));

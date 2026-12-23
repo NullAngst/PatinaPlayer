@@ -94,6 +94,8 @@ code = ""
 # When another player starts controlling this one, play on that one instead
 # of here. "Play on" in the app changes it at any time.
 stream_to_controller = false
+# Pause this one's own music while it controls another player.
+pause_when_controlling = false
 # The player this one last controlled, its code and its name. Set from the
 # app.
 control = ""

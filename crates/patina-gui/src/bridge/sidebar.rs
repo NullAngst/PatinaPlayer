@@ -217,12 +217,19 @@ impl State {
         }
     }
 
+    /// Draw the sidebar again on this tick. How it's folded is up to this
+    /// device, so while another player's app is in the window, nothing in
+    /// that says it changed.
+    pub(super) fn side_again(&mut self) {
+        self.last_side_gen = u64::MAX;
+    }
+
     /// The sidebar groups folded to their heading. Until one's been folded
     /// or opened by hand, Sources and Play on start folded once there's
     /// somewhere to play from (a music folder or a server): set up, they're
     /// visited now and then, and the rest of the sidebar gets the room.
     pub(super) fn side_folded(&self) -> Vec<String> {
-        if let Some(f) = &self.look().sidebar_folded {
+        if let Some(f) = &self.layout().sidebar_folded {
             return f.clone();
         }
         let set_up = !self.b.config.library.folders.is_empty() || !self.b.config.servers.is_empty();

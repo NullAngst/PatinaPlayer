@@ -397,6 +397,13 @@ impl Player {
     }
 }
 
+/// `secs` on from `at`, or back. Within what a Duration takes, however far
+/// that is.
+fn moved(at: Duration, secs: f64) -> Duration {
+    let to = at.as_secs_f64() + secs;
+    Duration::from_secs_f64(to.clamp(0.0, f64::from(u32::MAX)))
+}
+
 pub type OutputFactory =
     Box<dyn Fn(&OutputConfig, Renderer) -> Result<Box<dyn Output>, String> + Send>;
 
@@ -1063,9 +1070,7 @@ impl Core {
             }
             Command::Seek(pos) => self.seek(pos),
             Command::SeekBy(secs) => {
-                let to = self.position().as_secs_f64() + secs;
-                // Within what a Duration takes, however far it was asked.
-                self.seek(Duration::from_secs_f64(to.clamp(0.0, f64::from(u32::MAX))));
+                self.seek(moved(self.position(), secs));
             }
             Command::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);

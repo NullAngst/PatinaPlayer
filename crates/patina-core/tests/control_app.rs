@@ -15,7 +15,7 @@ use patina_core::browse::{
     Activated, Browser, Change, Control, Item, Key, Note, Section, SettingsInfo, SideEntry, Startup,
 };
 use patina_core::cast::Kind;
-use patina_core::config::{Config, LibraryConfig, Station};
+use patina_core::config::{Backdrop, Config, LibraryConfig, Station, Theme};
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Cmd, Picture};
 use patina_core::library::Library;
@@ -945,16 +945,16 @@ fn it_can_play_on_the_controller_from_the_start() {
     assert!(h.on(|b| b.config.remote.stream_to_controller));
     let file = std::fs::read_to_string(&h.config).unwrap();
     assert!(file.contains("stream_to_controller = true"), "{file}");
-    // It's the last of the ones about other devices.
     far.set_settings_groups(true);
-    until(&mut far, "the rows", |b| {
+    until(&mut far, "the row", |b| {
         let mut rows = b.level().into_iter().flat_map(|l| &l.items);
-        let last = rows.find(|i| matches!(i, Item::Setting(s) if s.key == Key::RemoteStream));
-        last.is_some() && !matches!(rows.next(), Some(Item::Setting(_)))
+        rows.any(|i| matches!(i, Item::Setting(s) if s.key == Key::RemoteStream))
     });
     drop(far);
     me.on(|b| b.come_back());
-    assert_eq!(state(&me), PlayState::Playing);
+    wait(&me, "its own to go on", |b| {
+        b.player.snapshot().state == PlayState::Playing
+    });
 
     // The front end polls both, from the one that stays behind.
     let there = connect(&h.addr, CODE, "tester").unwrap();
@@ -1028,4 +1028,113 @@ fn a_controller_writes_no_other_files() {
     let said = far.take_notes();
     let no = said.iter().filter(|n| matches!(n, Note::Error(_)));
     assert_eq!(no.count(), 3, "{said:?}");
+}
+
+/// It looks like the app it stands for, and that's all it takes: this
+/// device's own keeps the theme it had.
+#[test]
+fn it_looks_like_the_app_it_shows() {
+    let h = Host::with(|c| {
+        c.appearance.theme = Theme::Oled;
+        c.appearance.backdrop = Backdrop::Everywhere;
+        c.appearance.backdrop_strength = 40;
+        c.appearance.cover_accent = true;
+        c.appearance.minimal = true;
+    });
+    let me = Host::with(|c| c.appearance.theme = Theme::Light);
+    h.on(|b| b.system_colors = Some(vec![1, 2, 3]));
+    let there = connect(&h.addr, CODE, "tester").unwrap();
+    let mut far = me.on(|b| b.go_over(there));
+    let look = &far.config.appearance;
+    assert_eq!(
+        (look.theme, look.backdrop, look.backdrop_strength),
+        (Theme::Oled, Backdrop::Everywhere, 40)
+    );
+    assert!(
+        look.cover_accent && !look.minimal,
+        "the layout isn't part of it"
+    );
+    assert_eq!(far.system_colors, Some(vec![1, 2, 3]));
+
+    // Picked at its own screen, it changes here.
+    h.on(|b| b.config.appearance.theme = Theme::KawaiiDark);
+    until(&mut far, "the new theme", |b| {
+        b.config.appearance.theme == Theme::KawaiiDark
+    });
+    drop(far);
+    me.on(|b| b.come_back());
+    assert_eq!(me.on(|b| b.config.appearance.theme), Theme::Light);
+    let kept = std::fs::read_to_string(&me.config).unwrap();
+    assert!(!kept.contains("theme"), "{kept}");
+}
+
+/// With no answer from the other end, whoever pressed something hears so
+/// well before Android takes the app for dead, which it does at five
+/// seconds. After that it isn't waited for again until it's back.
+#[test]
+fn the_window_doesnt_wait_for_long() {
+    let h = Host::start();
+    let mut far = h.control();
+    open(&mut far, Section::Artists);
+    let stuck = Duration::from_secs(5);
+    h.jobs
+        .send(Box::new(move |_| std::thread::sleep(stuck)))
+        .unwrap();
+    far.player.send(Command::Next);
+    let start = Instant::now();
+    far.switch(Section::Songs);
+    let waited = start.elapsed();
+    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert!(notes(&mut far).iter().any(|n| n.contains("No answer")));
+    let start = Instant::now();
+    far.switch(Section::Albums);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    // It's back.
+    until(&mut far, "an answer", |b| {
+        b.switch(Section::Songs);
+        b.section == Section::Songs && !b.loading()
+    });
+}
+
+/// Set to, this device's own music waits while another player's app is in
+/// its place, and goes on after. What was paused stays that way.
+#[test]
+fn its_own_music_can_wait() {
+    let (h, me) = (Host::start(), Host::start());
+    play_album(&me);
+    // A while of controlling the other one. What its own does meanwhile.
+    let control = || {
+        let there = connect(&h.addr, CODE, "tester").unwrap();
+        let mut far = me.on(|b| b.go_over(there));
+        me.on(move |b| {
+            for _ in 0..30 {
+                assert_eq!(b.poll_behind(&mut far), None);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let own = state(&me);
+        me.on(|b| b.come_back());
+        std::thread::sleep(Duration::from_millis(200));
+        (own, state(&me))
+    };
+    use PlayState::{Paused, Playing};
+    assert_eq!(control(), (Playing, Playing), "unless it's turned on");
+
+    me.on(|b| {
+        b.switch(Section::Settings);
+        b.set_settings_groups(true);
+        let rows = b.level().into_iter().flat_map(|l| &l.items);
+        let mut after =
+            rows.skip_while(|i| !matches!(i, Item::Setting(s) if s.key == Key::RemotePause));
+        assert!(after.next().is_some());
+        let next = after.next();
+        assert!(!matches!(next, Some(Item::Setting(_))), "it's the last one");
+        b.change_setting(&Key::RemotePause, Change::Toggle);
+    });
+    let file = std::fs::read_to_string(&me.config).unwrap();
+    assert!(file.contains("pause_when_controlling = true"), "{file}");
+    assert_eq!(control(), (Paused, Playing));
+    me.on(|b| b.player.send(Command::Pause));
+    wait(&me, "the pause", |b| b.player.snapshot().state == Paused);
+    assert_eq!(control(), (Paused, Paused));
 }

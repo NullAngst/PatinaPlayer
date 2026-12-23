@@ -222,6 +222,15 @@ impl Browser {
                 ))?;
                 self.config.remote.stream_to_controller = *on;
             }
+            (Key::RemotePause, Control::Toggle(on)) => {
+                w(config::set_value(
+                    &path,
+                    "remote",
+                    "pause_when_controlling",
+                    *on,
+                ))?;
+                self.config.remote.pause_when_controlling = *on;
+            }
             (Key::RemoteEnabled, Control::Toggle(on)) => {
                 if *on && self.config.remote.code.is_empty() {
                     let code = crate::control::new_code();

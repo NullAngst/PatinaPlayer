@@ -87,6 +87,9 @@ impl Browser {
     /// players controlling each other, or a ring of them, can't happen.
     pub fn go_over(&mut self, to: Connected) -> Browser {
         self.away.store(true, Ordering::Relaxed);
+        if self.config.remote.pause_when_controlling {
+            self.hush();
+        }
         if let Some(cfg) = self.player.output_config() {
             to.link.set_output(cfg);
         }

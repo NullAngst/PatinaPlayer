@@ -265,7 +265,7 @@ pub struct Browser {
     remote_waker: crate::control::Waker,
     /// This player is controlling another one ([`Self::go_over`]).
     away: Arc<AtomicBool>,
-    /// Paused while that one plays on this device.
+    /// What it was playing itself waits for that to be over.
     hushed: bool,
     /// Players found to control.
     control_found: Vec<crate::control::Found>,
@@ -305,6 +305,9 @@ pub struct Browser {
     /// Albums and artists given a new picture, for the front end to load
     /// again.
     new_covers: Vec<covers::CoverTarget>,
+    /// The system's colors on the device this is on, for the System theme,
+    /// as its window has them. Kept for a controller, whose own are others.
+    pub system_colors: Option<Vec<i32>>,
     /// The other way around: other players controlling this app.
     answering: far::Answering,
 }
@@ -450,6 +453,7 @@ impl Browser {
             scope_away: Vec::new(),
             far: None,
             new_covers: Vec::new(),
+            system_colors: None,
             answering: far::Answering::default(),
         };
         b.apply_scope();

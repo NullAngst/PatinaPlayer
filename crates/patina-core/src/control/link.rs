@@ -38,9 +38,13 @@ const SELDOM: Duration = Duration::from_secs(5);
 const FRAME: Duration = Duration::from_millis(30);
 /// And to look whether one does.
 const LOOK: Duration = Duration::from_millis(200);
-/// How long to wait for what a command gives. The window waits too.
-const PATIENCE: Duration = Duration::from_secs(5);
-/// And for news, which can be a list of 100,000 songs.
+/// How long to wait for what a command gives, with everything that takes.
+/// The window stands still meanwhile, and after five seconds of that
+/// Android offers to close the app.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// And for news, which nobody stands still for.
+const NEWS: Duration = Duration::from_secs(5);
+/// When that can be a list of 100,000 songs.
 const LONG: Duration = Duration::from_secs(20);
 /// Without an answer for this long, say so, and for the other, give up.
 const TROUBLE: Duration = Duration::from_secs(2);
@@ -105,7 +109,8 @@ impl Pace {
         self.playing = playing;
         self.ends = match s.duration {
             Some(d) if s.state == PlayState::Playing => {
-                Some(Instant::now() + d.saturating_sub(s.position) + SOON)
+                let left = d.saturating_sub(s.position).saturating_add(SOON);
+                Instant::now().checked_add(left)
             }
             _ => None,
         };
@@ -259,12 +264,15 @@ impl Link {
             return Err(self.no_answer());
         }
         let client = self.client();
+        let until = Instant::now() + PATIENCE;
+        let left = || until.saturating_duration_since(Instant::now());
         // In the order they were asked for.
         let waiting = self.commands.locked().clone();
-        for c in waiting.iter().flat_map(gather) {
-            let _ = client.send(&c);
-        }
-        let r = client.sync(Some(cmd), sync, PATIENCE);
+        let r = waiting
+            .iter()
+            .flat_map(gather)
+            .try_for_each(|c| client.send_within(&c, left()))
+            .and_then(|()| client.sync(Some(cmd), sync, left()));
         match r {
             Ok(r) => {
                 self.well();
@@ -407,7 +415,7 @@ impl Link {
     fn ask(&self, client: &Client, cmd: Option<Cmd>) -> Result<(), String> {
         let did = cmd.is_some();
         let (sync, more) = self.now.locked().clone();
-        let patience = if more { LONG } else { PATIENCE };
+        let patience = if more { LONG } else { NEWS };
         let asked = Instant::now();
         let r = client.sync(cmd, sync, patience)?;
         let mut p = self.pace.locked();

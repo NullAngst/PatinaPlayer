@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use super::{Command, Event, PlayState, Player, Snapshot};
+use super::{Command, Event, PlayState, Player, Snapshot, moved};
 use crate::audio::scope::Scope;
 use crate::locks::LockExt;
 use crate::queue::{EntryId, Queue, QueueNews};
@@ -94,12 +94,8 @@ impl StandIn {
             .track
             .as_ref()
             .is_some_and(|t| t.kind == MediaKind::Podcast);
-        let gone = if podcast && s.podcast_tempo > 0.0 {
-            gone.mul_f64(s.podcast_tempo)
-        } else {
-            gone
-        };
-        let at = g.base.0 + gone;
+        let tempo = if podcast { s.podcast_tempo } else { 1.0 };
+        let at = moved(g.base.0, gone.as_secs_f64() * tempo);
         s.position = s.duration.map_or(at, |d| at.min(d));
     }
 }
@@ -115,11 +111,7 @@ impl Guess {
             Command::ToggleShuffle => s.shuffle = !s.shuffle,
             Command::CycleRepeat => s.repeat = s.repeat.cycle(),
             Command::Seek(p) => seek = Some(*p),
-            Command::SeekBy(d) => {
-                seek = Some(Duration::from_secs_f64(
-                    (s.position.as_secs_f64() + d).max(0.0),
-                ));
-            }
+            Command::SeekBy(d) => seek = Some(moved(s.position, *d)),
             Command::Play => s.state = PlayState::Playing,
             Command::Pause => s.state = PlayState::Paused,
             Command::TogglePause => {

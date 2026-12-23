@@ -81,15 +81,26 @@ impl Browser {
         }
     }
 
-    /// One at a time: this device's own music waits while `far` plays here.
-    pub(super) fn make_way(&mut self, far: &Browser) {
-        if !far.plays_here() {
-            return self.unhush();
-        }
-        let playing = |b: &Browser| b.player.snapshot().state == PlayState::Playing;
-        if playing(self) && playing(far) && self.casting().is_none() {
+    /// This device's own music waits.
+    pub(super) fn hush(&mut self) {
+        if self.player.snapshot().state == PlayState::Playing {
             self.player.send(Command::Pause);
             self.hushed = true;
+        }
+    }
+
+    /// One at a time: it waits while `far` plays here, if it doesn't for as
+    /// long as that's controlled.
+    pub(super) fn make_way(&mut self, far: &Browser) {
+        if !far.plays_here() {
+            if !self.config.remote.pause_when_controlling {
+                self.unhush();
+            }
+            return;
+        }
+        let there = far.player.snapshot().state == PlayState::Playing;
+        if there && self.casting().is_none() {
+            self.hush();
         }
     }
 

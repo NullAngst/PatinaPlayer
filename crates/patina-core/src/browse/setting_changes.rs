@@ -286,7 +286,8 @@ impl Browser {
                     | Key::PlayerName
                     | Key::RemoteCode
                     | Key::ControlAnother
-                    | Key::RemoteStream,
+                    | Key::RemoteStream
+                    | Key::RemotePause,
                     _,
                 ) => self.change_cast_setting(key, &new)?,
                 (Key::CaFile | Key::TrustPhoneCerts, _) => {
