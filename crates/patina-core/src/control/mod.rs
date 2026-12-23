@@ -37,6 +37,7 @@ mod client;
 mod door;
 mod envelope;
 pub mod link;
+pub mod name;
 mod sealed;
 mod server;
 mod speaker;
@@ -55,8 +56,8 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// changes shape, and controlling a whole app takes the same one at both
 /// ends: two that don't match say so, rather than half work. 1, which
 /// didn't say, had only play, pause and the like. 3 is encrypted. 4 can
-/// play on the controller.
-pub const API: u32 = 4;
+/// play on the controller. 5 has names people choose.
+pub const API: u32 = 5;
 
 /// What PatinaPlayer calls itself in a [`Hello`].
 const APP: &str = "PatinaPlayer";
@@ -123,21 +124,6 @@ pub enum Picture {
     Track(PathBuf),
     Dir(PathBuf),
     Artist(String),
-}
-
-/// This machine's name, for the other side's list.
-pub fn machine_name() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty() && s != "localhost")
-        .unwrap_or_else(|| {
-            if cfg!(target_os = "android") {
-                "Android phone".into()
-            } else {
-                "PatinaPlayer".into()
-            }
-        })
 }
 
 /// How many digits a new code has.

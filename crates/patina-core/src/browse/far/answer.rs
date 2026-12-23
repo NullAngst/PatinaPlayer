@@ -329,6 +329,7 @@ impl Browser {
             channel_on: self.config.channel.on,
             limiter: (self.config.limiter.on, self.config.limiter.ceiling_db),
             snapcast: self.config.cast.snapcast.clone(),
+            name: self.config.remote.player_name().to_string(),
             stream_to_controller: self.config.remote.stream_to_controller,
             cast: CastState {
                 generation: self.cast_generation,

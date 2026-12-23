@@ -10,6 +10,7 @@ use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
+use patina_core::browse::far::Called;
 use patina_core::browse::{
     Activated, Browser, Change, Control, Item, Key, Note, Section, SettingsInfo, SideEntry, Startup,
 };
@@ -173,7 +174,7 @@ impl Host {
     }
 
     fn control(&self) -> Browser {
-        Browser::controlling(connect(&self.addr, CODE).unwrap())
+        Browser::controlling(connect(&self.addr, CODE, "tester").unwrap())
     }
 }
 
@@ -223,7 +224,7 @@ fn the_library_opens_and_plays_from_afar() {
     let side = h.on(|b| b.sidebar.clone());
     assert_eq!(c.sidebar, side);
     // Each page says which device it's on. The device itself has no need to.
-    let name = c.link().unwrap().name().to_string();
+    let name = c.link().unwrap().name();
     let doing = |c: &Browser, what: &str| {
         assert_eq!(c.doing_there(), Some(format!("{what} {name}")));
     };
@@ -351,7 +352,7 @@ fn settings_are_the_other_players() {
     assert_eq!(h.on(|b| b.config.remote.code.clone()), code);
     open(&mut c, Section::Albums);
     assert_eq!(labels(&c).len(), 2);
-    assert!(connect(&h.addr, CODE).is_err_and(|e| e == "wrong code"));
+    assert!(connect(&h.addr, CODE, "tester").is_err_and(|e| e == "wrong code"));
 
     // Turning remote control off ends it, once it's been warned of.
     let change = Change::Step(1);
@@ -508,9 +509,9 @@ fn covers_come_across() {
 fn it_says_when_the_other_player_is_gone() {
     let h = Host::start();
     let mut c = h.control();
-    let wrong = connect(&h.addr, "11111111").err();
+    let wrong = connect(&h.addr, "11111111", "tester").err();
     assert_eq!(wrong.as_deref(), Some(patina_core::control::WRONG_CODE));
-    assert!(connect("127.0.0.1:9", CODE).is_err());
+    assert!(connect("127.0.0.1:9", CODE, "tester").is_err());
     let side: Vec<SideEntry> = c.sidebar.clone();
     drop(h);
     let start = Instant::now();
@@ -531,20 +532,20 @@ fn it_says_when_the_other_player_is_gone() {
 fn a_player_over_at_another_one_isnt_controlled() {
     let (a, b) = (Host::start(), Host::start());
     let go = |from: &Host, to: &Host| {
-        let there = connect(&to.addr, CODE).unwrap();
+        let there = connect(&to.addr, CODE, "tester").unwrap();
         from.on(|b| b.go_over(there))
     };
     let mut before = a.control();
     let far = go(&a, &b);
     // Not by the one it controls, nor anyone else, nor bit by bit.
-    let no = connect(&a.addr, CODE).err().unwrap();
+    let no = connect(&a.addr, CODE, "tester").err().unwrap();
     assert_eq!(no, patina_core::control::BUSY);
     let c = Client::new(&a.addr, CODE).unwrap();
     let skip = c.send(&patina_core::control::Cmd::Next {});
     assert_eq!(skip.unwrap_err(), patina_core::control::BUSY);
     assert!(c.sound(0).is_err());
     // It doesn't say so to a stranger.
-    let wrong = connect(&a.addr, "11111111").err();
+    let wrong = connect(&a.addr, "11111111", "tester").err();
     assert_eq!(wrong.as_deref(), Some(patina_core::control::WRONG_CODE));
     // Whoever controlled it already is told, and goes back.
     until(&mut before, "it to notice", |b| b.far_over().is_some());
@@ -554,15 +555,18 @@ fn a_player_over_at_another_one_isnt_controlled() {
         "{why}"
     );
     // The one it controls is as open as ever.
-    assert!(connect(&b.addr, CODE).is_ok());
+    assert!(connect(&b.addr, CODE, "tester").is_ok());
     assert!(far.far_over().is_none());
 
     drop(far);
     a.on(|b| b.come_back());
-    assert!(connect(&a.addr, CODE).is_ok());
+    assert!(connect(&a.addr, CODE, "tester").is_ok());
 
     // Both at the same moment, each let in before the other went over.
-    let (to_a, to_b) = (connect(&a.addr, CODE), connect(&b.addr, CODE));
+    let (to_a, to_b) = (
+        connect(&a.addr, CODE, "tester"),
+        connect(&b.addr, CODE, "tester"),
+    );
     let (to_a, to_b) = (to_a.unwrap(), to_b.unwrap());
     let mut from_a = a.on(|x| x.go_over(to_b));
     let mut from_b = b.on(|x| x.go_over(to_a));
@@ -608,8 +612,78 @@ fn an_older_player_is_told_apart() {
             );
         }
     });
-    let e = connect(&addr, CODE).err().unwrap();
+    let e = connect(&addr, CODE, "tester").err().unwrap();
     assert!(e.contains("attic has an older PatinaPlayer"), "{e}");
+}
+
+/// The name it's given shows at the other end, from when it's given it,
+/// and is what it's remembered by. The controller's does here.
+#[test]
+fn it_goes_by_the_name_its_given() {
+    let h = Host::start();
+    let me = Host::with(|c| c.remote.name = "Kitchen".into());
+    let own = patina_core::control::name::device_name();
+    assert_eq!(h.on(|b| b.config.remote.player_name().to_string()), own);
+
+    let addr = h.addr.clone();
+    let mut far = me.on(move |b| {
+        b.call_player(&addr, CODE, "there");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(Called::Ready(c)) = b.called() {
+                return b.go_over(*c);
+            }
+            assert!(Instant::now() < deadline, "it doesn't answer");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    open(&mut far, Section::Settings);
+    let title = |b: &Browser| b.doing_there().unwrap();
+    assert_eq!(title(&far), format!("Changing settings for {own}"));
+    wait(&h, "the controller", |b| {
+        controllers(b) == ["Kitchen  ·  Remote control"]
+    });
+
+    // Between turning remote control on and its code.
+    far.set_settings_groups(true);
+    until(&mut far, "the rows", |b| {
+        let rows = b.level().into_iter().flat_map(|l| &l.items);
+        let keys: Vec<_> = rows
+            .filter_map(|i| match i {
+                Item::Setting(s) => Some(s.key.clone()),
+                _ => None,
+            })
+            .collect();
+        let three = [Key::RemoteEnabled, Key::PlayerName, Key::RemoteCode];
+        keys.windows(3).any(|w| w == three)
+    });
+
+    let typed = Change::Set("  Living \t room ".into());
+    far.change_setting(&Key::PlayerName, typed);
+    until(&mut far, "the new name", |b| {
+        title(b) == "Changing settings for Living room"
+    });
+    let file = std::fs::read_to_string(&h.config).unwrap();
+    assert!(file.contains("name = \"Living room\""), "{file}");
+    let hello = Client::new(&h.addr, CODE).unwrap().hello().unwrap();
+    assert_eq!(hello.name, "Living room");
+
+    // Not found on the network just now, it's still in the list.
+    let listed = me.on(move |b| {
+        assert_eq!(b.poll_behind(&mut far), None);
+        b.players_found()
+            .iter()
+            .map(|f| f.label())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(listed, [format!("Living room - {} (last time)", h.addr)]);
+    let file = std::fs::read_to_string(&me.config).unwrap();
+    assert!(file.contains("control_name = \"Living room\""), "{file}");
+
+    // Emptied, it's the device's own again.
+    h.on(|b| b.change_setting(&Key::PlayerName, Change::Set(" ".into())));
+    let hello = Client::new(&h.addr, CODE).unwrap().hello().unwrap();
+    assert_eq!(hello.name, own);
 }
 
 /// Everything a controller is sent, in every section, has none of what's
@@ -794,7 +868,7 @@ fn it_plays_on_the_controller_while_thats_there() {
     assert!(h.on(|b| controllers(b)).is_empty());
     play_album(&h);
     let go = || {
-        let there = connect(&h.addr, CODE).unwrap();
+        let there = connect(&h.addr, CODE, "tester").unwrap();
         let mut far = me.on(|b| b.go_over(there));
         until(&mut far, "the choice", |b| !controllers(b).is_empty());
         far
@@ -848,7 +922,7 @@ fn it_can_play_on_the_controller_from_the_start() {
     let (h, me) = (Host::start(), Host::start());
     play_album(&h);
     play_album(&me);
-    let there = connect(&h.addr, CODE).unwrap();
+    let there = connect(&h.addr, CODE, "tester").unwrap();
     let mut far = me.on(|b| b.go_over(there));
     until(&mut far, "the choice", |b| !controllers(b).is_empty());
     assert!(far.casting().is_none(), "off unless it's turned on");
@@ -869,7 +943,7 @@ fn it_can_play_on_the_controller_from_the_start() {
     assert_eq!(state(&me), PlayState::Playing);
 
     // The front end polls both, from the one that stays behind.
-    let there = connect(&h.addr, CODE).unwrap();
+    let there = connect(&h.addr, CODE, "tester").unwrap();
     let far = me.on(|b| {
         let mut far = b.go_over(there);
         let deadline = Instant::now() + Duration::from_secs(10);

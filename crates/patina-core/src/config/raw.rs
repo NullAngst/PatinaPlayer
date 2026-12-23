@@ -49,11 +49,13 @@ pub(super) struct RawCast {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawRemote {
     pub(super) enabled: Option<bool>,
+    pub(super) name: Option<String>,
     pub(super) port: Option<u16>,
     pub(super) code: Option<String>,
     pub(super) stream_to_controller: Option<bool>,
     pub(super) control: Option<String>,
     pub(super) control_code: Option<String>,
+    pub(super) control_name: Option<String>,
 }
 
 #[derive(Deserialize, Default)]

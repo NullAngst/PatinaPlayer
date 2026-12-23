@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
+use super::name::{device_name, tidy};
 use super::sealed::{End, Keys, Pairing};
 use super::server::controller;
-use super::{BUSY, WRONG_CODE, machine_name};
+use super::{BUSY, WRONG_CODE};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
@@ -26,10 +27,26 @@ pub struct Found {
     pub name: String,
     /// "host:port".
     pub addr: String,
+    /// It didn't answer this time. It's the one controlled last.
+    pub last_time: bool,
 }
 
-/// Players that announced themselves within `wait`.
-pub fn discover(wait: Duration) -> Vec<Found> {
+impl Found {
+    /// As a list of players has it: "Living room - 192.168.1.5:7373".
+    pub fn label(&self) -> String {
+        let Found { name, addr, .. } = self;
+        let last = if self.last_time { " (last time)" } else { "" };
+        if name == addr {
+            // There's no name to say.
+            return format!("{addr}{last}");
+        }
+        format!("{name} - {addr}{last}")
+    }
+}
+
+/// Players that announced themselves within `wait`, apart from the one
+/// that did so as `me` ([`super::Server::id`]).
+pub fn discover(wait: Duration, me: Option<&str>) -> Vec<Found> {
     let Ok(daemon) = mdns_sd::ServiceDaemon::new() else {
         return Vec::new();
     };
@@ -39,7 +56,8 @@ pub fn discover(wait: Duration) -> Vec<Found> {
     };
     let deadline = Instant::now() + wait;
     let mut out: Vec<Found> = Vec::new();
-    let me = machine_name();
+    // One on a cable and Wi-Fi at once says so on both.
+    let mut seen: Vec<String> = me.map(str::to_string).into_iter().collect();
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -50,14 +68,18 @@ pub fn discover(wait: Duration) -> Vec<Found> {
                 let Some(ip) = s.get_addresses_v4().into_iter().next() else {
                     continue;
                 };
-                let name = s
-                    .get_property_val_str("name")
-                    .map(str::to_string)
-                    .unwrap_or_else(|| s.host.trim_end_matches(".local.").to_string());
-                let addr = format!("{ip}:{}", s.port);
-                if name != me && !out.iter().any(|f| f.addr == addr) {
-                    out.push(Found { name, addr });
+                let host = s.host.trim_end_matches(".local.");
+                if seen.iter().any(|h| h == host) {
+                    continue;
                 }
+                seen.push(host.to_string());
+                let name = tidy(s.get_property_val_str("name").unwrap_or_default());
+                let addr = format!("{ip}:{}", s.port);
+                out.push(Found {
+                    name: if name.is_empty() { addr.clone() } else { name },
+                    addr,
+                    last_time: false,
+                });
             }
             Ok(_) => {}
             Err(_) => break,
@@ -81,8 +103,9 @@ const SOUND: Duration = HOLD.saturating_add(PROMPT);
 #[derive(Clone)]
 pub struct Client {
     base: String,
-    /// What the player at the other end knows this one by.
+    /// What the player at the other end knows this one by, and calls it.
     id: String,
+    name: String,
     pub(super) code: String,
     http: reqwest::blocking::Client,
     line: Arc<Mutex<Option<Arc<Line>>>>,
@@ -119,11 +142,19 @@ impl Client {
         Ok(Client {
             base: format!("http://{addr}"),
             id: crate::random::hex::<8>(),
+            name: device_name().into(),
             code: code.trim().to_string(),
             http,
             line: Arc::default(),
             gone: Arc::default(),
         })
+    }
+
+    /// What the player at the other end calls this one, if not by the
+    /// device's own name.
+    pub fn called(mut self, name: &str) -> Self {
+        self.name = name.into();
+        self
     }
 
     /// "host:port", as given to [`Client::new`].
@@ -133,7 +164,7 @@ impl Client {
 
     /// This end, as a device for the player at the other end to play on.
     pub fn me(&self) -> Target {
-        controller(self.id.clone(), machine_name())
+        controller(self.id.clone(), self.name.clone())
     }
 
     /// Use another code from now on. Clones made before keep the old one,
@@ -199,7 +230,7 @@ impl Client {
         });
         // Whether the codes were the same shows now, to both ends. Until
         // then this is a stranger, who gets nothing worth having.
-        let me = say(&Hello::from(&machine_name(), &self.id))?;
+        let me = say(&Hello::from(&self.name, &self.id))?;
         self.through(&l, "POST /api/hello", &me, PROMPT, STRANGER_MAX)?
             .ok_or_else(odd)?;
         *line = Some(l.clone());

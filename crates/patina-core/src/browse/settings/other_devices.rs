@@ -1,6 +1,7 @@
 //! Settings, Other devices: Snapcast, casting and remote control.
 
 use super::*;
+use crate::control::name::device_name;
 
 pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     let Ctx {
@@ -15,6 +16,19 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             label: "Remote control".into(),
             help: "Let PatinaPlayer on a phone or another computer on this network control this one: the whole app, settings too. It has to give the code below, which also encrypts what they say to each other.",
             control: Control::Toggle(cfg.remote.enabled),
+        },
+    );
+    push(
+        "Other devices",
+        Setting {
+            disabled: None,
+            key: Key::PlayerName,
+            label: "Player name".into(),
+            help: "This player's name on other devices. Empty for this device's own name.",
+            control: Control::Text {
+                value: cfg.remote.name.clone(),
+                empty: device_name(),
+            },
         },
     );
     push(

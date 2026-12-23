@@ -160,6 +160,7 @@ impl Browser {
         match crate::control::Server::start(
             self.player.clone(),
             port,
+            self.config.remote.player_name(),
             &self.config.remote.code,
             crate::control::App {
                 asks: self.remote_asks.0.clone(),
@@ -204,6 +205,14 @@ impl Browser {
                 self.config.cast.snapcast = (!v.is_empty()).then(|| v.to_string());
                 self.cast_generation += 1;
             }
+            (Key::PlayerName, Control::Text { value, .. }) => {
+                let v = crate::control::name::tidy(value);
+                w(config::set_value(&path, "remote", "name", v.as_str()))?;
+                self.config.remote.name = v;
+                if let Some(s) = &self.remote_server {
+                    s.set_name(self.config.remote.player_name());
+                }
+            }
             (Key::RemoteStream, Control::Toggle(on)) => {
                 w(config::set_value(
                     &path,
@@ -242,8 +251,9 @@ impl Browser {
             return;
         }
         let (tx, rx) = crossbeam_channel::bounded(1);
+        let me = self.remote_server.as_ref().map(|s| s.id().to_string());
         std::thread::spawn(move || {
-            let _ = tx.send(crate::control::discover(LOOK));
+            let _ = tx.send(crate::control::discover(LOOK, me.as_deref()));
         });
         self.control_job = Some(rx);
         self.control_generation += 1;
@@ -257,12 +267,15 @@ impl Browser {
     /// didn't answer this time.
     pub fn players_found(&self) -> Vec<crate::control::Found> {
         let mut v = self.control_found.clone();
-        if let Some(last) = &self.config.remote.control
+        let r = &self.config.remote;
+        if let Some(last) = &r.control
             && !v.iter().any(|f| &f.addr == last)
         {
+            let known = !r.control_name.is_empty();
             v.push(crate::control::Found {
-                name: format!("{last} (last time)"),
+                name: if known { &r.control_name } else { last }.clone(),
                 addr: last.clone(),
+                last_time: true,
             });
         }
         v
@@ -275,16 +288,18 @@ impl Browser {
         .then(|| self.config.remote.control_code.clone())
     }
 
-    /// Remember the player controlled and its code, for next time.
-    pub fn remember_player(&mut self, addr: &str, code: &str) {
+    /// Remember the player controlled, its code and its name, for next time.
+    pub fn remember_player(&mut self, addr: &str, code: &str, name: &str) {
         let path = self.config_path.clone();
         let saved = config::set_value(&path, "remote", "control", addr)
-            .and_then(|_| config::set_value(&path, "remote", "control_code", code));
+            .and_then(|_| config::set_value(&path, "remote", "control_code", code))
+            .and_then(|_| config::set_value(&path, "remote", "control_name", name));
         if let Err(e) = saved {
             self.error(format!("couldn't save to the config: {e}"));
         }
         self.config.remote.control = Some(addr.to_string());
         self.config.remote.control_code = code.to_string();
+        self.config.remote.control_name = name.to_string();
     }
 
     // ----- Every poll -----

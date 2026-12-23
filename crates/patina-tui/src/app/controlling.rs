@@ -165,7 +165,7 @@ impl App {
 
     /// Put another player's app on this screen.
     fn enter_remote(&mut self, other: Connected) {
-        let name = other.link.name().to_string();
+        let name = other.link.name();
         let far = self.b.go_over(other);
         let b = std::mem::replace(&mut self.b, far);
         self.home = Some(Home {
@@ -186,7 +186,7 @@ impl App {
         self.b.come_back();
         self.queue_sel = h.queue_sel;
         self.app_changed();
-        let name = far.link().map(|l| l.name().to_string());
+        let name = far.link().map(|l| l.name());
         self.crossing = Some(Crossing::new(false, name.unwrap_or_default()));
     }
 
@@ -271,7 +271,7 @@ mod tests {
         let addr = format!("127.0.0.1:{}", port.recv().unwrap());
         let mut app = App::new(browser(false), ArtView::new(crate::art::Mode::Off));
         app.toast = Some(("Connecting…".into(), Instant::now(), false));
-        app.enter_remote(connect(&addr, CODE).unwrap());
+        app.enter_remote(connect(&addr, CODE, "here").unwrap());
         assert!(app.toast.is_none(), "that's over");
         // On to the app itself.
         app.crossing = None;
@@ -357,7 +357,7 @@ mod tests {
         fn call(at: &mut Browser) -> Result<Box<Connected>, String> {
             let addr = format!("127.0.0.1:{}", at.remote_port().unwrap());
             let (tx, rx) = crossbeam_channel::bounded(1);
-            std::thread::spawn(move || tx.send(connect(&addr, CODE).map(Box::new)));
+            std::thread::spawn(move || tx.send(connect(&addr, CODE, "here").map(Box::new)));
             loop {
                 at.poll();
                 if let Ok(r) = rx.recv_timeout(Duration::from_millis(5)) {

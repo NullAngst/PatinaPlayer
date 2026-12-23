@@ -12,7 +12,6 @@ use serde::Serialize;
 
 use super::door::Door;
 use super::envelope::{SEALED, pack_answer, unpack_request};
-use super::machine_name;
 use super::sealed::Keys;
 use super::{BUSY, Cmd, Hello, IDLE, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync, WRONG_CODE};
 use crate::audio::scope::Scope;
@@ -75,7 +74,7 @@ const WRITE: Duration = Duration::from_secs(20);
 struct ServerCtx {
     player: Player,
     door: Door,
-    name: String,
+    name: Mutex<String>,
     app: App,
     stop: Arc<AtomicBool>,
 }
@@ -102,7 +101,10 @@ impl ServerCtx {
 pub struct Server {
     stop: Arc<AtomicBool>,
     port: u16,
-    mdns: Option<(mdns_sd::ServiceDaemon, String)>,
+    /// What it's announced as on the network. Not its name: two can have
+    /// the same one, and it can change.
+    id: String,
+    mdns: Option<mdns_sd::ServiceDaemon>,
     ctx: Arc<ServerCtx>,
     /// The accept loop. Dropping the server waits for it, so the port is
     /// free again by the time `drop` returns.
@@ -111,17 +113,22 @@ pub struct Server {
 
 impl Server {
     /// Listen on `port` (0 for any free one) on every address, and say so
-    /// on the network.
-    pub fn start(player: Player, port: u16, code: &str, app: App) -> std::io::Result<Server> {
+    /// on the network, as `name`.
+    pub fn start(
+        player: Player,
+        port: u16,
+        name: &str,
+        code: &str,
+        app: App,
+    ) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("0.0.0.0", port))?;
         let port = listener.local_addr()?.port();
         listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
-        let name = machine_name();
         let ctx = Arc::new(ServerCtx {
             player,
             door: Door::new(code),
-            name: name.clone(),
+            name: Mutex::new(name.into()),
             app,
             stop: stop.clone(),
         });
@@ -133,11 +140,16 @@ impl Server {
             "patina-remote",
             move |sock, ip| handle(sock, ip, &ctx2),
         )?;
-        let mdns = advertise(&name, port);
+        let id = format!("patinaplayer-{}", crate::random::hex::<8>());
+        let mdns = mdns_sd::ServiceDaemon::new().ok();
+        if let Some(d) = &mdns {
+            announce(d, &id, name, port);
+        }
         log::info!("remote control: listening on port {port}");
         Ok(Server {
             stop,
             port,
+            id,
             mdns,
             ctx,
             thread: Some(thread),
@@ -146,6 +158,19 @@ impl Server {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// What tells this player apart on the network ([`super::discover`]).
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Go by another name from now on.
+    pub fn set_name(&self, name: &str) {
+        *self.ctx.name.locked() = name.into();
+        if let Some(d) = &self.mdns {
+            announce(d, &self.id, name, self.port);
+        }
     }
 
     /// Swap the code. Whoever had the old one gets turned away from the
@@ -173,25 +198,14 @@ pub(super) fn controller(id: String, name: String) -> Target {
     }
 }
 
-fn advertise(name: &str, port: u16) -> Option<(mdns_sd::ServiceDaemon, String)> {
-    let daemon = mdns_sd::ServiceDaemon::new().ok()?;
-    let host = format!(
-        "{}.local.",
-        name.chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect::<String>()
-    );
-    let info = mdns_sd::ServiceInfo::new(SERVICE, name, &host, "", port, &[("name", name)][..])
-        .ok()?
-        .enable_addr_auto();
-    let full = info.get_fullname().to_string();
-    match daemon.register(info) {
-        Ok(()) => Some((daemon, full)),
-        Err(e) => {
-            log::info!("remote control: can't announce it on the network: {e}");
-            let _ = daemon.shutdown();
-            None
-        }
+/// Say on the network that the player `id` is here, or that it has another
+/// name now.
+fn announce(daemon: &mdns_sd::ServiceDaemon, id: &str, name: &str, port: u16) {
+    let host = format!("{id}.local.");
+    let said = mdns_sd::ServiceInfo::new(SERVICE, id, &host, "", port, &[("name", name)][..])
+        .and_then(|info| daemon.register(info.enable_addr_auto()));
+    if let Err(e) = said {
+        log::info!("remote control: can't announce it on the network: {e}");
     }
 }
 
@@ -204,8 +218,8 @@ impl Drop for Server {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
-        if let Some((d, full)) = self.mdns.take() {
-            let _ = d.unregister(&full);
+        if let Some(d) = self.mdns.take() {
+            let _ = d.unregister(&format!("{}.{SERVICE}", self.id));
             let _ = d.shutdown();
         }
     }
@@ -236,7 +250,7 @@ fn handle(sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
         let Some(mut req) = conn.head() else { return };
         let answer = match req.path.as_str() {
             // Who's there: no code needed, so a list can show the name.
-            "/api/hello" => Err(json(&Hello::from(&ctx.name, ""))),
+            "/api/hello" => Err(json(&Hello::from(&ctx.name.locked(), ""))),
             "/api/pair" => {
                 if conn.body(&mut req, STRANGER_MAX).is_none() {
                     return;
@@ -333,7 +347,7 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
         ("POST", "/api/hello") => match serde_json::from_slice::<Hello>(&req.body) {
             Ok(who) => {
                 ctx.door.introduce(id, &who.id, &who.name);
-                json(&Hello::from(&ctx.name, ""))
+                json(&Hello::from(&ctx.name.locked(), ""))
             }
             Err(e) => bad(e),
         },

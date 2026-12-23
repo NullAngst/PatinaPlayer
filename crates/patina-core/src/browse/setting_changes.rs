@@ -283,6 +283,7 @@ impl Browser {
                 (
                     Key::CastSnapcast
                     | Key::RemoteEnabled
+                    | Key::PlayerName
                     | Key::RemoteCode
                     | Key::ControlAnother
                     | Key::RemoteStream,

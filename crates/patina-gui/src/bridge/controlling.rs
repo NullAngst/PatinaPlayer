@@ -58,7 +58,7 @@ impl State {
 
     /// The name of the player being controlled, while one is.
     pub(super) fn there(&self) -> Option<String> {
-        self.b.link().map(|l| l.name().to_string())
+        self.b.link().map(|l| l.name())
     }
 
     /// A question about a file, which is on the device being controlled.
@@ -109,7 +109,7 @@ impl State {
     /// Put another player's app in this window.
     fn enter_remote(&mut self, ui: &AppWindow, other: Connected) {
         self.keep_scroll(ui);
-        let name = other.link.name().to_string();
+        let name = other.link.name();
         let far = self.b.go_over(other);
         let b = std::mem::replace(&mut self.b, far);
         // The visualizer draws from the other player from here on.
@@ -190,13 +190,18 @@ impl State {
         ui.set_np_open(false);
         ui.set_search_text(SharedString::new());
         ui.set_remote(self.home.is_some());
+        self.show_there(ui);
+        ui.invoke_focus_root();
+    }
+
+    /// Put the name of the player being controlled wherever it shows.
+    pub(super) fn show_there(&self, ui: &AppWindow) {
         let there = self.there();
         ui.set_remote_name(ss(there.as_deref().unwrap_or_default()));
         ui.set_app_title(ss(match there {
             Some(n) => format!("PatinaPlayer, controlling {n}"),
             None => "PatinaPlayer".into(),
         }));
-        ui.invoke_focus_root();
     }
 }
 

@@ -121,7 +121,7 @@ impl Pace {
 /// The line to the player being controlled.
 pub struct Link {
     client: Mutex<Client>,
-    name: String,
+    name: Mutex<String>,
     /// What to ask with: what the copy here is up to date with. And
     /// whether that could bring something long.
     now: Mutex<(Sync, bool)>,
@@ -144,9 +144,10 @@ pub struct Link {
     stop: AtomicBool,
 }
 
-/// Call on the player at `addr`, with its code. Waits on the network.
-pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
-    let client = Client::new(addr, code)?;
+/// Call on the player at `addr`, with its code. This one is called `name`
+/// there. Waits on the network.
+pub fn connect(addr: &str, code: &str, name: &str) -> Result<Connected, String> {
+    let client = Client::new(addr, code)?.called(name);
     let hello = client.hello()?;
     if hello.app != APP {
         return Err(format!("{} isn't PatinaPlayer", client.addr()));
@@ -167,7 +168,7 @@ pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
     Ok(Connected {
         link: Arc::new(Link {
             client: Mutex::new(client),
-            name,
+            name: Mutex::new(name),
             now: Mutex::default(),
             inbox: Mutex::default(),
             commands: Mutex::default(),
@@ -187,8 +188,13 @@ pub fn connect(addr: &str, code: &str) -> Result<Connected, String> {
 
 impl Link {
     /// The other player's name.
-    pub fn name(&self) -> &str {
-        &self.name
+    pub fn name(&self) -> String {
+        self.name.locked().clone()
+    }
+
+    /// It goes by another one now.
+    pub fn set_name(&self, name: String) {
+        *self.name.locked() = name;
     }
 
     /// Its address, as "host:port".
@@ -303,7 +309,7 @@ impl Link {
     // ----- How it's going -----
 
     fn no_answer(&self) -> String {
-        format!("No answer from {}", self.name)
+        format!("No answer from {}", self.name())
     }
 
     /// Something to tell the person, once.
@@ -326,14 +332,14 @@ impl Link {
         if e == WRONG_CODE {
             // Unless it was changed from here a moment ago.
             if asked_by.code == self.client.locked().code {
-                h.lost = Some(format!("{} has a new code", self.name));
+                h.lost = Some(format!("{} has a new code", self.name()));
             }
             return;
         }
         if e == BUSY {
             h.lost = Some(format!(
                 "{} went into remote control mode itself",
-                self.name
+                self.name()
             ));
             return;
         }
@@ -343,7 +349,7 @@ impl Link {
             h.trouble = Some(format!("{}. Trying again…", self.no_answer()));
         }
         if since.elapsed() >= LOST {
-            h.lost = Some(format!("Lost {}: {e}", self.name));
+            h.lost = Some(format!("Lost {}: {e}", self.name()));
         }
     }
 

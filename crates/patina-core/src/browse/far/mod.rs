@@ -258,6 +258,8 @@ pub struct Main {
     pub channel_on: bool,
     pub limiter: (bool, f64),
     pub snapcast: Option<String>,
+    /// What it's called.
+    pub name: String,
     pub stream_to_controller: bool,
     // Pickers.
     pub cast: CastState,

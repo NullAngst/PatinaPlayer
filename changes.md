@@ -1,5 +1,15 @@
 # Changes
 
+2026.12.23 - A name for each player in remote control
+
+* Player name, in Settings, Other devices, between Remote control and its code, is what a player is called on the other device: "Browsing on Living room", "Changing settings for Living room", its place in Play on, and the list of players to control. It counts both ways round, whether the player is controlled or controls another (`name` under `[remote]`). A new name shows at the other end right away.
+* Left empty, a player goes by the device's own name: the one in Android's settings (or the model), the device name in a Linux desktop's settings, or else the hostname. Phones were all called "Android phone", and computers without /proc, like those with FreeBSD, "PatinaPlayer".
+* The list of players to control says the name first and then the address: "Living room - 192.168.1.5:7373". The player controlled last is remembered by its name too. It only had its address.
+* Two devices with the same name see each other in that list. A player left out any that was called the same as itself.
+* Both devices need this version to control each other.
+
+Reasons for changes: a feature request to tell players apart by a name of your own.
+
 2026.12.22 - Playing on the device that controls this one
 
 * Play on has a new entry while a player is being remotely controlled: the device that's controlling it. On the controller it says This device. The controlled player still does everything, with its EQ, amp, leveling and volume, and the sound comes out where you are, about a third of a second behind. The entry isn't there when nobody is controlling the player.

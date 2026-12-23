@@ -430,9 +430,11 @@ impl Config {
                     .filter(|s| !s.is_empty()),
             },
             remote: {
+                use crate::control::name::tidy;
                 let r = raw.remote.unwrap_or_default();
                 RemoteConfig {
                     enabled: r.enabled.unwrap_or(false),
+                    name: tidy(&r.name.unwrap_or_default()),
                     port: r.port.filter(|&p| p != 0).unwrap_or(REMOTE_PORT),
                     code: r.code.unwrap_or_default().trim().to_string(),
                     stream_to_controller: r.stream_to_controller.unwrap_or(false),
@@ -441,6 +443,7 @@ impl Config {
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty()),
                     control_code: r.control_code.unwrap_or_default().trim().to_string(),
+                    control_name: tidy(&r.control_name.unwrap_or_default()),
                 }
             },
             network: {

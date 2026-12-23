@@ -29,13 +29,14 @@ impl Browser {
     /// Call on the player at `addr`. What comes of it is in
     /// [`Self::called`], once it answers.
     pub fn call_player(&mut self, addr: &str, code: &str, name: &str) {
-        let name = name.trim_end_matches(" (last time)").to_string();
+        let name = name.to_string();
         self.note(format!("Connecting to {name}…"));
         let (tx, rx) = bounded(1);
         let (addr, code) = (addr.to_string(), code.to_string());
         let (a, c) = (addr.clone(), code.clone());
+        let me = self.config.remote.player_name().to_string();
         std::thread::spawn(move || {
-            if let Err(SendError(Ok(c))) = tx.send(connect(&a, &c)) {
+            if let Err(SendError(Ok(c))) = tx.send(connect(&a, &c, &me)) {
                 // Another one was called on in the meantime.
                 c.link.leave();
             }
@@ -61,7 +62,7 @@ impl Browser {
                 None
             }
             Ok(c) => {
-                self.remember_player(&c.link.addr(), &code);
+                self.remember_player(&c.link.addr(), &code, &c.link.name());
                 Some(Called::Ready(Box::new(c)))
             }
             Err(e) if e == WRONG_CODE => {
@@ -104,10 +105,15 @@ impl Browser {
     pub fn poll_behind(&mut self, far: &mut Browser) -> Option<String> {
         self.poll();
         self.make_way(far);
-        if let Some(code) = far.take_far_code()
-            && let Some(l) = far.link()
-        {
-            self.remember_player(&l.addr(), &code);
+        let code = far.take_far_code();
+        if let Some(l) = far.link() {
+            let (addr, name) = (l.addr(), l.name());
+            let r = &self.config.remote;
+            let renamed = r.control.as_ref() == Some(&addr) && r.control_name != name;
+            if code.is_some() || renamed {
+                let code = code.unwrap_or_else(|| r.control_code.clone());
+                self.remember_player(&addr, &code, &name);
+            }
         }
         if let Some(url) = far.take_far_page() {
             super::super::lastfm::open_url(&url);

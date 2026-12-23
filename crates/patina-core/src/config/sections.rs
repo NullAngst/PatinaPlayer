@@ -27,14 +27,30 @@ pub struct CastConfig {
 pub struct RemoteConfig {
     /// Let other players on the network control this one.
     pub enabled: bool,
+    /// What this player is called on the other device. Empty for the
+    /// device's own name: see [`Self::player_name`].
+    pub name: String,
     pub port: u16,
     /// What they have to give. Made up when it's first turned on.
     pub code: String,
     /// Play on the one that controls this one from when it starts to.
     pub stream_to_controller: bool,
-    /// The player this one controlled last, "host:port", and its code.
+    /// The player this one controlled last, "host:port", its code, and
+    /// what it was called.
     pub control: Option<String>,
     pub control_code: String,
+    pub control_name: String,
+}
+
+impl RemoteConfig {
+    /// What this player is called on the other device, both ways round.
+    pub fn player_name(&self) -> &str {
+        if self.name.is_empty() {
+            crate::control::name::device_name()
+        } else {
+            &self.name
+        }
+    }
 }
 
 /// Where the remote control listens unless told otherwise.
@@ -44,11 +60,13 @@ impl Default for RemoteConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            name: String::new(),
             port: REMOTE_PORT,
             code: String::new(),
             stream_to_controller: false,
             control: None,
             control_code: String::new(),
+            control_name: String::new(),
         }
     }
 }

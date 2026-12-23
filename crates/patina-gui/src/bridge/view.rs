@@ -24,6 +24,10 @@ impl State {
         set_strings(&self.more_labels, more.iter().map(|(_, l)| ss(l)));
         set_strings(&self.crumbs, self.b.crumbs().iter().map(ss));
         ui.set_remote_doing(ss(self.b.doing_there().unwrap_or_default()));
+        if self.b.is_far() {
+            // It can be given another one from here.
+            self.show_there(ui);
+        }
         ui.set_can_back(self.b.depth() > 1);
         ui.set_can_forward(self.b.can_go_forward());
         let mut empty = self.empty_text(is_touch(ui));

@@ -267,7 +267,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let names: Vec<String> = rows
                 .iter()
                 .map(|r| match r {
-                    PlayerRow::Found(p) => format!("{}  ·  {}", p.name, p.addr),
+                    PlayerRow::Found(p) => p.label(),
                     PlayerRow::Looking => "Looking for players…".to_string(),
                     PlayerRow::Type => "By address…".to_string(),
                 })
@@ -302,17 +302,17 @@ fn draw_doing_there(f: &mut Frame, app: &App, area: Rect) -> Rect {
     };
     const OUT: &str = "Ctrl+X exits ";
     let [line, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
-    let w = (line.width as usize).saturating_sub(OUT.len() + 2);
+    // A place of its own for each, so a name in wide letters doesn't push
+    // the way out off the screen.
+    let [said, out] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(OUT.len() as u16)]).areas(line);
+    let doing = truncate(&doing, (said.width as usize).saturating_sub(2));
+    let style = Style::default();
     f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                format!(" {} ", pad(&truncate(&doing, w), w)),
-                Style::default().fg(app.theme.remote),
-            ),
-            Span::styled(OUT, Style::default().fg(app.theme.muted)),
-        ])),
-        line,
+        Paragraph::new(format!(" {doing}")).style(style.fg(app.theme.remote)),
+        said,
     );
+    f.render_widget(Paragraph::new(OUT).style(style.fg(app.theme.muted)), out);
     rest
 }
 

@@ -4948,6 +4948,7 @@ dependencies = [
  "rubato",
  "rusqlite",
  "rust_cast",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2",

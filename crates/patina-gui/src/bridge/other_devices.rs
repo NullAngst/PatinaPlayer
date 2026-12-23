@@ -106,7 +106,7 @@ impl State {
         rows.push(PlayerRow::Type);
         let items = rows.iter().map(|r| {
             ss(match r {
-                PlayerRow::Found(f) => format!("{}  ·  {}", f.name, f.addr),
+                PlayerRow::Found(f) => f.label(),
                 PlayerRow::Looking => "Looking for players…".to_string(),
                 PlayerRow::Type => "By address…".to_string(),
             })

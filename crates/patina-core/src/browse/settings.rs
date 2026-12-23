@@ -191,6 +191,8 @@ pub enum Key {
     CastSnapcast,
     /// Let other players control this one.
     RemoteEnabled,
+    /// What this player is called on the other device.
+    PlayerName,
     /// Make up a new remote control code.
     RemoteCode,
     /// Find another player to control. The window does it.
