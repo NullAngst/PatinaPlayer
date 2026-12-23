@@ -6,6 +6,10 @@ impl State {
     pub(super) fn sync_side(&mut self, ui: &AppWindow) {
         ui.set_scope_label(ss(self.b.scope().label()));
         let in_settings = self.b.section == Section::Settings;
+        if in_settings && !ui.get_search_settings() {
+            // What was searched for in the library.
+            ui.set_search_text(SharedString::new());
+        }
         ui.set_search_settings(in_settings);
         // Settings narrowed, then left: it's all there next time, and the
         // box is empty for the library.

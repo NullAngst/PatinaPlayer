@@ -37,11 +37,7 @@ impl State {
                         self.toggle_lyrics();
                     }
                 }
-                "f" | "F" => {
-                    let q = self.b.start_search();
-                    ui.set_search_text(ss(q));
-                    ui.invoke_focus_search();
-                }
+                "f" | "F" => self.open_search(ui),
                 _ => return false,
             }
             return true;
@@ -187,11 +183,7 @@ impl State {
                         self.toggle_queue_panel(ui);
                     }
                 }
-                "/" => {
-                    let q = self.b.start_search();
-                    ui.set_search_text(ss(q));
-                    ui.invoke_focus_search();
-                }
+                "/" => self.open_search(ui),
                 "?" => {
                     self.dlg = Dlg::Help;
                     ui.set_dlg_title(ss("Keys"));

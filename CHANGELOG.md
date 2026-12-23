@@ -15,6 +15,7 @@ Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 * Fixed starting the app on Android turning the phone's media volume down, to 80% of what it was, or whatever Starting volume said. Starting volume is gone from Settings there, since the phone's own volume is the volume.
 * Fixed the desktop window's buttons being cut off when it's small on Now Playing.
 * Fixed a radio station showing its name twice on Now Playing, and not the song it says it's playing.
+* Fixed `/` and Ctrl+F in the desktop app's Settings searching for songs. They find a setting there, as the box says.
 * Fixed the menu on a row whose title is cut off not showing the whole title at its top.
 * Fixed the columns of a song with stars sitting a little to the right of the others'.
 
