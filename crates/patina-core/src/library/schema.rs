@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const VERSION: i64 = 11;
+pub const VERSION: i64 = 12;
 
 /// Paths and dirs are stored as BLOBs of their raw bytes, since Linux
 /// filenames don't have to be UTF-8 and a lossy copy can't be opened.
@@ -340,6 +340,15 @@ INSERT INTO smart_playlists (name, query, exclude, created_at, updated_at) VALUE
     ('Best Rated', 'rating >= 4 sort by rating', '', CAST(strftime('%s', 'now') AS INTEGER), CAST(strftime('%s', 'now') AS INTEGER));
 "#;
 
+/// Waveforms for the seek bar, by song, keyed like loudness.
+const V12: &str = r#"
+CREATE TABLE waveforms (
+    song    BLOB PRIMARY KEY,
+    points  BLOB NOT NULL,              -- a byte each; empty if it has none
+    size    INTEGER                     -- file size then, as for loudness
+);
+"#;
+
 pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
     // First: switching to WAL (even when it already is) needs a lock, and
     // with several threads opening the database at start one of them
@@ -395,6 +404,9 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     if current < 11 {
         tx.execute_batch(V11)?;
+    }
+    if current < 12 {
+        tx.execute_batch(V12)?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()

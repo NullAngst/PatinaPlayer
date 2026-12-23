@@ -19,6 +19,7 @@ pub mod service;
 pub mod smart;
 pub mod smart_io;
 pub mod tags;
+pub mod waveforms;
 
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};

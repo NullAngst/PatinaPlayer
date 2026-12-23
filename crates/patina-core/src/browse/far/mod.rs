@@ -106,6 +106,9 @@ pub struct Sync {
     /// Which rows the command is about, for one that works on those.
     #[serde(default)]
     pub cursor: Option<Cursor>,
+    /// It's showing waveforms: have them made, and send the playing one's.
+    #[serde(default)]
+    pub waves: bool,
 }
 
 /// What the controller's copy is up to date with, so only what's changed
@@ -252,6 +255,9 @@ pub struct Main {
     pub podcast_tempo: f64,
     pub podcast_trim: bool,
     pub lyrics: Option<LyricsView>,
+    /// The playing song's waveform, while a controller shows it.
+    #[serde(default)]
+    pub wave: Option<Vec<u8>>,
     pub eq: SoundState<EqSettings>,
     pub amp: SoundState<AmpSettings>,
     // Downloads.

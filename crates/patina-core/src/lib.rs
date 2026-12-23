@@ -41,6 +41,7 @@ pub mod snapclient;
 pub mod track;
 pub mod version;
 pub mod visual;
+pub mod waveform;
 
 pub use audio::output::{Backend, OutputConfig};
 pub use player::{Command, Event, PlayState, Player, PlayerConfig, Snapshot};

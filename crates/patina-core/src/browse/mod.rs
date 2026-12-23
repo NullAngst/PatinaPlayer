@@ -69,6 +69,7 @@ mod settings_view;
 mod sidebar;
 mod sorting;
 mod stations;
+mod waveform;
 mod whole_view;
 
 /// A message for the person, shown however the frontend shows them.
@@ -171,7 +172,9 @@ pub struct Browser {
     pub eq: eq::EqState,
     pub amp: amp::AmpState,
     /// The songs last handed to the measuring thread.
-    sent_ahead: Vec<Vec<u8>>,
+    sent_ahead: (Vec<Vec<u8>>, bool),
+    /// The playing song's waveform, while a front end shows one.
+    waves: waveform::Waves,
     /// The mix playing, if one is.
     pub mix: Option<mixes::MixRun>,
     mix_runs: u64,
@@ -380,7 +383,8 @@ impl Browser {
                         .unwrap_or_else(crate::amp::dir),
                 ),
             ),
-            sent_ahead: Vec::new(),
+            sent_ahead: Default::default(),
+            waves: Default::default(),
             mix: None,
             mix_runs: 0,
             genre_marks: Vec::new(),
