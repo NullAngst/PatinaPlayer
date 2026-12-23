@@ -318,8 +318,7 @@ impl Worker {
             }
             let Some(song) = song_key(info) else { continue };
             let loud = self.lib.needs_measuring(info).unwrap_or(false);
-            let wave =
-                *waves && i <= WAVES_AHEAD && matches!(self.lib.waveform(info), Ok(None));
+            let wave = *waves && i <= WAVES_AHEAD && matches!(self.lib.waveform(info), Ok(None));
             if !loud && !wave {
                 continue;
             }
@@ -353,7 +352,8 @@ impl Worker {
         let size = std::fs::metadata(&file).map(|m| m.len()).ok();
         let mut outline = job.wave.then(Outline::default);
         let mut heard = false;
-        let ok = !job.loud || self.measure(job, &file, size.filter(|_| local), &mut outline, &mut heard);
+        let ok =
+            !job.loud || self.measure(job, &file, size.filter(|_| local), &mut outline, &mut heard);
         if self.stop.load(Ordering::Relaxed) {
             return false;
         }

@@ -36,6 +36,8 @@ pub struct TrackInfo {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    #[serde(default)]
+    pub year: Option<i32>,
     pub track_no: Option<String>,
     pub duration: Option<Duration>,
     /// Short codec name for the badge: FLAC, MP3, Opus, ALAC...
@@ -141,6 +143,9 @@ impl TrackInfo {
             title: tag("title"),
             artist: tag("artist").or_else(|| tag("album_artist")),
             album: tag("album"),
+            year: tag("date")
+                .as_deref()
+                .and_then(crate::library::tags::parse_year),
             track_no: tag("track"),
             duration,
             codec: codec_label(id),

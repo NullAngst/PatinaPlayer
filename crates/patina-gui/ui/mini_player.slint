@@ -1,0 +1,724 @@
+// The Mini Player: what's playing and its controls, with nothing of the
+// library around them. It's what Now Playing is in a small window and on a
+// phone, and at any size with the Mini Player button.
+//
+// It gives up parts as it gets smaller: beside each other on a wide window,
+// the player and its lists; one under the other on a narrow one; then no
+// lists; then no album, format and stars; and last a strip, with the cover
+// beside the title and the buttons.
+
+import { P, Ui, Tint, Icon, FilledIcon, Icons } from "theme.slint";
+import { NpSong, NpControls, QueueRow, VolumeState } from "types.slint";
+import { PeekArea, IconButton, SleepButton, RemoteLine, Badge, Chip } from "controls.slint";
+import { Cover, Wash, Visualizer, CoverMenu } from "cover.slint";
+import { Bar, SpeedMenu } from "fields.slint";
+import { SeekWave } from "waveform.slint";
+import { MiniList } from "mini_list.slint";
+
+// A button in a cell of its own size, so a row of them keeps its spacing
+// and a finger has room.
+component MiniButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> filled;
+    in property <bool> active;
+    in property <length> icon-size: Ui.touch ? 21px : 18px;
+    in property <color> idle: P.muted;
+    callback clicked;
+    width: Ui.touch ? 44px : 38px;
+    height: Ui.touch ? 44px : 38px;
+    IconButton {
+        width: parent.width;
+        height: parent.height;
+        icon: root.icon;
+        tip: root.tip;
+        filled: root.filled;
+        active: root.active;
+        idle: root.idle;
+        icon-size: root.icon-size;
+        tint: Tint.accent;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Back, play and next, with shuffle and repeat either side where there's
+// room for them.
+component MiniTransport inherits HorizontalLayout {
+    in property <NpControls> c;
+    in property <bool> roomy;
+    in property <bool> all: true;
+    // The strip: play is an icon like the others.
+    in property <bool> plain;
+    callback do(string);
+    property <length> disc: root.roomy ? 64px : 50px;
+    alignment: center;
+    spacing: root.plain ? 4px : (root.roomy ? 14px : 9px);
+    if root.all: MiniButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.shuffle;
+        tip: "Shuffle";
+        active: root.c.shuffle;
+        clicked => { root.do("shuffle"); }
+    }
+    MiniButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.prev;
+        tip: "Back";
+        filled: true;
+        idle: P.text;
+        icon-size: root.roomy ? 25px : 21px;
+        clicked => { root.do("prev"); }
+    }
+    if root.plain: MiniButton {
+        y: (parent.height - self.height) / 2;
+        icon: root.c.playing ? Icons.pause : Icons.play;
+        tip: root.c.playing ? "Pause" : "Play";
+        filled: true;
+        idle: Tint.accent;
+        icon-size: 24px;
+        clicked => { root.do("play"); }
+    }
+    if !root.plain: Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: root.disc;
+        height: root.disc;
+        border-radius: root.disc / 2;
+        background: pp.has-hover || pp.pressed ? Tint.hover : Tint.accent;
+        drop-shadow-offset-y: P.kawaii ? 3px : 0px;
+        drop-shadow-color: P.kawaii ? P.accent-edge : transparent;
+        accessible-role: button;
+        accessible-label: root.c.playing ? "Pause" : "Play";
+        accessible-action-default => { root.do("play"); }
+        // Two bars as rectangles: a two-shape path draws its gap filled in.
+        if root.c.playing: Rectangle {
+            x: parent.width * 0.35;
+            y: parent.height * 0.33;
+            width: parent.width * 0.105;
+            height: parent.height * 0.34;
+            border-radius: 1.5px;
+            background: Tint.on-accent;
+        }
+        if root.c.playing: Rectangle {
+            x: parent.width * 0.545;
+            y: parent.height * 0.33;
+            width: parent.width * 0.105;
+            height: parent.height * 0.34;
+            border-radius: 1.5px;
+            background: Tint.on-accent;
+        }
+        if !root.c.playing: FilledIcon {
+            x: (parent.width - self.width) / 2 + 1.5px;
+            y: (parent.height - self.height) / 2;
+            d: Icons.play;
+            size: parent.width * 0.42;
+            fill: Tint.on-accent;
+        }
+        pp := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.do("play"); }
+        }
+    }
+    MiniButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.next;
+        tip: "Next";
+        filled: true;
+        idle: P.text;
+        icon-size: root.roomy ? 25px : 21px;
+        clicked => { root.do("next"); }
+    }
+    if root.all: MiniButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.repeat;
+        tip: root.c.repeat == 0 ? "Repeat off" : (root.c.repeat == 1 ? "Repeat all" : "Repeat one");
+        active: root.c.repeat != 0;
+        clicked => { root.do("repeat"); }
+        if root.c.repeat == 2: Text {
+            x: parent.width / 2 + 6px;
+            y: parent.height / 2 - 14px;
+            text: "1";
+            font-size: 9px;
+            font-weight: 700;
+            color: Tint.accent;
+        }
+    }
+}
+
+// A volume: mute, and the slider.
+component MiniVolume inherits HorizontalLayout {
+    in property <VolumeState> v;
+    in property <string> icon: Icons.volume;
+    in property <string> icon-muted: Icons.muted;
+    // Whose it is, when there are two.
+    in property <string> whose;
+    in property <color> tint: Tint.accent;
+    in property <color> idle: P.muted;
+    callback toggle;
+    callback set(float);
+    spacing: 6px;
+    MiniButton {
+        width: 34px;
+        height: 34px;
+        y: (parent.height - self.height) / 2;
+        icon: root.v.muted ? root.icon-muted : root.icon;
+        tip: (root.v.muted ? "Unmute" : "Mute") + (root.whose != "" ? " " + root.whose : "");
+        active: root.v.muted;
+        idle: root.idle;
+        clicked => { if !root.v.locked { root.toggle(); } }
+    }
+    Bar {
+        y: (parent.height - self.height) / 2;
+        horizontal-stretch: 1;
+        height: Ui.touch ? 28px : 20px;
+        label: root.v.locked ? "Volume, fixed at 100% for bit-perfect" : (root.whose != "" ? "Volume " + root.whose : "Volume");
+        value: root.v.locked ? 1.0 : root.v.level;
+        enabled: !root.v.locked;
+        fill: root.v.muted ? P.wave : root.tint;
+        show-knob: true;
+        knob: 13px;
+        live: true;
+        changed(v) => { root.set(v); }
+    }
+}
+
+// The menu behind the dots.
+component MiniMenu inherits Rectangle {
+    in property <NpSong> song;
+    in property <bool> minimal;
+    callback act(string);
+    callback info;
+    // Entries in it, for its height. Keep in step with it.
+    property <int> entries: (root.song.live ? 0 : 5) + (root.minimal ? 0 : 1);
+    width: btn.width;
+    height: btn.height;
+    cma := ContextMenuArea {
+        Menu {
+            if !root.song.live: MenuItem { title: "Info"; activated => { root.info(); } }
+            if !root.song.live: MenuItem { title: "Go to album"; activated => { root.act("go-album"); } }
+            if !root.song.live: MenuItem { title: "Go to artist"; activated => { root.act("go-artist"); } }
+            if !root.song.live: MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
+            if !root.song.live: MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
+            if !root.minimal: MenuItem { title: "Sound chain…"; activated => { root.act("chain"); } }
+        }
+        btn := MiniButton {
+            icon: Icons.more;
+            filled: true;
+            tip: "More";
+            clicked => { cma.show({ x: 0px, y: min(0px, Ui.menu-top(root.entries, 0) - root.absolute-position.y) }); }
+        }
+    }
+}
+
+// The cover, with the visualizer over it. A finger moves it sideways for
+// the next song or the one before.
+component MiniCover inherits Rectangle {
+    in property <NpSong> song;
+    in property <length> radius: 14px;
+    in property <int> vis-style;
+    in property <[float]> vis-bars;
+    in property <string> vis-wave;
+    in property <string> vis-ring;
+    callback act(string);
+    callback do(string);
+    property <length> slide: across.swiping ? across.current-position.x - across.pressed-position.x : 0px;
+    across := SwipeGestureHandler {
+        enabled: Ui.touch && root.song.has-track;
+        handle-swipe-left: true;
+        handle-swipe-right: true;
+        swiped => {
+            if self.current-position.x - self.pressed-position.x < -60px {
+                root.do("next");
+            } else if self.current-position.x - self.pressed-position.x > 60px {
+                root.do("prev");
+            }
+        }
+        Cover {
+            x: root.slide;
+            opacity: 1 - min(0.6, abs(root.slide) / max(1px, root.width));
+            width: root.width;
+            height: root.height;
+            art: root.song.art;
+            has-art: root.song.has-art;
+            radius: root.radius;
+            drop-shadow-blur: root.width > 120px ? 24px : 8px;
+            drop-shadow-offset-y: root.width > 120px ? 6px : 2px;
+            drop-shadow-color: P.shadow;
+            if root.song.has-track && root.vis-style > 0: Visualizer {
+                width: parent.width;
+                height: parent.height;
+                radius: root.radius;
+                style: root.vis-style;
+                bars: root.vis-bars;
+                wave: root.vis-wave;
+                ring: root.vis-ring;
+            }
+            CoverMenu {
+                width: parent.width;
+                height: parent.height;
+                act(a) => { root.act(a); }
+                clicked => { root.do("vis"); }
+            }
+        }
+    }
+}
+
+// A line of text that's cut short when it has to be, and shown whole on a
+// right-click or a long press.
+component Line inherits Text {
+    overflow: elide;
+    vertical-alignment: center;
+    PeekArea { full: root.text; cut: root.preferred-width > root.width + 0.5px; }
+}
+
+export component MiniPlayer inherits Rectangle {
+    // The device this is on, while it's controlled from here.
+    in property <string> remote-name;
+    in property <NpSong> song;
+    in property <NpControls> c;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <VolumeState> volume;
+    // This device's own, beside the controlled player's.
+    in property <VolumeState> own-volume;
+    // The song's waveform, as many bars as wave-columns asks for.
+    in property <[float]> wave;
+    out property <int> wave-columns: root.beside ? 0 : max(0, floor((root.cw - 2 * root.time-w - 2 * 8px) / 4px));
+    in property <image> blur;
+    in property <bool> show-wash;
+    in property <float> wash;
+    // Minimal UX: no format, and no sound chain in the menu.
+    in property <bool> minimal;
+    // It's here for the button, not for a small window.
+    in property <bool> chosen;
+    in property <int> vis-style;
+    in property <[float]> vis-bars;
+    in property <string> vis-wave;
+    in property <string> vis-ring;
+    // The lists.
+    in-out property <bool> list-open: true;
+    in-out property <int> tab: 1;
+    in property <[QueueRow]> before;
+    in property <[QueueRow]> after;
+    in property <string> summary;
+    in property <string> lyrics-note;
+    in property <bool> lyrics-warn;
+    in property <[string]> lyrics-lines;
+    in property <int> lyrics-current: -1;
+    in property <bool> lyrics-synced;
+    in property <bool> lyrics-center;
+    in-out property <length> list-scroll;
+    // What's on screen, for the covers and the lyrics.
+    out property <bool> listing: root.halves || root.under;
+    out property <length> row-h: Ui.touch || root.halves ? 56px : 50px;
+    // "go-album", "cover-find" and the like, and what the buttons do:
+    // "play", "next", "love", "cast", "info", "exit"...
+    callback act(string);
+    callback do(string);
+    callback seek(float);
+    callback set-volume(float);
+    callback set-own-volume(float);
+    callback toggle-own-mute;
+    callback rate(int);
+    callback sleep(string);
+    callback speed-set(float);
+    callback trim-toggle;
+    // How many songs from the one playing, forward (or back).
+    callback play-entry(int);
+    callback entry-act(int, string);
+    callback entry-sheet(int);
+    callback queue-save;
+    callback queue-clear;
+
+    // ----- What fits -----
+    // The player and the lists beside each other.
+    property <bool> wide: root.width >= 700px && root.height >= 240px;
+    property <bool> halves: root.wide && root.list-open;
+    // The player's part.
+    property <length> pw: root.halves ? root.width / 2 : root.width;
+    property <length> pad: root.wide ? 24px : 18px;
+    property <length> cw: min(root.pw - 2 * root.pad, root.wide ? 500px : 460px);
+    // Bigger buttons and type: half a big window, or fingers.
+    property <bool> big: root.wide && root.height >= 660px;
+    property <bool> roomy: root.big || Ui.touch;
+    // Its rows, top to bottom, each with the gap over it.
+    property <length> wave-h: root.big ? 66px : (Ui.touch ? 52px : 46px);
+    property <length> remote-h: root.remote-name != "" ? 20px : 0px;
+    property <length> title-h: root.big ? 50px : (Ui.touch ? 36px : 32px);
+    property <length> artist-h: root.big ? 25px : 21px;
+    property <length> album-h: root.big ? 23px : 20px;
+    property <length> facts-h: root.big ? 36px : (Ui.touch ? 36px : 30px);
+    property <length> play-h: root.big ? 82px : (Ui.touch ? 76px : 60px);
+    property <length> volume-h: (root.big ? 42px : (Ui.touch ? 42px : 34px)) * (root.remote-name != "" ? 2 : 1);
+    property <length> icons-h: root.big ? 60px : (Ui.touch ? 50px : 42px);
+    property <length> least: root.wave-h + root.remote-h + root.title-h + root.artist-h + root.play-h + root.volume-h + root.icons-h;
+    property <length> most: root.least + root.album-h + root.facts-h;
+    // A list under the player: three songs of it, and the cover still big.
+    property <length> list-min: 48px + 3 * (Ui.touch ? 56px : 50px);
+    // Lyrics are read, not glanced at: the cover makes way for more of them.
+    property <length> list-want: root.tab == 2 ? max(root.list-min, root.height * 0.42) : root.list-min;
+    animate list-want { duration: 200ms; easing: ease-out; }
+    property <bool> under: !root.wide && root.height >= root.most + 2 * root.pad + 0.7 * root.cw + root.list-min;
+    // No room for the album, the format and the stars.
+    property <bool> lean: root.height < root.most + 2 * root.pad + 150px;
+    property <bool> beside: root.height < root.least + 2 * root.pad + 104px;
+    property <length> rows: root.lean ? root.least : root.most;
+    property <length> side: min(root.cw, max(root.under ? 110px : 0px, root.height - root.rows - 2 * root.pad - (root.under ? root.list-want : 0px)));
+    property <length> ph: root.under ? root.rows + root.side + 2 * root.pad : root.height;
+    property <length> time-w: root.big ? 44px : 36px;
+    property <bool> named: root.wide && root.chosen && root.cw >= 420px;
+    property <string> exit-label: root.chosen ? "Exit Mini Player" : "Close Now Playing";
+    // How far a swipe down has the page moved.
+    property <length> drag: down.swiping ? max(0px, down.current-position.y - down.pressed-position.y) : 0px;
+
+    background: P.bg;
+    // Nothing under it takes a tap.
+    TouchArea {}
+    if root.show-wash: Wash {
+        width: parent.width;
+        height: parent.height;
+        art: root.blur;
+        strength: root.wash;
+    }
+
+    // ----- The player -----
+    // A finger moved down on it closes it: the page follows, and goes past
+    // a quarter of the way or so. Not over the lists, where a quick flick
+    // would be held back while it's worked out what it is.
+    down := SwipeGestureHandler {
+        x: 0px;
+        y: 0px;
+        width: root.pw;
+        height: root.ph;
+        enabled: Ui.touch;
+        handle-swipe-down: true;
+        swiped => {
+            if self.current-position.y - self.pressed-position.y > min(140px, root.height / 4) {
+                root.do("close");
+            }
+        }
+        if !root.beside: VerticalLayout {
+            x: (parent.width - self.width) / 2;
+            y: root.drag + (root.under ? root.pad : max(0px, (parent.height - root.rows - root.side) / 2));
+            width: root.cw;
+            height: root.rows + root.side;
+            MiniCover {
+                x: (parent.width - self.width) / 2;
+                width: root.side;
+                height: root.side;
+                song: root.song;
+                vis-style: root.vis-style;
+                vis-bars: root.vis-bars;
+                vis-wave: root.vis-wave;
+                vis-ring: root.vis-ring;
+                act(a) => { root.act(a); }
+                do(a) => { root.do(a); }
+            }
+            HorizontalLayout {
+                height: root.wave-h;
+                padding-top: root.big ? 20px : 10px;
+                spacing: 8px;
+                Text { width: root.time-w; text: root.elapsed; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
+                if !root.song.live: SeekWave {
+                    horizontal-stretch: 1;
+                    bars: root.wave;
+                    value: root.position;
+                    enabled: root.song.has-track;
+                    changed(v) => { root.seek(v); }
+                }
+                if root.song.live: Text { horizontal-stretch: 1; text: "live"; horizontal-alignment: center; vertical-alignment: center; font-size: 12.5px; color: P.verdigris; }
+                Text { width: root.time-w; text: root.total; font-family: P.mono; font-size: 12px; color: P.muted; horizontal-alignment: right; vertical-alignment: center; }
+            }
+            if root.remote-name != "": RemoteLine {
+                height: root.remote-h;
+                text: "Playing on " + root.remote-name;
+                horizontal-alignment: center;
+                vertical-alignment: bottom;
+            }
+            Line {
+                height: root.title-h;
+                text: root.song.has-track ? root.song.title : "Nothing playing";
+                font-family: P.serif;
+                font-weight: P.kawaii ? 900 : 700;
+                font-size: root.big ? 27px : (Ui.touch ? 22px : 18px);
+                color: root.song.has-track ? P.text : P.muted;
+                horizontal-alignment: center;
+                vertical-alignment: bottom;
+            }
+            Line {
+                height: root.artist-h;
+                text: root.c.status != "" ? root.c.status : root.song.artist;
+                font-size: root.big ? 16px : 14px;
+                color: root.c.status != "" ? P.copper : P.text;
+                horizontal-alignment: center;
+            }
+            if !root.lean: Line {
+                height: root.album-h;
+                text: root.song.album;
+                font-size: root.big ? 14.5px : 13px;
+                color: P.muted;
+                horizontal-alignment: center;
+            }
+            if !root.lean: HorizontalLayout {
+                height: root.facts-h;
+                padding-top: 8px;
+                alignment: center;
+                spacing: 12px;
+                if !root.minimal && root.song.codec != "": Text { text: root.song.codec; font-family: P.mono; font-size: 11.5px; color: P.muted; vertical-alignment: center; }
+                if root.song.rating >= 0: HorizontalLayout {
+                    for n in [1, 2, 3, 4, 5]: Text {
+                        width: Ui.touch ? 24px : 18px;
+                        text: n <= root.song.rating ? "★" : "☆";
+                        font-size: Ui.touch ? 17px : 15px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: n <= root.song.rating ? Tint.accent : (star.has-hover ? P.text : P.muted);
+                        star := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.rate(n == root.song.rating ? 0 : n); }
+                        }
+                    }
+                }
+                if !root.minimal && root.song.rate != "": Text { text: root.song.rate; font-family: P.mono; font-size: 11.5px; color: P.muted; vertical-alignment: center; }
+                if root.c.speed != "": Rectangle {
+                    width: speed.width;
+                    speed := Badge {
+                        y: (parent.height - self.height) / 2;
+                        text: root.c.speed;
+                        fg: root.c.speed == "1.0x" ? P.muted : P.copper;
+                    }
+                    SpeedMenu {
+                        width: parent.width;
+                        height: parent.height;
+                        tap-opens: true;
+                        tempo: root.c.tempo;
+                        trim: root.c.trim;
+                        set-speed(v) => { root.speed-set(v); }
+                        toggle-trim => { root.trim-toggle(); }
+                    }
+                }
+            }
+            MiniTransport {
+                height: root.play-h;
+                padding-top: root.big ? 14px : 8px;
+                c: root.c;
+                roomy: root.roomy;
+                do(a) => { root.do(a); }
+            }
+            HorizontalLayout {
+                height: root.volume-h;
+                padding-top: 6px;
+                alignment: center;
+                VerticalLayout {
+                    width: min(root.cw, 330px);
+                    MiniVolume {
+                        v: root.volume;
+                        icon: root.remote-name != "" ? Icons.remote : Icons.volume;
+                        icon-muted: root.remote-name != "" ? Icons.remote-muted : Icons.muted;
+                        whose: root.remote-name != "" ? "on " + root.remote-name : "";
+                        idle: root.remote-name != "" ? P.remote : P.muted;
+                        toggle => { root.do("mute"); }
+                        set(v) => { root.set-volume(v); }
+                    }
+                    if root.remote-name != "": MiniVolume {
+                        v: root.own-volume;
+                        whose: "on this device";
+                        toggle => { root.toggle-own-mute(); }
+                        set(v) => { root.set-own-volume(v); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: root.icons-h;
+                alignment: root.wide ? center : space-between;
+                spacing: root.wide ? 6px : 0px;
+                if root.song.love > 0: MiniButton {
+                    y: parent.height - self.height;
+                    icon: Icons.heart;
+                    tip: root.song.love == 2 ? "Hearted" : "Heart";
+                    filled: root.song.love == 2;
+                    active: root.song.love == 2;
+                    clicked => { root.do("love"); }
+                }
+                MiniButton {
+                    y: parent.height - self.height;
+                    icon: Icons.cast;
+                    tip: root.c.cast != "" ? "Playing on " + root.c.cast : "Play on another device";
+                    active: root.c.cast != "";
+                    clicked => { root.do("cast"); }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    width: Ui.touch ? 44px : 38px;
+                    height: self.width;
+                    SleepButton {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        active: root.c.sleep != "";
+                        label: root.c.sleep;
+                        live: root.song.live;
+                        act(a) => { root.sleep(a); }
+                    }
+                }
+                if root.song.has-track && !(root.song.live && root.minimal): MiniMenu {
+                    y: parent.height - self.height;
+                    song: root.song;
+                    minimal: root.minimal;
+                    act(a) => { root.act(a); }
+                    info => { root.do("info"); }
+                }
+                if root.wide: MiniButton {
+                    y: parent.height - self.height;
+                    icon: Icons.queue-panel;
+                    tip: root.list-open ? "Hide the queue and lyrics" : "Show the queue and lyrics";
+                    active: root.list-open;
+                    clicked => { root.list-open = !root.list-open; }
+                }
+                // Out: by name where there's room.
+                if root.named: Rectangle { width: 2px; }
+                if root.named: Chip {
+                    y: parent.height - self.height - 3px;
+                    text: root.exit-label;
+                    icon: Icons.exit;
+                    clicked => { root.do("exit"); }
+                }
+                if !root.named: MiniButton {
+                    y: parent.height - self.height;
+                    icon: root.chosen ? Icons.exit : Icons.chevron-down;
+                    icon-size: root.chosen ? 18px : 22px;
+                    tip: root.exit-label;
+                    clicked => { root.do("exit"); }
+                }
+            }
+        }
+
+        // ----- The strip -----
+        if root.beside: strip := Rectangle {
+            property <length> pad: 12px;
+            property <length> seek-h: 18px;
+            property <length> art: min(self.height - 2 * self.pad - self.seek-h, self.width * 0.4, 220px);
+            // The cover and the seek bar under it sit in the middle.
+            property <length> top: (self.height - self.art - self.seek-h) / 2;
+            // The volume, once it fits under the title and the buttons.
+            property <bool> loud: strip.art >= 112px;
+            y: root.drag;
+            width: parent.width;
+            height: parent.height;
+            MiniCover {
+                x: strip.pad;
+                y: strip.top;
+                width: strip.art;
+                height: strip.art;
+                radius: 8px;
+                song: root.song;
+                vis-style: root.vis-style;
+                vis-bars: root.vis-bars;
+                vis-wave: root.vis-wave;
+                vis-ring: root.vis-ring;
+                act(a) => { root.act(a); }
+                do(a) => { root.do(a); }
+            }
+            VerticalLayout {
+                x: strip.pad + strip.art + 12px;
+                y: strip.top + (strip.art - self.height) / 2;
+                width: strip.width - self.x - strip.pad;
+                height: self.preferred-height;
+                HorizontalLayout {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        alignment: center;
+                        Line {
+                            text: root.song.has-track ? root.song.title : "Nothing playing";
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            color: root.song.has-track ? P.text : P.muted;
+                        }
+                        Line {
+                            text: root.c.status != "" ? root.c.status
+                                : (root.remote-name != "" ? "On " + root.remote-name + (root.song.artist != "" ? " · " + root.song.artist : "") : root.song.artist);
+                            font-size: 12.5px;
+                            color: root.c.status != "" ? P.copper : (root.remote-name != "" ? P.remote : P.muted);
+                        }
+                    }
+                    // No menu: it would have to fit in the window.
+                    if root.song.love > 0 && strip.width - strip.art >= 230px: MiniButton {
+                        width: 32px;
+                        icon: Icons.heart;
+                        tip: root.song.love == 2 ? "Hearted" : "Heart";
+                        filled: root.song.love == 2;
+                        active: root.song.love == 2;
+                        clicked => { root.do("love"); }
+                    }
+                    MiniButton {
+                        width: 32px;
+                        icon: root.chosen ? Icons.exit : Icons.chevron-down;
+                        tip: root.exit-label;
+                        clicked => { root.do("exit"); }
+                    }
+                }
+                // Its icons line up with the text over them, not their edges.
+                Rectangle {
+                    height: Ui.touch ? 44px : 38px;
+                    MiniTransport {
+                        x: Ui.touch ? -12px : -9px;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        c: root.c;
+                        plain: true;
+                        all: strip.width - strip.art >= 250px;
+                        do(a) => { root.do(a); }
+                    }
+                }
+                if strip.loud: Rectangle {
+                    height: 34px;
+                    MiniVolume {
+                        x: -7px;
+                        width: parent.width + 7px;
+                        height: parent.height;
+                        v: root.volume;
+                        toggle => { root.do("mute"); }
+                        set(v) => { root.set-volume(v); }
+                    }
+                }
+            }
+            Bar {
+                x: strip.pad;
+                y: strip.top + strip.art + 4px;
+                width: strip.width - 2 * strip.pad;
+                height: strip.seek-h;
+                label: "Seek";
+                fill: Tint.accent;
+                value: root.position;
+                enabled: root.song.has-track && !root.song.live;
+                changed(v) => { root.seek(v); }
+            }
+        }
+    }
+
+    // ----- The lists -----
+    if root.listing: MiniList {
+        x: root.halves ? root.width / 2 : 12px;
+        y: (root.halves ? 12px : root.ph) + root.drag;
+        width: root.halves ? root.width / 2 - 24px : root.width - 24px;
+        height: root.height - (root.halves ? 24px : root.ph);
+        roomy: root.halves;
+        row-h: root.row-h;
+        tab <=> root.tab;
+        before: root.before;
+        after: root.after;
+        summary: root.summary;
+        lyrics-note: root.lyrics-note;
+        lyrics-warn: root.lyrics-warn;
+        lyrics-lines: root.lyrics-lines;
+        lyrics-current: root.lyrics-current;
+        lyrics-synced: root.lyrics-synced;
+        lyrics-center: root.lyrics-center;
+        scroll <=> root.list-scroll;
+        activate(i) => { root.play-entry(root.tab == 0 ? -1 - i : 1 + i); }
+        act(i, a) => { root.entry-act(root.tab == 0 ? -1 - i : 1 + i, a); }
+        sheet(i) => { root.entry-sheet(root.tab == 0 ? -1 - i : 1 + i); }
+        save => { root.queue-save(); }
+        clear => { root.queue-clear(); }
+    }
+}

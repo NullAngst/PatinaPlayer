@@ -212,7 +212,7 @@ fn clean(s: String) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
-fn parse_year(s: &str) -> Option<i32> {
+pub(crate) fn parse_year(s: &str) -> Option<i32> {
     let digits: String = s
         .trim()
         .chars()

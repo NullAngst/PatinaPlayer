@@ -56,6 +56,8 @@ mod info_panel;
 mod install;
 mod keys;
 mod lyrics;
+mod mini;
+mod mini_queue;
 mod notes;
 mod now_playing;
 mod other_devices;
@@ -84,6 +86,8 @@ use controlling::Home;
 use cover_color::*;
 use file_pickers::*;
 pub use install::install;
+use mini::Mini;
+use mini_queue::QueuePart;
 use rows::*;
 use scrubber::*;
 use search::*;
@@ -221,6 +225,10 @@ pub struct State {
     amp_kinds: Vec<AmpKind>,
     side: Rc<VecModel<SideItem>>,
     queue: Rc<VecModel<QueueRow>>,
+    /// The parts of it either side of the song playing.
+    queue_before: Rc<QueuePart>,
+    queue_after: Rc<QueuePart>,
+    mini: Mini,
     crumbs: Rc<VecModel<SharedString>>,
     columns: Rc<VecModel<SharedString>>,
     actions: Rc<VecModel<SharedString>>,
@@ -477,6 +485,7 @@ fn date(ts: i64) -> String {
 impl State {
     fn new(b: Browser, hide_on_close: Rc<std::cell::Cell<bool>>) -> Self {
         let desktop = crate::desktop::Desktop::start(b.heard(), b.config.desktop.tray);
+        let queue: Rc<VecModel<QueueRow>> = Rc::default();
         Self {
             b,
             home: None,
@@ -493,7 +502,10 @@ impl State {
             amp_knobs: Vec::new(),
             amp_kinds: Vec::new(),
             side: Rc::new(VecModel::default()),
-            queue: Rc::new(VecModel::default()),
+            queue_before: QueuePart::new(queue.clone(), true),
+            queue_after: QueuePart::new(queue.clone(), false),
+            queue,
+            mini: Mini::default(),
             crumbs: Rc::new(VecModel::default()),
             columns: Rc::new(VecModel::default()),
             actions: Rc::new(VecModel::default()),

@@ -5,6 +5,42 @@ import { QueueRow } from "types.slint";
 import { Tip, HScroll, Chip } from "controls.slint";
 import { Cover } from "cover.slint";
 
+// The menu of an entry in the queue, over all of its line.
+export component QueueMenu inherits Rectangle {
+    // The whole title and artist, when the line cuts them short.
+    in property <string> title;
+    in property <string> sub;
+    // Picking rows and moving them: in the Queue view, not in the Mini
+    // Player's lists.
+    in property <bool> edits: true;
+    in property <bool> marked;
+    callback act(string);
+    public function open(x: length, y: length) { cma.show({ x: x, y: y }); }
+    cma := ContextMenuArea {
+        Menu {
+            if root.title != "": MenuItem { title: root.title; enabled: false; }
+            if root.sub != "": MenuItem { title: root.sub; enabled: false; }
+            if root.title != "" || root.sub != "": MenuSeparator {}
+            if root.edits: MenuItem { title: root.marked ? "Unselect" : "Select"; activated => { root.act("select"); } }
+            if root.edits: MenuSeparator {}
+            MenuItem { title: "Play"; activated => { root.act("play"); } }
+            if root.edits: MenuItem { title: "Move up"; activated => { root.act("up"); } }
+            if root.edits: MenuItem { title: "Move down"; activated => { root.act("down"); } }
+            MenuItem { title: "Add to playlist…"; activated => { root.act("playlist"); } }
+            MenuSeparator {}
+            Menu {
+                title: "Go to";
+                MenuItem { title: "Album"; activated => { root.act("go-album"); } }
+                MenuItem { title: "Artist"; activated => { root.act("go-artist"); } }
+            }
+            MenuItem { title: "View info"; activated => { root.act("info"); } }
+            MenuSeparator {}
+            MenuItem { title: "Remove"; activated => { root.act("remove"); } }
+        }
+        @children
+    }
+}
+
 // One entry in the Queue view. A click or tap plays it; right-click, or
 // a long press on a touch screen, opens its menu.
 export component QueueLine inherits Rectangle {
@@ -75,28 +111,11 @@ export component QueueLine inherits Rectangle {
             line-sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
         }
     }
-    qcm := ContextMenuArea {
-        Menu {
-            // The whole title and artist, when the line cuts them short.
-            if line-title.preferred-width > line-title.width + 0.5px: MenuItem { title: q.title; enabled: false; }
-            if line-sub.preferred-width > line-sub.width + 0.5px: MenuItem { title: q.sub; enabled: false; }
-            if line-title.preferred-width > line-title.width + 0.5px || line-sub.preferred-width > line-sub.width + 0.5px: MenuSeparator {}
-            MenuItem { title: q.marked ? "Unselect" : "Select"; activated => { root.act("select"); } }
-            MenuSeparator {}
-            MenuItem { title: "Play"; activated => { root.act("play"); } }
-            MenuItem { title: "Move up"; activated => { root.act("up"); } }
-            MenuItem { title: "Move down"; activated => { root.act("down"); } }
-            MenuItem { title: "Add to playlist…"; activated => { root.act("playlist"); } }
-            MenuSeparator {}
-            Menu {
-                title: "Go to";
-                MenuItem { title: "Album"; activated => { root.act("go-album"); } }
-                MenuItem { title: "Artist"; activated => { root.act("go-artist"); } }
-            }
-            MenuItem { title: "View info"; activated => { root.act("info"); } }
-            MenuSeparator {}
-            MenuItem { title: "Remove"; activated => { root.act("remove"); } }
-        }
+    qcm := QueueMenu {
+        title: line-title.preferred-width > line-title.width + 0.5px ? q.title : "";
+        sub: line-sub.preferred-width > line-sub.width + 0.5px ? q.sub : "";
+        marked: q.marked;
+        act(a) => { root.act(a); }
         hold := Timer {
             interval: LongPress.after;
             running: false;
@@ -104,7 +123,7 @@ export component QueueLine inherits Rectangle {
                 self.running = false;
                 if qta.pressed {
                     root.long-fired = true;
-                    if Ui.touch { root.sheet(); } else { qcm.show({ x: qta.mouse-x, y: qta.mouse-y }); }
+                    if Ui.touch { root.sheet(); } else { qcm.open(qta.mouse-x, qta.mouse-y); }
                 }
             }
         }
@@ -121,7 +140,7 @@ export component QueueLine inherits Rectangle {
                     }
                     root.select();
                     if e.button == PointerEventButton.right {
-                        qcm.show({ x: self.mouse-x, y: self.mouse-y });
+                        qcm.open(self.mouse-x, self.mouse-y);
                     } else if e.button == PointerEventButton.left && Ui.touch {
                         root.press-x = self.mouse-x;
                         root.press-y = self.mouse-y;

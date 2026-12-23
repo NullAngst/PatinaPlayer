@@ -234,24 +234,6 @@ impl State {
     }
 }
 
-/// The side panel's tab showing: 0 lyrics, 1 info, 2 queue, -1 none. The
-/// same as `side-shown` in `app.slint`.
-pub(super) fn side_shown(ui: &AppWindow) -> i32 {
-    let open = [
-        ui.get_lyrics_open(),
-        ui.get_info_open(),
-        ui.get_queue_panel(),
-    ];
-    let tab = ui.get_side_tab();
-    if (0..3).contains(&tab) && open[tab as usize] {
-        return tab;
-    }
-    [1, 0, 2]
-        .into_iter()
-        .find(|&t| open[t as usize])
-        .unwrap_or(-1)
-}
-
 /// What a row of the sidebar does when it's clicked.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SideTarget {

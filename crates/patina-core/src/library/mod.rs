@@ -227,6 +227,7 @@ impl TrackRow {
             title: Some(self.title.clone()),
             artist: self.artist.clone(),
             album: self.album.clone(),
+            year: self.year,
             track_no: self.track_no.map(|n| n.to_string()),
             duration: self.duration,
             codec: self.codec.clone(),

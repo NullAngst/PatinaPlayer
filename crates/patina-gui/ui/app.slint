@@ -25,7 +25,8 @@ import { RuleRow } from "smart_rules.slint";
 import { ListRow } from "list_row.slint";
 import { AlbumTile } from "album_tile.slint";
 import { QueueLine, SelBar } from "queue.slint";
-import { NowPlayingPage, NowPlayingPhone } from "now_playing.slint";
+import { NowPlayingPage } from "now_playing.slint";
+import { MiniPlayer } from "mini_player.slint";
 import { DriveView } from "drive.slint";
 import { AmpPanel } from "amp_panel.slint";
 import { EqPanel } from "eq_panel.slint";
@@ -35,6 +36,7 @@ import { TouchSheet } from "touch_sheet.slint";
 import { Sidebar } from "sidebar.slint";
 import { Crossing } from "crossing.slint";
 import { VolumePopup } from "volume.slint";
+import { LyricsLines } from "lyrics.slint";
 
 export { Palette, P, Ui, Tint, Icons } from "theme.slint";
 export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
@@ -47,8 +49,9 @@ export component AppWindow inherits Window {
     preferred-height: 860px;
     // Small enough for a phone-sized window. The layout steps down in
     // tiers as the window narrows, and the views scroll when it's short.
-    min-width: 360px;
-    min-height: 420px;
+    // The Mini Player goes on down to a strip.
+    min-width: root.mini-view ? 260px : 360px;
+    min-height: root.mini-view ? 104px : 420px;
     background: P.bg;
 
     // The window's size, copied over when it changes. The tiers below hang
@@ -92,16 +95,19 @@ export component AppWindow inherits Window {
     property <length> side-w: drawer ? 0px : (side-folded ? 64px : 228px);
     property <length> bar-h: bar.two-row ? 132px : 84px;
     // The side panel: lyrics, info and the queue share one place on the
-    // right, as tabs when more than one is open.
+    // right, as tabs when more than one is open. The Mini Player has the
+    // lyrics and the queue in tabs of its own.
+    property <bool> side-lyrics: root.lyrics-open && !root.mini-view;
+    property <bool> side-queue: root.queue-panel && !root.mini-view;
     property <length> lyrics-w: tiny ? 0px : clamp(win-w * 0.3, 240px, 340px);
-    property <int> side-count: (lyrics-open ? 1 : 0) + (info-open ? 1 : 0) + (queue-panel ? 1 : 0);
+    property <int> side-count: (side-lyrics ? 1 : 0) + (info-open ? 1 : 0) + (side-queue ? 1 : 0);
     // The tab last picked or opened: 0 lyrics, 1 info, 2 queue.
     in-out property <int> side-tab: 0;
     // The one showing: the picked tab while it's open, else whichever is.
-    property <int> side-shown: side-tab == 0 && lyrics-open ? 0
+    out property <int> side-shown: side-tab == 0 && side-lyrics ? 0
         : (side-tab == 1 && info-open ? 1
-        : (side-tab == 2 && queue-panel ? 2
-        : (info-open ? 1 : (lyrics-open ? 0 : (queue-panel ? 2 : -1)))));
+        : (side-tab == 2 && side-queue ? 2
+        : (info-open ? 1 : (side-lyrics ? 0 : (side-queue ? 2 : -1)))));
     property <length> tabs-h: side-count > 1 ? 42px : 0px;
     changed lyrics-open => { if self.lyrics-open { self.side-tab = 0; } }
     changed info-open => { if self.info-open { self.side-tab = 1; } }
@@ -285,8 +291,6 @@ export component AppWindow inherits Window {
     in property <bool> lyrics-synced;
     // Synced, with the playing line kept in the middle and the rest dimmed.
     in property <bool> lyrics-center;
-    // Where the playing line's middle is, down the centered lyrics.
-    property <length> lyr-mid;
     callback lyrics-clicked;
     // The Info page: a song's or an album's details, in the lyrics panel's
     // place. Opened from a row's menu, or from Now Playing for the song
@@ -343,8 +347,58 @@ export component AppWindow inherits Window {
     in property <float> backdrop-strength: 0.6;
     property <bool> wash-np: root.backdrop >= 1 && root.np-has-blur;
     property <bool> wash-all: root.backdrop == 2 && root.np-has-blur;
-    // Now Playing on a phone takes the whole screen.
-    property <bool> np-phone: root.np-open && root.tiny;
+    // The Mini Player: Now Playing over the whole window, with nothing
+    // around it. Picked with its button, and what a small window and a
+    // phone have for Now Playing anyway.
+    in-out property <bool> mini;
+    out property <bool> mini-view: root.np-open && (root.mini || root.tiny);
+    changed np-open => { if !self.np-open { self.mini = false; } }
+    public function mini-open() {
+        root.np-open = true;
+        root.mini = true;
+    }
+    // Out of it: to Now Playing's page, or, where that's this too, to
+    // the page before it.
+    public function mini-close() {
+        if !root.mini || root.tiny { root.np-open = false; }
+        root.mini = false;
+    }
+    function mini-do(a: string) {
+        if a == "play" { root.play-pause(); }
+        else if a == "prev" { root.prev(); }
+        else if a == "next" { root.next(); }
+        else if a == "shuffle" { root.toggle-shuffle(); }
+        else if a == "repeat" { root.cycle-repeat(); }
+        else if a == "mute" { root.toggle-mute(); }
+        else if a == "love" { root.love-clicked(); }
+        else if a == "cast" { root.cast-clicked(); }
+        else if a == "info" { root.info-button(); }
+        else if a == "vis" { root.vis-next(); }
+        else if a == "exit" || a == "close" { root.mini-close(); }
+        keys.focus();
+    }
+    // Its tab: 0 Back To, 1 Up Next, 2 Lyrics. And what of the queue it
+    // shows, so Rust loads covers only for those.
+    in-out property <int> mini-tab: 1;
+    in property <[QueueRow]> queue-before;
+    in property <[QueueRow]> queue-after;
+    in property <string> queue-after-summary;
+    in-out property <length> mini-scroll;
+    // Said by the Mini Player, for as long as there is one.
+    property <bool> mini-lists;
+    property <length> mini-row: 50px;
+    property <int> mini-columns;
+    property <bool> mini-listing: root.mini-view && root.mini-lists;
+    out property <bool> mini-lyrics: root.mini-listing && root.mini-tab == 2;
+    out property <int> mini-first: floor(-root.mini-scroll / root.mini-row);
+    out property <int> mini-count: root.mini-listing && root.mini-tab != 2 ? ceil(root.win-h / root.mini-row) + 1 : 0;
+    // The song's waveform: how many bars there's room for, and those.
+    out property <int> wave-columns: root.mini-view ? root.mini-columns : 0;
+    in property <[float]> wave-bars;
+    in property <string> np-album-line;
+    in property <string> np-codec;
+    in property <string> np-rate-text;
+    in property <string> total;
     // Now Playing's own buttons: cover, go to, sound chain.
     callback np-act(string);
     // The cover picker (dialog 5): what was found, and a line about it.
@@ -680,6 +734,10 @@ export component AppWindow inherits Window {
                 root.drawer-open = false;
                 return accept;
             }
+            if (e.text == Key.Escape || e.text == Key.Back) && root.mini-view {
+                root.mini-close();
+                return accept;
+            }
             if e.text == Key.Back && root.tiny && root.side-shown == 2 {
                 root.toggle-queue();
                 return accept;
@@ -733,7 +791,7 @@ export component AppWindow inherits Window {
                                 y: (parent.height - self.height) / 2;
                                 icon: Icons.back;
                                 tip: "Back";
-                                enabled: root.can-back;
+                                enabled: root.can-back || root.np-open;
                                 clicked => { root.back(); keys.focus(); }
                             }
                             IconButton {
@@ -844,7 +902,7 @@ export component AppWindow inherits Window {
                         // short for the header, panels and some of the list,
                         // the whole view scrolls; the list keeps a minimum.
                         body := Flickable {
-                        visible: root.layout == 0;
+                        visible: root.layout == 0 && !root.np-open;
                         content-height: lv.height;
                         content-width: self.width;
                         lv := VerticalLayout {
@@ -1196,7 +1254,7 @@ export component AppWindow inherits Window {
 
                         // Album grid.
                         Rectangle {
-                        visible: root.layout == 1;
+                        visible: root.layout == 1 && !root.np-open;
                         VerticalLayout {
                             padding-left: root.tight ? 8px : 24px;
                             padding-right: root.tight ? 8px : 24px;
@@ -1305,7 +1363,7 @@ export component AppWindow inherits Window {
 
                         // Queue as the main view.
                         Rectangle {
-                        visible: root.layout == 2;
+                        visible: root.layout == 2 && !root.np-open;
                         VerticalLayout {
                             padding-left: root.pad;
                             padding-right: root.pad;
@@ -1394,8 +1452,8 @@ export component AppWindow inherits Window {
                             act(a) => { root.sel-action("q-" + a); keys.focus(); }
                         }
 
-                        // The Now Playing page, over the view.
-                        if root.np-open && !root.tiny: NowPlayingPage {
+                        // Now Playing's page.
+                        if root.np-open && !root.mini-view: NowPlayingPage {
                             remote-name: root.remote-name;
                             blur: root.np-blur;
                             show-wash: root.wash-np;
@@ -1424,7 +1482,7 @@ export component AppWindow inherits Window {
                             sleep-label: root.sleep-label;
                             live: root.live;
                             sleep(a) => { root.sleep-act(a); keys.focus(); }
-                            close => { root.np-open = false; keys.focus(); }
+                            mini => { root.mini-open(); keys.focus(); }
                             rate(n) => { root.np-rate(n); keys.focus(); }
                             love => { root.love-clicked(); keys.focus(); }
                             lyrics => { root.lyrics-button(); keys.focus(); }
@@ -1656,69 +1714,85 @@ export component AppWindow inherits Window {
             stt := Text { text: root.side-tip; font-size: 12px; color: P.text; }
         }
 
-        // ----- Now Playing on a phone -----
-        // The whole screen, over the bar too. Lyrics and the queue open
-        // over it, full height.
-        if root.np-phone: NowPlayingPhone {
-            remote-name: root.remote-name;
+        // ----- The Mini Player -----
+        // Over the bar too.
+        if root.mini-view: MiniPlayer {
             width: keys.width;
             height: keys.height;
-            has-track: root.has-track;
-            title: root.np-title;
-            artist: root.np-artist;
-            format: root.minimal ? "" : root.np-format;
+            remote-name: root.remote-name;
+            song: {
+                has-track: root.has-track,
+                live: root.live,
+                title: root.np-title,
+                artist: root.np-artist,
+                album: root.np-album-line,
+                codec: root.np-codec,
+                rate: root.np-rate-text,
+                rating: root.np-rating,
+                love: root.love-state,
+                art: root.np-art,
+                has-art: root.np-has-art,
+            };
+            c: {
+                playing: root.playing,
+                shuffle: root.shuffle,
+                repeat: root.repeat,
+                cast: root.casting ? root.cast-name : "",
+                sleep: root.sleep-label,
+                speed: root.speed-label,
+                tempo: root.speed-tempo,
+                trim: root.speed-trim,
+                status: root.status-line,
+            };
+            position: root.position;
+            elapsed: root.elapsed;
+            total: root.total;
+            volume: { level: root.volume, locked: root.volume-locked, muted: root.muted };
+            own-volume: root.own-volume;
+            wave: root.wave-bars;
+            init => {
+                root.mini-lists = self.listing;
+                root.mini-row = self.row-h;
+                root.mini-columns = self.wave-columns;
+            }
+            changed listing => { root.mini-lists = self.listing; }
+            changed row-h => { root.mini-row = self.row-h; }
+            changed wave-columns => { root.mini-columns = self.wave-columns; }
+            blur: root.np-blur;
+            show-wash: root.wash-np;
+            wash: root.backdrop-strength;
             minimal: root.minimal;
+            chosen: root.mini;
             vis-style: root.vis-style;
             vis-bars: root.vis-bars;
             vis-wave: root.vis-wave;
             vis-ring: root.vis-ring;
-            vis-next => { root.vis-next(); }
-            art: root.np-art;
-            has-art: root.np-has-art;
-            blur: root.np-blur;
-            show-wash: root.wash-np;
-            wash: root.backdrop-strength;
-            rating: root.np-rating;
-            love-state: root.love-state;
-            playing: root.playing;
-            live: root.live;
-            position: root.position;
-            elapsed: root.elapsed;
-            remaining: root.remaining;
-            shuffle: root.shuffle;
-            repeat: root.repeat;
-            volume: root.volume;
-            volume-locked: root.volume-locked;
-            muted: root.muted;
-            sleep-on: root.sleep-label != "";
-            sleep-label: root.sleep-label;
-            lyrics-open: root.lyrics-open;
-            info-open: root.info-open;
-            info => { root.info-button(); keys.focus(); }
-            queue-open: root.queue-panel;
-            speed-label: root.speed-label;
-            speed-tempo: root.speed-tempo;
-            speed-trim: root.speed-trim;
-            speed-set(v) => { root.speed-set(v); }
-            trim-toggle => { root.trim-toggle(); }
-            casting: root.casting;
-            cast-name: root.cast-name;
-            cast => { root.cast-clicked(); keys.focus(); }
-            close => { root.np-open = false; keys.focus(); }
+            tab <=> root.mini-tab;
+            before: root.queue-before;
+            after: root.queue-after;
+            summary: root.queue-after-summary;
+            lyrics-note: root.lyrics-note;
+            lyrics-warn: root.lyrics-warn;
+            lyrics-lines: root.lyrics-lines;
+            lyrics-current: root.lyrics-current;
+            lyrics-synced: root.lyrics-synced;
+            lyrics-center: root.lyrics-center;
+            list-scroll <=> root.mini-scroll;
             act(a) => { root.np-act(a); keys.focus(); }
-            play-pause => { root.play-pause(); keys.focus(); }
-            prev => { root.prev(); keys.focus(); }
-            next => { root.next(); keys.focus(); }
-            toggle-shuffle => { root.toggle-shuffle(); keys.focus(); }
-            cycle-repeat => { root.cycle-repeat(); keys.focus(); }
+            do(a) => { root.mini-do(a); }
             seek(v) => { root.seek(v); keys.focus(); }
             set-volume(v) => { root.set-volume(v); }
-            toggle-mute => { root.toggle-mute(); keys.focus(); }
-            lyrics => { root.lyrics-button(); keys.focus(); }
-            queue => { root.queue-button(); keys.focus(); }
-            love => { root.love-clicked(); keys.focus(); }
+            set-own-volume(v) => { root.set-own-volume(v); }
+            toggle-own-mute => { root.toggle-own-mute(); }
             rate(n) => { root.np-rate(n); keys.focus(); }
             sleep(a) => { root.sleep-act(a); keys.focus(); }
+            speed-set(v) => { root.speed-set(v); }
+            trim-toggle => { root.trim-toggle(); }
+            play-entry(d) => { root.queue-activate(root.queue-current + d); keys.focus(); }
+            entry-act(d, a) => { root.queue-act(root.queue-current + d, a); }
+            entry-sheet(d) => { root.sheet-queue(root.queue-current + d); }
+            queue-save => { root.queue-save(); }
+            queue-clear => { root.queue-clear(); }
         }
 
         // ----- Side panel tabs -----
@@ -1729,8 +1803,8 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.tiny ? keys.width : root.lyrics-w;
             height: root.tabs-h;
-            background: root.np-phone ? P.surface : (root.tiny ? transparent : P.panel);
-            if root.tiny && !root.np-phone: PanelGround {
+            background: root.mini-view ? P.surface : (root.tiny ? transparent : P.panel);
+            if root.tiny && !root.mini-view: PanelGround {
                 wash: root.wash-all;
                 art: root.np-blur;
                 strength: root.backdrop-strength;
@@ -1748,9 +1822,9 @@ export component AppWindow inherits Window {
                 padding-top: 6px;
                 padding-bottom: 6px;
                 spacing: 6px;
-                if root.lyrics-open: Chip { h: 30px; text: "Lyrics"; active: root.side-shown == 0; clicked => { root.side-tab = 0; keys.focus(); } }
+                if root.side-lyrics: Chip { h: 30px; text: "Lyrics"; active: root.side-shown == 0; clicked => { root.side-tab = 0; keys.focus(); } }
                 if root.info-open: Chip { h: 30px; text: "Info"; active: root.side-shown == 1; clicked => { root.side-tab = 1; keys.focus(); } }
-                if root.queue-panel: Chip { h: 30px; text: "Queue"; active: root.side-shown == 2; clicked => { root.side-tab = 2; keys.focus(); } }
+                if root.side-queue: Chip { h: 30px; text: "Queue"; active: root.side-shown == 2; clicked => { root.side-tab = 2; keys.focus(); } }
                 Rectangle { horizontal-stretch: 1; }
             }
         }
@@ -1760,11 +1834,11 @@ export component AppWindow inherits Window {
             x: root.tiny ? 0px : keys.width - root.lyrics-w;
             y: root.tabs-h;
             width: root.tiny ? keys.width : root.lyrics-w;
-            height: keys.height - (root.np-phone ? 0px : root.bar-h) - root.tabs-h;
-            background: root.np-phone ? P.surface : (root.tiny ? transparent : P.panel);
+            height: keys.height - (root.mini-view ? 0px : root.bar-h) - root.tabs-h;
+            background: root.mini-view ? P.surface : (root.tiny ? transparent : P.panel);
             // Nothing inside draws past the panel, however long the song.
             clip: true;
-            if root.tiny && !root.np-phone: PanelGround {
+            if root.tiny && !root.mini-view: PanelGround {
                 wash: root.wash-all;
                 art: root.np-blur;
                 strength: root.backdrop-strength;
@@ -1790,71 +1864,11 @@ export component AppWindow inherits Window {
                 Text { text: root.lyrics-title; overflow: elide; font-weight: 600; color: P.text; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
                 Text { text: root.lyrics-note; wrap: word-wrap; font-size: 11.5px; color: root.lyrics-warn ? P.copper : P.muted; }
                 Rectangle { height: 6px; }
-                // Synced: the lines from a little before the one
-                // playing, which the app picks, so it stays in view.
-                // A Flickable rather than a plain box: a box takes its child
-                // layout's height as its own minimum, which pushed the
-                // panel's layout past the panel and the lines over the app.
-                // Centered: every line, and the view slides so the playing
-                // line's middle sits in the panel's middle. The first lines
-                // start at the top and the last ones stay at the bottom,
-                // as there's nothing to scroll past them.
-                if root.lyrics-synced && root.lyrics-center: Flickable {
-                    vertical-stretch: 1;
-                    interactive: false;
-                    content-y: root.lyrics-current < 0 ? 0px
-                        : max(min(0px, self.height - self.content-height), min(0px, self.height / 2 - root.lyr-mid));
-                    animate content-y { duration: 320ms; easing: ease-out; }
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: 10px;
-                        padding-bottom: 8px;
-                        for l[i] in root.lyrics-lines: Text {
-                            // Tells the panel where the playing line is,
-                            // whenever it, or the lines above it, move.
-                            property <bool> playing: i == root.lyrics-current;
-                            init => { if self.playing { root.lyr-mid = self.y + self.height / 2; } }
-                            changed playing => { if self.playing { root.lyr-mid = self.y + self.height / 2; } }
-                            changed y => { if self.playing { root.lyr-mid = self.y + self.height / 2; } }
-                            changed height => { if self.playing { root.lyr-mid = self.y + self.height / 2; } }
-                            text: l;
-                            wrap: word-wrap;
-                            horizontal-alignment: left;
-                            font-size: self.playing ? 17px : 14.5px;
-                            font-weight: self.playing ? 700 : 500;
-                            color: self.playing ? P.accent-text : P.muted;
-                            opacity: self.playing || root.lyrics-current < 0 ? 1 : 0.55;
-                            animate opacity { duration: 200ms; }
-                        }
-                    }
-                }
-                if root.lyrics-synced && !root.lyrics-center: Flickable {
-                    vertical-stretch: 1;
-                    interactive: false;
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: 6px;
-                        for l[i] in root.lyrics-lines: Text {
-                            text: l;
-                            wrap: word-wrap;
-                            font-size: i == root.lyrics-current ? 15px : 13.5px;
-                            font-weight: i == root.lyrics-current ? 700 : 400;
-                            color: i == root.lyrics-current ? P.accent-text : (i < root.lyrics-current ? P.muted : P.text);
-                        }
-                    }
-                }
-                if !root.lyrics-synced: Flickable {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: 4px;
-                        for l in root.lyrics-lines: Text {
-                            text: l;
-                            wrap: word-wrap;
-                            font-size: 13.5px;
-                            color: P.text;
-                        }
-                    }
+                LyricsLines {
+                    lines: root.lyrics-lines;
+                    current: root.lyrics-current;
+                    synced: root.lyrics-synced;
+                    center: root.lyrics-center;
                 }
             }
         }
@@ -1865,10 +1879,10 @@ export component AppWindow inherits Window {
             x: root.tiny ? 0px : keys.width - root.lyrics-w;
             y: root.tabs-h;
             width: root.tiny ? keys.width : root.lyrics-w;
-            height: keys.height - (root.np-phone ? 0px : root.bar-h) - root.tabs-h;
-            background: root.np-phone ? P.surface : (root.tiny ? transparent : P.panel);
+            height: keys.height - (root.mini-view ? 0px : root.bar-h) - root.tabs-h;
+            background: root.mini-view ? P.surface : (root.tiny ? transparent : P.panel);
             clip: true;
-            if root.tiny && !root.np-phone: PanelGround {
+            if root.tiny && !root.mini-view: PanelGround {
                 wash: root.wash-all;
                 art: root.np-blur;
                 strength: root.backdrop-strength;
@@ -1943,10 +1957,10 @@ export component AppWindow inherits Window {
             x: root.tiny ? 0px : keys.width - root.lyrics-w;
             y: root.tabs-h;
             width: root.tiny ? keys.width : root.lyrics-w;
-            height: keys.height - (root.np-phone ? 0px : root.bar-h) - root.tabs-h;
-            background: root.np-phone ? P.surface : (root.tiny ? transparent : P.panel);
+            height: keys.height - (root.mini-view ? 0px : root.bar-h) - root.tabs-h;
+            background: root.mini-view ? P.surface : (root.tiny ? transparent : P.panel);
             clip: true;
-            if root.tiny && !root.np-phone: PanelGround {
+            if root.tiny && !root.mini-view: PanelGround {
                 wash: root.wash-all;
                 art: root.np-blur;
                 strength: root.backdrop-strength;
@@ -2050,7 +2064,7 @@ export component AppWindow inherits Window {
         if root.toast != "": Rectangle {
             property <length> undo-w: root.toast-undo ? 76px : 0px;
             x: parent.width - self.width - 24px;
-            y: parent.height - root.bar-h - self.height - 16px;
+            y: root.mini-view ? max(4px, parent.height - self.height - 16px) : parent.height - root.bar-h - self.height - 16px;
             width: min(tt.preferred-width + 36px + self.undo-w, 560px, keys.width - 48px);
             height: max(tt.preferred-height + 20px, root.toast-undo ? 44px : 0px);
             border-radius: 8px * P.round;

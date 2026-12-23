@@ -1,0 +1,84 @@
+// The lyrics' lines, in the side panel and in the Mini Player.
+
+import { P } from "theme.slint";
+
+export component LyricsLines inherits Rectangle {
+    in property <[string]> lines;
+    // The playing line among them; -1 for none.
+    in property <int> current: -1;
+    in property <bool> synced;
+    // Synced, with the playing line kept in the middle and the rest dimmed.
+    in property <bool> center;
+    // 1 in the side panel, more where there's half a window for them.
+    in property <float> scale: 1;
+    // The playing line's color, and how much of the others shows.
+    in property <color> accent: P.accent-text;
+    in property <float> dim: 0.55;
+    // Where the playing line's middle is, down the centered lyrics.
+    property <length> mid;
+    min-height: 0px;
+    vertical-stretch: 1;
+    // Flickables rather than plain boxes: a box takes its child layout's
+    // height as its own minimum, which pushed the panel's layout past the
+    // panel and the lines over the app.
+    //
+    // Centered: every line, and the view slides so the playing line's
+    // middle sits in the middle. The first lines start at the top and the
+    // last ones stay at the bottom, as there's nothing to scroll past them.
+    if root.synced && root.center: Flickable {
+        interactive: false;
+        content-y: root.current < 0 ? 0px
+            : max(min(0px, self.height - self.content-height), min(0px, self.height / 2 - root.mid));
+        animate content-y { duration: 320ms; easing: ease-out; }
+        VerticalLayout {
+            alignment: start;
+            spacing: 10px * root.scale;
+            padding-bottom: 8px;
+            for l[i] in root.lines: Text {
+                // Says where the playing line is, whenever it, or the
+                // lines above it, move.
+                property <bool> playing: i == root.current;
+                init => { if self.playing { root.mid = self.y + self.height / 2; } }
+                changed playing => { if self.playing { root.mid = self.y + self.height / 2; } }
+                changed y => { if self.playing { root.mid = self.y + self.height / 2; } }
+                changed height => { if self.playing { root.mid = self.y + self.height / 2; } }
+                text: l;
+                wrap: word-wrap;
+                horizontal-alignment: left;
+                font-size: (self.playing ? 17px : 14.5px) * root.scale;
+                font-weight: self.playing ? 700 : 500;
+                color: self.playing ? root.accent : P.muted;
+                opacity: self.playing || root.current < 0 ? 1 : root.dim;
+                animate opacity { duration: 200ms; }
+            }
+        }
+    }
+    // Synced: the lines from a little before the one playing, which the
+    // app picks, so it stays in view.
+    if root.synced && !root.center: Flickable {
+        interactive: false;
+        VerticalLayout {
+            alignment: start;
+            spacing: 6px * root.scale;
+            for l[i] in root.lines: Text {
+                text: l;
+                wrap: word-wrap;
+                font-size: (i == root.current ? 15px : 13.5px) * root.scale;
+                font-weight: i == root.current ? 700 : 400;
+                color: i == root.current ? root.accent : (i < root.current ? P.muted : P.text);
+            }
+        }
+    }
+    if !root.synced: Flickable {
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px * root.scale;
+            for l in root.lines: Text {
+                text: l;
+                wrap: word-wrap;
+                font-size: 13.5px * root.scale;
+                color: P.text;
+            }
+        }
+    }
+}

@@ -38,6 +38,9 @@ pub fn install(
         ui.set_eq_bands(ModelRc::from(s.eq_bands.clone()));
         ui.set_amp_units(ModelRc::from(s.amp_units.clone()));
         ui.set_queue(ModelRc::from(s.queue.clone()));
+        ui.set_queue_before(ModelRc::from(s.queue_before.clone()));
+        ui.set_queue_after(ModelRc::from(s.queue_after.clone()));
+        ui.set_wave_bars(s.mini.bars());
         ui.set_crumbs(ModelRc::from(s.crumbs.clone()));
         ui.set_columns(ModelRc::from(s.columns.clone()));
         ui.set_actions(ModelRc::from(s.actions.clone()));
@@ -112,9 +115,7 @@ pub fn install(
             }
         });
     }
-    on!(on_back, |s, u| {
-        s.b.pop();
-    });
+    on!(on_back, |s, u| s.back(&u));
     on!(on_forward, |s, u| {
         s.b.go_forward();
     });
@@ -129,7 +130,7 @@ pub fn install(
     on!(on_row_activate, |s, u, i| s.activate_row(&u, i as usize));
     on!(on_eq_point, |s, _u, i, x, g| s
         .eq_point(i as usize, x as f64, g as f64));
-    on!(on_eq_chip, |s, _u| s.b.switch(Section::Eq));
+    on!(on_eq_chip, |s, u| s.go_to(&u, Section::Eq));
     on!(on_np_rate, |s, _u, n| s.b.rate_playing(n.clamp(0, 5) as u8));
     on!(on_hero_rate, |s, _u, n| s.b.rate_level(n.clamp(0, 5) as u8));
     on!(on_hero_fav, |s, _u| s.b.toggle_favorite_level());
@@ -161,7 +162,7 @@ pub fn install(
             }
         }
     });
-    on!(on_amp_chip, |s, _u| s.b.switch(Section::Amp));
+    on!(on_amp_chip, |s, u| s.go_to(&u, Section::Amp));
     on!(on_amp_knob, |s, _u, i, j, p| s
         .amp_knob(i as usize, j as usize, p as f64));
     on!(on_amp_step, |s, _u, i, j| s

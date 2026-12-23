@@ -12,6 +12,7 @@ impl State {
         if ui.get_np_open() {
             self.sync_now_playing(ui);
         }
+        self.sync_mini(ui);
         let s = &self.snap;
         let track = s.track.clone();
         ui.set_has_track(track.is_some());

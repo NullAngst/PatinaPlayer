@@ -1,0 +1,236 @@
+// The Mini Player's lists: what played before this song, what's next, and
+// the lyrics, as three tabs.
+
+import { P, Ui, Tint, FilledIcon, Icons, LongPress } from "theme.slint";
+import { QueueRow } from "types.slint";
+import { Chip, IconButton } from "controls.slint";
+import { Cover } from "cover.slint";
+import { LyricsLines } from "lyrics.slint";
+import { QueueMenu } from "queue.slint";
+import { ListView } from "std-widgets.slint";
+
+component MiniTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    horizontal-stretch: 1;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: root.active || ta.has-hover ? P.text : P.muted;
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.active ? Tint.accent : transparent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A song in the queue. A click or tap plays it; the dots, a right-click or
+// a long press open its menu.
+component MiniRow inherits Rectangle {
+    in property <QueueRow> q;
+    // Room for the song's length too.
+    in property <bool> wide;
+    callback activate;
+    callback act(string);
+    // A long press with a finger: the touch menu, which Rust fills.
+    callback sheet;
+    property <bool> long-fired;
+    property <length> press-x;
+    property <length> press-y;
+    border-radius: 6px * P.round;
+    background: ta.has-hover && !Ui.touch ? P.hover : transparent;
+    menu := QueueMenu {
+        edits: false;
+        title: title.preferred-width > title.width + 0.5px ? q.title : "";
+        sub: sub.preferred-width > sub.width + 0.5px ? q.sub : "";
+        act(a) => { root.act(a); }
+        hold := Timer {
+            interval: LongPress.after;
+            running: false;
+            triggered => {
+                self.running = false;
+                if ta.pressed {
+                    root.long-fired = true;
+                    root.sheet();
+                }
+            }
+        }
+        ta := TouchArea {
+            pointer-event(e) => {
+                Ui.saw(e);
+                if e.kind == PointerEventKind.down {
+                    root.long-fired = false;
+                    if e.button == PointerEventButton.right {
+                        menu.open(self.mouse-x, self.mouse-y);
+                    } else if e.button == PointerEventButton.left && Ui.touch {
+                        root.press-x = self.mouse-x;
+                        root.press-y = self.mouse-y;
+                        hold.running = false;
+                        hold.running = true;
+                    }
+                }
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    hold.running = false;
+                }
+            }
+            moved => {
+                if abs(self.mouse-x - root.press-x) > LongPress.slop || abs(self.mouse-y - root.press-y) > LongPress.slop {
+                    hold.running = false;
+                }
+            }
+            clicked => { if !root.long-fired { root.activate(); } }
+        }
+        HorizontalLayout {
+            padding-left: 8px;
+            spacing: 11px;
+            Cover {
+                y: (parent.height - self.height) / 2;
+                width: root.height - 14px;
+                height: root.height - 14px;
+                radius: 4px;
+                art: q.art;
+                has-art: q.has-art;
+                waiting: q.wait;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+                title := Text { text: q.title; overflow: elide; font-size: 14px; color: q.failed ? P.copper : (q.off ? P.wave : P.text); }
+                sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
+            }
+            if root.wide: Text { text: q.time; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
+            Rectangle {
+                width: Ui.touch ? 44px : 32px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width;
+                    icon: Icons.more;
+                    filled: true;
+                    icon-size: 16px;
+                    tip: "More";
+                    clicked => {
+                        if Ui.touch { root.sheet(); } else { menu.open(root.width - self.width, root.height / 2); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MiniList inherits Rectangle {
+    // 0 Back To, 1 Up Next, 2 Lyrics.
+    in-out property <int> tab: 1;
+    // Half of a big window, rather than under the player.
+    in property <bool> roomy;
+    // The queue on either side of the song playing, nearest first.
+    in property <[QueueRow]> before;
+    in property <[QueueRow]> after;
+    // "15 tracks · 59 min", under Up Next.
+    in property <string> summary;
+    in property <string> lyrics-note;
+    in property <bool> lyrics-warn;
+    in property <[string]> lyrics-lines;
+    in property <int> lyrics-current: -1;
+    in property <bool> lyrics-synced;
+    in property <bool> lyrics-center;
+    // The list's scroll and a row's height, for what's in view of it.
+    in-out property <length> scroll;
+    in property <length> row-h: 50px;
+    // How many tracks from the one playing, in the tab that's open.
+    callback activate(int);
+    callback act(int, string);
+    callback sheet(int);
+    callback save;
+    callback clear;
+    changed tab => { root.scroll = 0px; }
+    clip: true;
+    VerticalLayout {
+        Rectangle {
+            height: 42px;
+            Rectangle { y: parent.height - 1px; height: 1px; background: P.text.with-alpha(0.14); }
+            HorizontalLayout {
+                MiniTab { text: "Back To"; active: root.tab == 0; clicked => { root.tab = 0; } }
+                MiniTab { text: "Up Next"; active: root.tab == 1; clicked => { root.tab = 1; } }
+                MiniTab { text: "Lyrics"; active: root.tab == 2; clicked => { root.tab = 2; } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+            if root.tab != 2: ListView {
+                y: 6px;
+                height: parent.height - 6px;
+                content-y <=> root.scroll;
+                for q[i] in root.tab == 0 ? root.before : root.after: MiniRow {
+                    height: root.row-h;
+                    wide: root.roomy;
+                    q: q;
+                    activate => { root.activate(i); }
+                    act(a) => { root.act(i, a); }
+                    sheet => { root.sheet(i); }
+                }
+            }
+            if (root.tab == 0 && root.before.length == 0) || (root.tab == 1 && root.after.length == 0): Text {
+                y: 24px;
+                x: 16px;
+                width: parent.width - 32px;
+                text: root.tab == 0 ? "Nothing played before this one" : "Nothing after this one";
+                color: P.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.tab == 2: VerticalLayout {
+                padding-top: 12px;
+                padding-left: root.roomy ? 28px : 8px;
+                padding-right: root.roomy ? 28px : 8px;
+                spacing: root.roomy ? 18px : 10px;
+                Text {
+                    text: root.lyrics-note;
+                    wrap: word-wrap;
+                    font-size: 11.5px;
+                    color: root.lyrics-warn ? P.copper : P.muted;
+                }
+                LyricsLines {
+                    lines: root.lyrics-lines;
+                    current: root.lyrics-current;
+                    synced: root.lyrics-synced;
+                    center: root.lyrics-center;
+                    scale: root.roomy ? 1.5 : 1.08;
+                    accent: Tint.on ? Tint.accent : P.accent-text;
+                    // Over the backdrop, and there's nothing else to read.
+                    dim: 0.8;
+                }
+            }
+        }
+        if root.roomy && root.tab == 1 && root.after.length > 0: Rectangle {
+            height: 54px;
+            Rectangle { y: 0; height: 1px; background: P.text.with-alpha(0.10); }
+            HorizontalLayout {
+                padding: 11px;
+                padding-left: 8px;
+                padding-right: 6px;
+                spacing: 8px;
+                Text { horizontal-stretch: 1; text: root.summary; overflow: elide; font-size: 12.5px; color: P.muted; vertical-alignment: center; }
+                Chip { text: "Add to playlist"; clicked => { root.save(); } }
+                Chip { text: "Clear"; danger: true; clicked => { root.clear(); } }
+            }
+        }
+    }
+}

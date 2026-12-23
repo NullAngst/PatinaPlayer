@@ -114,6 +114,45 @@ export struct QueueRow {
     art: image,
     has-art: bool,
     wait: bool,
+    // How long it is: "3:32".
+    time: string,
+}
+
+// The song playing, as the Mini Player shows it.
+export struct NpSong {
+    has-track: bool,
+    live: bool,
+    title: string,
+    artist: string,
+    // With its year.
+    album: string,
+    // What it's in ("FLAC") and at what rate ("44.1 / 16").
+    codec: string,
+    rate: string,
+    // 0 to 5; -1 when it can't have one.
+    rating: int,
+    // 0 none (no song, radio), 1 not hearted, 2 hearted.
+    love: int,
+    art: image,
+    has-art: bool,
+}
+
+// The player, as the Mini Player's buttons show it.
+export struct NpControls {
+    playing: bool,
+    shuffle: bool,
+    // 0 off, 1 all, 2 one.
+    repeat: int,
+    // The device it plays on, when that's another one.
+    cast: string,
+    // What's left of the sleep timer; empty for none.
+    sleep: string,
+    // A podcast's speed ("1.5x trim"); empty for music.
+    speed: string,
+    tempo: float,
+    trim: bool,
+    // "Buffering", or that the connection was lost.
+    status: string,
 }
 
 // One EQ band as the EQ panel draws it.

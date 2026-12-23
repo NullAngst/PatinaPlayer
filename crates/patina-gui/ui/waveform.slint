@@ -1,0 +1,72 @@
+// The seek bar drawn as the song's waveform.
+
+import { P, Ui, Tint } from "theme.slint";
+import { Bar } from "fields.slint";
+
+// Bars as tall as the song is loud there, the part that's been played in
+// the accent. Until a song has its waveform, and for one that never gets
+// one, it's the plain bar.
+export component SeekWave inherits Rectangle {
+    // 0 to 1 each, start to end. None for a plain bar.
+    in property <[float]> bars;
+    // Where the song is, 0 to 1.
+    in property <float> value;
+    in property <bool> enabled: true;
+    callback changed(float);
+    property <float> drag;
+    property <bool> dragging;
+    property <float> shown: root.dragging ? root.drag : root.value;
+    accessible-role: slider;
+    accessible-label: "Seek";
+    accessible-value: round(root.shown * 100) + "%";
+    if root.bars.length == 0: Bar {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: min(28px, parent.height);
+        label: "Seek";
+        fill: Tint.accent;
+        value: root.value;
+        enabled: root.enabled;
+        show-knob: true;
+        changed(v) => { root.changed(v); }
+    }
+    if root.bars.length > 0: Rectangle {
+        property <length> pitch: self.width / root.bars.length;
+        // They stand up as they come in.
+        property <float> up: 0;
+        animate up { duration: 260ms; easing: ease-out; }
+        init => { self.up = 1; }
+        for b[i] in root.bars: Rectangle {
+            x: i * parent.pitch;
+            width: parent.pitch * 0.62;
+            height: max(2px, b * parent.height * parent.up);
+            y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2;
+            background: (i + 0.5) / root.bars.length < root.shown ? Tint.accent : P.muted.with-alpha(0.45);
+        }
+        // Where it is, over the bars.
+        Rectangle {
+            x: clamp(parent.width * root.shown - 1px, 0px, parent.width - 2px);
+            width: 2px;
+            border-radius: 1px;
+            background: P.text;
+        }
+        ta := TouchArea {
+            mouse-cursor: root.enabled ? pointer : default;
+            pointer-event(e) => {
+                Ui.saw(e);
+                if !root.enabled { return; }
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.drag = clamp(self.mouse-x / self.width, 0, 1);
+                    root.dragging = true;
+                }
+                if e.kind == PointerEventKind.up && root.dragging {
+                    root.dragging = false;
+                    root.changed(root.drag);
+                }
+                if e.kind == PointerEventKind.cancel { root.dragging = false; }
+            }
+            moved => { root.drag = clamp(self.mouse-x / self.width, 0, 1); }
+        }
+    }
+}
