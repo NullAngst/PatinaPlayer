@@ -1,0 +1,80 @@
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at android.os.BinderProxy.transactNative(Native Method)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at android.os.BinderProxy.transact(BinderProxy.java:540)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.internal.appwidget.IAppWidgetHost$Stub$Proxy.updateAppWidget(IAppWidgetHost.java:193)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.server.appwidget.AppWidgetServiceImpl.handleNotifyUpdateAppWidget(AppWidgetServiceImpl.java:2072)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.server.appwidget.AppWidgetServiceImpl.access$1600(AppWidgetServiceImpl.java:142)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.server.appwidget.AppWidgetServiceImpl$CallbackHandler.handleMessage(AppWidgetServiceImpl.java:3709)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at android.os.Looper.loop(Looper.java:223)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.server.SystemServer.run(SystemServer.java:622)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.server.SystemServer.main(SystemServer.java:408)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at java.lang.reflect.Method.invoke(Native Method)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:592)
+12-24 01:04:07.000   501   501 E AppWidgetServiceImpl: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:925)
+12-24 01:04:10.658  2639  2639 I Shots   : 411x190
+12-24 01:04:11.728  2639  2639 I Shots   : 240x190
+12-24 01:04:12.834  2639  2639 I Shots   : 411x500
+12-24 01:04:13.926  2639  2639 I Shots   : 302x557
+12-24 01:04:13.929  2639  2639 I Shots   : tap true
+12-24 01:04:13.930  2639  2639 I Shots   : tap true
+12-24 01:04:13.930  2639  2639 I Shots   : tap false
+12-24 01:04:13.930  2639  2639 I Shots   : tap false
+12-24 01:04:13.931  2639  2639 I Shots   : command 5 0
+12-24 01:04:13.958  2639  2639 I Shots   : command 3 0
+12-24 01:04:13.968  2639  2639 I Shots   : command 4 0
+12-24 01:04:14.994  2639  2639 I Shots   : 240x190
+12-24 01:04:16.054  2639  2639 I Shots   : 155x90
+12-24 01:04:17.114  2639  2639 I Shots   : 155x120
+12-24 01:04:18.176  2639  2639 I Shots   : 155x190
+12-24 01:04:19.241  2639  2639 I Shots   : 155x290
+12-24 01:04:20.311  2639  2639 I Shots   : 155x395
+12-24 01:04:21.382  2639  2639 I Shots   : 155x500
+12-24 01:04:22.440  2639  2639 I Shots   : 200x90
+12-24 01:04:23.501  2639  2639 I Shots   : 200x150
+12-24 01:04:24.568  2639  2639 I Shots   : 200x215
+12-24 01:04:25.626  2639  2639 I Shots   : 206x86
+12-24 01:04:26.686  2639  2639 I Shots   : 240x90
+12-24 01:04:27.747  2639  2639 I Shots   : 240x130
+12-24 01:04:28.813  2639  2639 I Shots   : 240x160
+12-24 01:04:29.881  2639  2639 I Shots   : 240x230
+12-24 01:04:30.951  2639  2639 I Shots   : 240x290
+12-24 01:04:32.026  2639  2639 I Shots   : 240x340
+12-24 01:04:33.105  2639  2639 I Shots   : 240x395
+12-24 01:04:34.192  2639  2639 I Shots   : 240x500
+12-24 01:04:35.254  2639  2639 I Shots   : 280x110
+12-24 01:04:36.317  2639  2639 I Shots   : 280x145
+12-24 01:04:37.386  2639  2639 I Shots   : 280x190
+12-24 01:04:38.455  2639  2639 I Shots   : 280x240
+12-24 01:04:39.514  2639  2639 I Shots   : 326x60
+12-24 01:04:40.575  2639  2639 I Shots   : 326x90
+12-24 01:04:41.646  2639  2639 I Shots   : 326x190
+12-24 01:04:42.718  2639  2639 I Shots   : 326x240
+12-24 01:04:43.793  2639  2639 I Shots   : 326x290
+12-24 01:04:44.877  2639  2639 I Shots   : 326x395
+12-24 01:04:45.973  2639  2639 I Shots   : 326x500
+12-24 01:04:47.032  2639  2639 I Shots   : 411x60
+12-24 01:04:48.095  2639  2639 I Shots   : 411x90
+12-24 01:04:49.160  2639  2639 I Shots   : 411x120
+12-24 01:04:50.239  2639  2639 I Shots   : 411x240
+12-24 01:04:51.318  2639  2639 I Shots   : 411x290
+12-24 01:04:52.402  2639  2639 I Shots   : 411x340
+12-24 01:04:53.498  2639  2639 I Shots   : 411x395
+12-24 01:04:54.611  2639  2639 I Shots   : 411x600
+12-24 01:04:55.697  2639  2639 I Shots   : 326x440
+12-24 01:04:56.791  2639  2639 I Shots   : 326x557
+12-24 01:04:57.864  2639  2639 I Shots   : 200x395
+12-24 01:04:58.948  2639  2639 I Shots   : 302x395
+12-24 01:05:00.004  2639  2639 I Shots   : 155x60
+12-24 01:05:01.061  2639  2639 I Shots   : 411x48
+12-24 01:05:02.116  2639  2639 I Shots   : 110x40
+12-24 01:05:03.176  2639  2639 I Shots   : 130x84
+12-24 01:05:04.231  2639  2639 I Shots   : 206x40
+12-24 01:05:05.287  2639  2639 I Shots   : 300x40
+12-24 01:05:06.345  2639  2639 I Shots   : 240x60
+12-24 01:05:07.409  2639  2639 I Shots   : 276x108
+12-24 01:05:08.470  2639  2639 I Shots   : 200x154
+12-24 01:05:09.528  2639  2639 I Shots   : 130x160
+12-24 01:05:10.592  2639  2639 I Shots   : 196x215
+12-24 01:05:11.668  2639  2639 I Shots   : 212x340
+12-24 01:05:12.764  2639  2639 I Shots   : 411x440
+12-24 01:05:12.764  2639  2639 I Shots   : done none
