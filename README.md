@@ -228,7 +228,12 @@ It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` o
 - A mouse works too (a USB or Bluetooth one, or a tablet's touchpad): the wheel scrolls, right-click opens the menu, and a drag with the button held drags. Slint's Android backend crashed on the wheel, so the APK build patches it; see [The APK, locally](#the-apk-locally).
 - Music keeps playing with the screen off, with the notification, lock screen controls, Bluetooth buttons, and pausing when headphones come out or a call comes in.
 - Android Auto works with the app closed on the phone: connecting the car starts the player in the background, with your last queue where you left it, and opening the app later carries on with the same player. The car shows what's playing with next, previous and play/pause, plus a heart for the song playing and a shuffle button. Its tabs are Home (Shuffle everything, Favorites, Recently played, Recently added, Mixes), Artists, Albums, Playlists (smart playlists included) and Folders, with album covers in the lists and as grids. A long list of artists or albums comes as one folder per letter. A car with room for only four tabs gets Home at the top of Playlists. "Play Nirvana on PatinaPlayer" plays an artist, album or songs that match.
-- A home screen widget that looks like the Mini Player's strip: the cover, the song, back, play or pause, and next, and a line for how far the song is, in the app's theme. Made shorter than that fits, the buttons go beside the title and the line is left out. Made narrow, the cover gives way first. The line moves every five seconds while something plays and the screen is on. It keeps the theme after a restart.
+- A home screen widget in the app's theme: the cover, the song, back, play or pause, and next, and a line for how far the song is. Like the Mini Player, it's laid out for the size you make it, from two cells by one up to the whole screen:
+  - Wider than tall, it's the Mini Player's strip: the cover, with the song and the buttons beside it.
+  - Taller than wide, it's one column, with the cover as big as fits. A big one has bigger text and buttons.
+  - Taller than the cover can fill, the next four songs go under it. Tap one to play it.
+  - Small, it leaves things out so the buttons fit: the line first, then the cover. The very smallest is the cover, play and next.
+  - The line moves every five seconds while something plays and the screen is on. It keeps the theme after a restart.
 - The System theme (Android 12 and later) follows your wallpaper's Material You colors and the phone's light or dark mode.
 - The volume is the phone's media volume: the volume buttons, the app's slider and a player controlling the phone all move the same thing, and each follows the others. Starting the app leaves it where it is. On Now Playing, the volume button opens a tall slider, easier to hit with a thumb than the bar's. The bar at the bottom leaves the volume and the sleep timer to Now Playing on a phone, so the song's title has room.
 - A light buzz under the finger on a long press, on picking rows, and on each letter of the scrubber, following Android's own touch feedback setting.
@@ -334,7 +339,7 @@ Without a release key in the environment it signs with a debug key kept in `targ
 The Release workflow builds the AppImage, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v4.6.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+2. Under Choose a tag, type a new tag (like `v4.7.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
 3. Paste in the notes: everything in [CHANGELOG.md](CHANGELOG.md) above the version before this one. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
