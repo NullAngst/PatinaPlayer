@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.patina.player">
-    <application android:label="Widget check" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:icon="@mipmap/ic_launcher">
+    <application android:debuggable="true" android:label="Widget check" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:icon="@mipmap/ic_launcher">
         <activity android:name=".Shots" android:exported="true" android:launchMode="singleTask">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>

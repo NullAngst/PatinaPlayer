@@ -22,7 +22,7 @@ public class Shots extends Activity {
         {326, 60}, {326, 90}, {326, 190}, {326, 240}, {326, 290}, {326, 395}, {326, 500},
         {411, 60}, {411, 90}, {411, 120}, {411, 240}, {411, 290}, {411, 340}, {411, 395}, {411, 600}, {326, 440}, {326, 557}, {200, 395}, {302, 395}, {155, 60}, {411, 48},
         {110, 40}, {130, 84}, {206, 40}, {300, 40}, {240, 60},
-        {276, 108}, {200, 140}, {130, 160}, {196, 215}, {220, 350},
+        {276, 108}, {200, 154}, {130, 160}, {196, 215}, {212, 340}, {411, 440},
     };
     final Handler h = new Handler(Looper.getMainLooper());
     AppWidgetHost host; AppWidgetHostView hv; FrameLayout root; float d; int i = 0; String set; File out;
@@ -31,7 +31,7 @@ public class Shots extends Activity {
         super.onCreate(b);
         d = getResources().getDisplayMetrics().density;
         set = getIntent().getStringExtra("set"); if (set == null) set = "a";
-        out = new File(getExternalFilesDir(null), set); out.mkdirs();
+        out = new File(getFilesDir(), set); out.mkdirs();
         root = new FrameLayout(this); root.setBackgroundColor(0xFF5B3A56); setContentView(root);
         File art = new File(getFilesDir(), "cover.jpg");
         try (InputStream in = getAssets().open("cover.jpg"); OutputStream o = new FileOutputStream(art)) {
