@@ -351,7 +351,7 @@ impl Media {
             {
                 let (tx, heard) = (self.art_tx.clone(), heard.clone());
                 std::thread::spawn(move || {
-                    if let Some(f) = heard.art_file(&t.path, 512) {
+                    if let Some(f) = heard.art_file(&t.path, 720) {
                         let _ = tx.send((id, f));
                     }
                 });

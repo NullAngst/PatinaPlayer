@@ -4907,7 +4907,7 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "patina-android"
-version = "4.6.0"
+version = "4.7.0"
 dependencies = [
  "android_logger",
  "jni 0.21.1",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "patina-core"
-version = "4.6.0"
+version = "4.7.0"
 dependencies = [
  "alsa",
  "aws-lc-rs",
@@ -4963,7 +4963,7 @@ dependencies = [
 
 [[package]]
 name = "patina-gui"
-version = "4.6.0"
+version = "4.7.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4980,7 +4980,7 @@ dependencies = [
 
 [[package]]
 name = "patina-tui"
-version = "4.6.0"
+version = "4.7.0"
 dependencies = [
  "anyhow",
  "clap",

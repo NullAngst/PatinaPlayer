@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's three buttons, for a row of them. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <ImageButton
+        android:id="@+id/widget_prev"
+        style="@style/WidgetButton"
+        android:contentDescription="Back"
+        android:src="@drawable/ic_widget_prev" />
+
+    <ImageButton
+        android:id="@+id/widget_play"
+        style="@style/WidgetButton.Play"
+        android:contentDescription="Play"
+        android:src="@drawable/ic_widget_play" />
+
+    <ImageButton
+        android:id="@+id/widget_next"
+        style="@style/WidgetButton"
+        android:contentDescription="Next"
+        android:src="@drawable/ic_widget_next" />
+</merge>

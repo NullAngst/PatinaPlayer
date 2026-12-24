@@ -6,7 +6,7 @@ use std::process::Command as Proc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use patina_core::player::Hooks;
+use patina_core::player::{Hooks, Snapshot};
 use patina_core::{Backend, Command, Event, OutputConfig, Player, PlayerConfig, TrackInfo};
 
 fn tone(dir: &std::path::Path, name: &str, secs: f32) -> PathBuf {
@@ -475,6 +475,142 @@ fn seeking_near_the_end_stays_in_the_song() {
     let s = p.snapshot();
     assert_eq!(s.current, song, "it went into the next song");
     assert!(s.position < Duration::from_secs(3), "{:?}", s.position);
+    p.send(Command::Quit);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Watch the player for a while: `f` has to hold every time it's looked at.
+fn always(p: &Player, ms: u64, what: &str, f: impl Fn(&Snapshot) -> bool) {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        let s = p.snapshot();
+        assert!(
+            f(&s),
+            "{what}: {:?} at {:?} of {:?}, entry {:?}",
+            s.track.map(|t| t.path),
+            s.position,
+            s.duration,
+            s.current
+        );
+    }
+}
+
+/// The decoder takes a moment to answer a seek, or to open another song.
+/// The song has to stay up through that: without it, all that shows what's
+/// playing blinks to nothing and back.
+#[test]
+fn a_seek_or_another_song_never_shows_nothing_playing() {
+    let dir = std::env::temp_dir().join(format!("patina-blink-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths = vec![tone(&dir, "a.wav", 30.0), tone(&dir, "b.wav", 40.0)];
+    let p = player(Arc::default());
+    p.send(Command::SetQueue {
+        paths: paths.clone(),
+        start: 0,
+    });
+    wait(&p, 10, |e| matches!(e, Event::TrackChanged(Some(_))));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while p.snapshot().track.is_none() || p.queue().get(2).is_none() {
+        assert!(Instant::now() < deadline, "it never started");
+    }
+    let (a, b) = {
+        let q = p.queue();
+        let order = q.play_order();
+        (order[0], order[1])
+    };
+    let on = |s: &Snapshot, path: &PathBuf, id| {
+        s.current == Some(id)
+            && s.track.as_ref().is_some_and(|t| t.path == *path)
+            && s.duration.is_some_and(|d| !d.is_zero())
+    };
+    for to in [20, 3, 12, 0, 25, 8] {
+        p.send(Command::Seek(Duration::from_secs(to)));
+        always(&p, 60, "seeking", |s| on(s, &paths[0], a));
+    }
+    // Paused, a seek stays paused and shows the song too.
+    p.send(Command::Pause);
+    for to in [20, 3, 12] {
+        p.send(Command::Seek(Duration::from_secs(to)));
+        always(&p, 60, "seeking while paused", |s| on(s, &paths[0], a));
+    }
+    p.send(Command::Play);
+    // From one song to the other there's one or the other.
+    for _ in 0..3 {
+        p.send(Command::PlayEntry(b));
+        always(&p, 60, "to the next song", |s| {
+            on(s, &paths[0], a) || on(s, &paths[1], b)
+        });
+        p.send(Command::PlayEntry(a));
+        always(&p, 60, "and back", |s| {
+            on(s, &paths[0], a) || on(s, &paths[1], b)
+        });
+    }
+    p.send(Command::Quit);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A song the queue knows shows as soon as it's picked. One it only has the
+/// file name of shows once it has opened, whole.
+#[test]
+fn a_song_that_opens_shows_whole_or_not_yet() {
+    let dir = std::env::temp_dir().join(format!("patina-opens-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let titles = ["First", "Second", "Third"];
+    let paths = [30, 40, 50].map(|secs| {
+        let p = dir.join(format!("{secs}.flac"));
+        let title = titles[(secs / 10 - 3) as usize];
+        let st = Proc::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("sine=f=440:r=44100:d={secs}"))
+            .args(["-metadata", &format!("title={title}")])
+            .arg(&p)
+            .status()
+            .expect("ffmpeg must be installed");
+        assert!(st.success());
+        p
+    });
+    let known = |i: usize| TrackInfo {
+        path: paths[i].clone(),
+        title: Some(titles[i].into()),
+        duration: Some(Duration::from_secs(30 + 10 * i as u64)),
+        ..Default::default()
+    };
+    let bare = TrackInfo {
+        path: paths[2].clone(),
+        ..Default::default()
+    };
+    let p = player(Arc::default());
+    p.send(Command::SetQueueTracks {
+        tracks: vec![known(0), known(1), bare],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    wait(&p, 10, |e| matches!(e, Event::TrackChanged(Some(_))));
+    let ids: Vec<_> = p.queue().play_order().to_vec();
+    let title = |s: &Snapshot| s.track.as_ref().and_then(|t| t.title.clone());
+
+    p.send(Command::PlayEntry(ids[1]));
+    // From the first look that isn't the old song, it's the new one.
+    let mut there = false;
+    let until = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < until {
+        let s = p.snapshot();
+        there |= s.current == Some(ids[1]);
+        let is = if there { "Second" } else { "First" };
+        assert_eq!(title(&s).as_deref(), Some(is), "entry {:?}", s.current);
+    }
+    assert!(there, "the second song never came up");
+
+    p.send(Command::PlayEntry(ids[2]));
+    always(&p, 300, "to the one with only a file name", |s| {
+        let is = if s.current == Some(ids[2]) {
+            "Third"
+        } else {
+            "Second"
+        };
+        title(s).as_deref() == Some(is) && s.duration.is_some()
+    });
+    assert_eq!(p.snapshot().current, Some(ids[2]));
     p.send(Command::Quit);
     let _ = std::fs::remove_dir_all(&dir);
 }

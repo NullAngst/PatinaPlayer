@@ -855,6 +855,27 @@ impl Core {
         seg.start_pos + Duration::from_secs_f64(frames as f64 / rate * seg.tempo)
     }
 
+    /// The song the decoder was sent to and hasn't said it's at yet: right
+    /// after a seek, or while another song opens. Nothing playing is not
+    /// what's going on then, so that's not what to show.
+    fn on_the_way(&self) -> Option<EntryId> {
+        (self.segments.is_empty() && self.state != PlayState::Stopped).then_some(self.heading.0)
+    }
+
+    /// What the queue knows of a song that's still opening, if that's
+    /// enough to show it. One with only a file name isn't: lyrics and the
+    /// like would be looked up for it without its title.
+    fn known(&self, entry: EntryId) -> Option<TrackInfo> {
+        let q = self.queue.locked();
+        q.get(entry)
+            .map(|e| &e.info)
+            .filter(|t| {
+                let file = t.kind == crate::track::MediaKind::File;
+                t.title.is_some() && (t.duration.is_some() || !file)
+            })
+            .cloned()
+    }
+
     /// Report the tracked podcast episode's position, and forget it.
     fn flush_progress(&mut self, finished: bool) {
         if let Some((info, pos, _)) = self.progress.take()
@@ -1590,15 +1611,29 @@ impl Core {
             volume_to_gain(volume)
         };
         let device_volume = self.on_device();
+        let shown = self.snapshot.locked().current;
+        let coming = self.on_the_way();
+        let other = coming
+            .filter(|_| coming != shown)
+            .and_then(|id| Some((id, self.known(id)?)));
+        // Otherwise the song that's up stays, with all that's known about
+        // it: it's the same one, or the last one until this one has opened.
+        let stays = coming.is_some() && other.is_none();
         let mut snap = self.snapshot.locked();
         snap.state = self.state;
-        snap.current = self.current;
-        if self.blank && track.is_none() {
-            snap.duration = None;
-            snap.track = None;
-        } else if track.is_some() || self.state != PlayState::Stopped {
-            snap.duration = track.as_ref().and_then(|t| t.duration);
-            snap.track = track;
+        if let Some((id, info)) = other {
+            snap.current = Some(id);
+            snap.duration = info.duration;
+            snap.track = Some(info);
+        } else if !stays {
+            snap.current = self.current;
+            if self.blank && track.is_none() {
+                snap.duration = None;
+                snap.track = None;
+            } else if track.is_some() || self.state != PlayState::Stopped {
+                snap.duration = track.as_ref().and_then(|t| t.duration);
+                snap.track = track;
+            }
         }
         snap.position = if self.state == PlayState::Stopped {
             Duration::ZERO
@@ -1637,19 +1672,21 @@ impl Core {
         }
         snap.limiting_db = self.limit_hold.0;
         snap.sleep = self.sleep;
-        snap.resample = self
-            .segments
-            .front()
-            .filter(|_| self.state != PlayState::Stopped)
-            .and_then(|s| s.resample);
-        snap.level = playing_level.map(|l| LevelView {
-            gain_db: if l.source == crate::level::Source::Live {
-                self.shared.level.live_db.load()
-            } else {
-                l.gain_db
-            },
-            source: l.source,
-        });
+        if !stays {
+            snap.resample = self
+                .segments
+                .front()
+                .filter(|_| self.state != PlayState::Stopped)
+                .and_then(|s| s.resample);
+            snap.level = playing_level.map(|l| LevelView {
+                gain_db: if l.source == crate::level::Source::Live {
+                    self.shared.level.live_db.load()
+                } else {
+                    l.gain_db
+                },
+                source: l.source,
+            });
+        }
         snap.bit_perfect_refused = if snap.exclusive.is_none()
             && self.cfg.output.bit_perfect != BitPerfect::Off
             && snap

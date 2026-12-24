@@ -181,11 +181,15 @@ final class Native {
      * null once it's set, or why not. rate 0 clears it again.
      */
     /**
-     * What's queued, for the car's queue screen: ids, then title, artist
-     * and cover key for each song in turn, and the id playing (-1 none).
+     * What's queued, for the car's queue screen and the widget: ids, then
+     * title, artist and cover key for each song in turn, and the id playing
+     * (-1 none).
      */
     static void onQueue(long[] ids, String[] texts, long current) {
-        main.post(() -> PlaybackService.queue(ids, texts, current));
+        main.post(() -> {
+            PlaybackService.queue(ids, texts, current);
+            NowPlayingWidget.queue(app, ids, texts, current);
+        });
     }
 
     static String setBitPerfect(int deviceId, int rate, int bits, int channels) {
