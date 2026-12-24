@@ -856,10 +856,24 @@ impl Core {
     }
 
     /// The song the decoder was sent to and hasn't said it's at yet: right
-    /// after a seek, or while another song opens. It's the one to show
-    /// then, since nothing playing is not what's going on.
+    /// after a seek, or while another song opens. Nothing playing is not
+    /// what's going on then, so that's not what to show.
     fn on_the_way(&self) -> Option<EntryId> {
         (self.segments.is_empty() && self.state != PlayState::Stopped).then_some(self.heading.0)
+    }
+
+    /// What the queue knows of a song that's still opening, if that's
+    /// enough to show it. One with only a file name isn't: lyrics and the
+    /// like would be looked up for it without its title.
+    fn known(&self, entry: EntryId) -> Option<TrackInfo> {
+        let q = self.queue.locked();
+        q.get(entry)
+            .map(|e| &e.info)
+            .filter(|t| {
+                let file = t.kind == crate::track::MediaKind::File;
+                t.title.is_some() && (t.duration.is_some() || !file)
+            })
+            .cloned()
     }
 
     /// Report the tracked podcast episode's position, and forget it.
@@ -1599,28 +1613,27 @@ impl Core {
         let device_volume = self.on_device();
         let shown = self.snapshot.locked().current;
         let coming = self.on_the_way();
-        // The song that's up already: what's known about it still holds.
-        let same = coming.is_some() && coming == shown;
-        // Another one: what the queue knows about it.
-        let other = coming.filter(|_| !same).and_then(|id| {
-            let q = self.queue.locked();
-            q.get(id).map(|e| (id, e.info.clone()))
-        });
+        let other = coming
+            .filter(|_| coming != shown)
+            .and_then(|id| Some((id, self.known(id)?)));
+        // Otherwise the song that's up stays, with all that's known about
+        // it: it's the same one, or the last one until this one has opened.
+        let stays = coming.is_some() && other.is_none();
         let mut snap = self.snapshot.locked();
         snap.state = self.state;
-        snap.current = self.current;
-        if same {
-            snap.current = coming;
-        } else if let Some((id, info)) = other {
+        if let Some((id, info)) = other {
             snap.current = Some(id);
             snap.duration = info.duration;
             snap.track = Some(info);
-        } else if self.blank && track.is_none() {
-            snap.duration = None;
-            snap.track = None;
-        } else if track.is_some() || self.state != PlayState::Stopped {
-            snap.duration = track.as_ref().and_then(|t| t.duration);
-            snap.track = track;
+        } else if !stays {
+            snap.current = self.current;
+            if self.blank && track.is_none() {
+                snap.duration = None;
+                snap.track = None;
+            } else if track.is_some() || self.state != PlayState::Stopped {
+                snap.duration = track.as_ref().and_then(|t| t.duration);
+                snap.track = track;
+            }
         }
         snap.position = if self.state == PlayState::Stopped {
             Duration::ZERO
@@ -1659,7 +1672,7 @@ impl Core {
         }
         snap.limiting_db = self.limit_hold.0;
         snap.sleep = self.sleep;
-        if !same {
+        if !stays {
             snap.resample = self
                 .segments
                 .front()

@@ -548,3 +548,69 @@ fn a_seek_or_another_song_never_shows_nothing_playing() {
     p.send(Command::Quit);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A song the queue knows shows as soon as it's picked. One it only has the
+/// file name of shows once it has opened, whole.
+#[test]
+fn a_song_that_opens_shows_whole_or_not_yet() {
+    let dir = std::env::temp_dir().join(format!("patina-opens-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let titles = ["First", "Second", "Third"];
+    let paths = [30, 40, 50].map(|secs| {
+        let p = dir.join(format!("{secs}.flac"));
+        let title = titles[(secs / 10 - 3) as usize];
+        let st = Proc::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("sine=f=440:r=44100:d={secs}"))
+            .args(["-metadata", &format!("title={title}")])
+            .arg(&p)
+            .status()
+            .expect("ffmpeg must be installed");
+        assert!(st.success());
+        p
+    });
+    let known = |i: usize| TrackInfo {
+        path: paths[i].clone(),
+        title: Some(titles[i].into()),
+        duration: Some(Duration::from_secs(30 + 10 * i as u64)),
+        ..Default::default()
+    };
+    let bare = TrackInfo {
+        path: paths[2].clone(),
+        ..Default::default()
+    };
+    let p = player(Arc::default());
+    p.send(Command::SetQueueTracks {
+        tracks: vec![known(0), known(1), bare],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    wait(&p, 10, |e| matches!(e, Event::TrackChanged(Some(_))));
+    let ids: Vec<_> = p.queue().play_order().to_vec();
+    let title = |s: &Snapshot| s.track.as_ref().and_then(|t| t.title.clone());
+
+    p.send(Command::PlayEntry(ids[1]));
+    // From the first look that isn't the old song, it's the new one.
+    let mut there = false;
+    let until = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < until {
+        let s = p.snapshot();
+        there |= s.current == Some(ids[1]);
+        let is = if there { "Second" } else { "First" };
+        assert_eq!(title(&s).as_deref(), Some(is), "entry {:?}", s.current);
+    }
+    assert!(there, "the second song never came up");
+
+    p.send(Command::PlayEntry(ids[2]));
+    always(&p, 300, "to the one with only a file name", |s| {
+        let is = if s.current == Some(ids[2]) {
+            "Third"
+        } else {
+            "Second"
+        };
+        title(s).as_deref() == Some(is) && s.duration.is_some()
+    });
+    assert_eq!(p.snapshot().current, Some(ids[2]));
+    p.send(Command::Quit);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -10,7 +10,7 @@ Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 * Changed the widget's cover to a sharper picture, since it can be much bigger now.
 * Fixed the widget's buttons being cut off when it was made narrow. The cover kept the size it had before. Now it always gives way to the buttons.
 * Fixed the widget's text being cut off at one row with a big system font.
-* Fixed Now Playing blinking to "Nothing playing" for a moment when you seek or go to another song. The bottom bar, the Mini Player, the Android notification and widget, and a player controlling this one got the same blink, and don't any more. The song you go to shows right away now, while it still loads.
+* Fixed Now Playing blinking to "Nothing playing" for a moment when you seek or go to another song. The bottom bar, the Mini Player, the Android notification and widget, and a player controlling this one got the same blink, and don't any more. A song from your library or a server shows right away when you go to it, while it still loads.
 * Fixed the widget being white with hardly readable text in Android's widget picker. It's in the Runout theme there.
 
 Why: The widget had one layout for one row and one for everything else, so big was mostly empty and narrow lost its Next button. A widget should fit whatever size you give it.
