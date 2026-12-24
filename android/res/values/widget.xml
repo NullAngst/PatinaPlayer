@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What the widget's layouts share. The colors are only for the picker's
-     preview: the widget sets the theme's (see NowPlayingWidget). -->
+     preview: the widget sets the theme's, and the text's size where it isn't
+     this one (see NowPlayingWidget). -->
 <resources>
     <style name="WidgetTitle">
         <item name="android:layout_width">match_parent</item>
@@ -20,6 +21,18 @@
         <item name="android:textColor">#8FA39D</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textStyle">normal</item>
+    </style>
+
+    <!-- One of the next songs: its title, and the artist after it. -->
+    <style name="WidgetNext">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">#E6ECE9</item>
+        <item name="android:textSize">14sp</item>
     </style>
 
     <!-- As wide as it says or, with less room than that, its share. -->

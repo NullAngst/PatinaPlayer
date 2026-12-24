@@ -17,10 +17,15 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.SizeF;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,8 +35,8 @@ import java.util.Map;
  * told, so it always shows the same as the notification.
  *
  * It's laid out for the size it's been made: the Mini Player's strip, its
- * column when it's taller than wide, and less of both as it gets small. See
- * WidgetFit.
+ * column when it's taller than wide, with the next songs when it's taller
+ * still, and less of both as it gets small. See WidgetFit.
  *
  * The buttons come back here as broadcasts. With the app running they go
  * to the player; with it closed (the phone restarted, Android stopped it)
@@ -49,6 +54,13 @@ public class NowPlayingWidget extends AppWidgetProvider {
     private static int state = Native.STOPPED;
     // Where the song is, 0 to 1.
     private static float at;
+    // The next songs: what each is called, by whom, and its place in the
+    // queue.
+    private static final int[] NEXT = {
+        R.id.widget_next_1, R.id.widget_next_2, R.id.widget_next_3, R.id.widget_next_4,
+    };
+    private static String[] nextTitles = {}, nextArtists = {};
+    private static long[] nextIds = {};
     private static String shownArt;
     private static Bitmap art;
 
@@ -62,7 +74,7 @@ public class NowPlayingWidget extends AppWidgetProvider {
 
     /** From the app, when its theme changes. Keeps them and redraws. */
     static void setColors(Context ctx, int[] c) {
-        if (c == null || c.length != RUNOUT.length || java.util.Arrays.equals(c, colors)) {
+        if (c == null || c.length != RUNOUT.length || Arrays.equals(c, colors)) {
             return;
         }
         colors = c;
@@ -130,6 +142,39 @@ public class NowPlayingWidget extends AppWidgetProvider {
         }
     }
 
+    /**
+     * From Native.onQueue, on the main thread: the queue in the order it
+     * plays, as title, artist and cover for each, and the one playing.
+     */
+    static void queue(Context ctx, long[] ids, String[] texts, long current) {
+        int from = 0;
+        while (from < ids.length && ids[from] != current) {
+            from++;
+        }
+        from++;
+        int n = Math.min(NEXT.length, Math.min(ids.length, texts.length / 3) - from);
+        n = Math.max(0, n);
+        String[] titles = new String[n], artists = new String[n];
+        long[] next = new long[n];
+        for (int i = 0; i < n; i++) {
+            next[i] = ids[from + i];
+            titles[i] = orEmpty(texts[(from + i) * 3]);
+            artists[i] = orEmpty(texts[(from + i) * 3 + 1]);
+        }
+        if (Arrays.equals(next, nextIds) && Arrays.equals(titles, nextTitles)
+                && Arrays.equals(artists, nextArtists)) {
+            return;
+        }
+        nextIds = next;
+        nextTitles = titles;
+        nextArtists = artists;
+        push(ctx);
+    }
+
+    private static String orEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
     private static boolean eq(String a, String b) {
         return a == null ? b == null || b.isEmpty() : a.equals(b);
     }
@@ -185,7 +230,8 @@ public class NowPlayingWidget extends AppWidgetProvider {
         }
         AppWidgetManager m = AppWidgetManager.getInstance(ctx);
         for (int id : ids(ctx, m)) {
-            RemoteViews v = new RemoteViews(ctx.getPackageName(), fit(ctx, m, id).layout);
+            RemoteViews v = new RemoteViews(ctx.getPackageName(),
+                fit(ctx, m, id).layout(hasNext()));
             v.setImageViewBitmap(R.id.widget_progress, line(colors(ctx)));
             m.partiallyUpdateAppWidget(id, v);
         }
@@ -223,7 +269,7 @@ public class NowPlayingWidget extends AppWidgetProvider {
         if (ACTION.equals(i.getAction())) {
             int cmd = i.getIntExtra("cmd", Native.TOGGLE);
             if (Native.ready()) {
-                Native.command(cmd, 0);
+                Native.command(cmd, i.getLongExtra("arg", 0));
             } else {
                 open(ctx);
             }
@@ -239,7 +285,7 @@ public class NowPlayingWidget extends AppWidgetProvider {
     }
 
     private static RemoteViews views(Context ctx, WidgetFit fit, Bitmap line) {
-        RemoteViews v = new RemoteViews(ctx.getPackageName(), fit.layout);
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), fit.layout(hasNext()));
         // Said both ways: the launcher keeps a view and fills it again when
         // two sizes have the same layout.
         for (int id : WidgetFit.OPTIONAL) {
@@ -258,6 +304,17 @@ public class NowPlayingWidget extends AppWidgetProvider {
         v.setInt(R.id.widget_prev, "setColorFilter", opaque(c[TEXT]));
         v.setInt(R.id.widget_next, "setColorFilter", opaque(c[TEXT]));
         v.setInt(R.id.widget_play, "setColorFilter", opaque(c[ACCENT]));
+        int unit = fit.isTight() ? TypedValue.COMPLEX_UNIT_DIP : TypedValue.COMPLEX_UNIT_SP;
+        v.setTextViewTextSize(R.id.widget_title, unit, fit.title());
+        v.setTextViewTextSize(R.id.widget_artist, unit, fit.artist());
+        // Said each time, also when it's the same: it has the text laid out
+        // again. Otherwise a name stays cut to the width it had, when the
+        // widget is made wider and the layout is the same one.
+        v.setInt(R.id.widget_title, "setMaxLines", fit.lines());
+        v.setInt(R.id.widget_artist, "setMaxLines", fit.lines());
+        if (fit.hasNext() && hasNext()) {
+            fillNext(ctx, v, c);
+        }
         boolean has = state != Native.STOPPED && !title.isEmpty();
         v.setTextViewText(R.id.widget_title, has ? title : "PatinaPlayer");
         v.setTextViewText(R.id.widget_artist, has ? artist : "Nothing playing");
@@ -277,14 +334,41 @@ public class NowPlayingWidget extends AppWidgetProvider {
         makeTaps(ctx);
         v.setOnClickPendingIntent(R.id.widget_prev, tapBack);
         v.setOnClickPendingIntent(R.id.widget_play, tapPlay);
-        v.setOnClickPendingIntent(R.id.widget_next, tapNext);
+        v.setOnClickPendingIntent(R.id.widget_next, tapForward);
         v.setOnClickPendingIntent(R.id.widget_art, tapOpen);
         v.setOnClickPendingIntent(R.id.widget_text, tapOpen);
         return v;
     }
 
+    private static boolean hasNext() {
+        return state != Native.STOPPED && nextIds.length > 0;
+    }
+
+    /** The next songs: the title, and the artist after it. */
+    private static void fillNext(Context ctx, RemoteViews v, int[] c) {
+        v.setTextColor(R.id.widget_next_label, c[MUTED]);
+        for (int i = 0; i < NEXT.length; i++) {
+            boolean is = i < nextIds.length;
+            // An empty one keeps its place, so the others keep their size.
+            v.setViewVisibility(NEXT[i], is ? View.VISIBLE : View.INVISIBLE);
+            if (!is) {
+                continue;
+            }
+            SpannableStringBuilder t = new SpannableStringBuilder(nextTitles[i]);
+            if (!nextArtists[i].isEmpty()) {
+                int end = t.length();
+                t.append("  ").append(nextArtists[i]);
+                t.setSpan(new ForegroundColorSpan(c[MUTED]), end, t.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            v.setTextColor(NEXT[i], c[TEXT]);
+            v.setTextViewText(NEXT[i], t);
+            v.setOnClickPendingIntent(NEXT[i], tapNext(ctx, i));
+        }
+    }
+
     // What a tap does. The same every time, so Android is asked once.
-    private static PendingIntent tapBack, tapPlay, tapNext, tapOpen;
+    private static PendingIntent tapBack, tapPlay, tapForward, tapOpen;
 
     private static void makeTaps(Context ctx) {
         if (tapOpen != null) {
@@ -292,10 +376,19 @@ public class NowPlayingWidget extends AppWidgetProvider {
         }
         tapBack = button(ctx, Native.BACK);
         tapPlay = button(ctx, Native.TOGGLE);
-        tapNext = button(ctx, Native.NEXT);
+        tapForward = button(ctx, Native.NEXT);
         Intent o = new Intent(ctx, MainActivity.class)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         tapOpen = PendingIntent.getActivity(ctx, 100, o,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Playing one of the next songs, by its place in the queue. */
+    private static PendingIntent tapNext(Context ctx, int row) {
+        Intent i = new Intent(ctx, NowPlayingWidget.class).setAction(ACTION)
+            .putExtra("cmd", Native.QUEUE_ITEM).putExtra("arg", nextIds[row]);
+        // One for each row, away from the buttons' numbers.
+        return PendingIntent.getBroadcast(ctx, 200 + row, i,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home screen widget where it's so tall that the cover can't fill it:
+     widget_tall.xml with the next songs under it, as in the Mini Player. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <include layout="@layout/widget_ground" />
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="10dp">
+
+        <!-- Its margin is the least the list needs. -->
+        <include
+            android:id="@+id/widget_player"
+            layout="@layout/widget_player"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_marginBottom="126dp" />
+
+        <!-- Pulled back into that margin, up to 8 from the buttons. -->
+        <include
+            layout="@layout/widget_next"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_below="@id/widget_player"
+            android:layout_alignParentBottom="true"
+            android:layout_marginTop="-118dp" />
+    </RelativeLayout>
+</FrameLayout>

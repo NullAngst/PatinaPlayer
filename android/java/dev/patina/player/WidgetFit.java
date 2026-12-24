@@ -14,7 +14,7 @@ package dev.patina.player;
 final class WidgetFit {
     /** In dp. */
     final int width, height;
-    final int layout;
+    private final int layout;
     /** What of the layout there's no room for at this size. */
     private final int[] without;
 
@@ -38,6 +38,7 @@ final class WidgetFit {
         // Narrow.
         new WidgetFit(130, 84, R.layout.widget_words),
         new WidgetFit(130, 160, R.layout.widget_tall),
+        new WidgetFit(130, 350, R.layout.widget_tall_next),
         // Wider than tall.
         new WidgetFit(206, 86, R.layout.widget_strip, R.id.widget_progress),
         new WidgetFit(276, 108, R.layout.widget_strip),
@@ -47,12 +48,48 @@ final class WidgetFit {
         new WidgetFit(200, 140, R.layout.widget_card),
         // Taller than wide.
         new WidgetFit(196, 215, R.layout.widget_tall),
-        new WidgetFit(300, 245, R.layout.widget_tall),
-        new WidgetFit(380, 330, R.layout.widget_tall),
-        new WidgetFit(220, 350, R.layout.widget_tall_big),
-        new WidgetFit(300, 400, R.layout.widget_tall_big),
-        new WidgetFit(380, 480, R.layout.widget_tall_big),
+        new WidgetFit(300, 300, R.layout.widget_tall),
+        new WidgetFit(216, 345, R.layout.widget_tall_big),
+        new WidgetFit(300, 440, R.layout.widget_tall_big),
+        new WidgetFit(220, 500, R.layout.widget_tall_big_next),
     };
+
+    /** The layout, with the next songs in it only when there are any. */
+    int layout(boolean next) {
+        if (next || !hasNext()) {
+            return layout;
+        }
+        return layout == R.layout.widget_tall_next
+            ? R.layout.widget_tall : R.layout.widget_tall_big;
+    }
+
+    boolean hasNext() {
+        return layout == R.layout.widget_tall_next || layout == R.layout.widget_tall_big_next;
+    }
+
+    private boolean isBig() {
+        return layout == R.layout.widget_tall_big || layout == R.layout.widget_tall_big_next;
+    }
+
+    /** So low that text in a bigger system font wouldn't fit. */
+    boolean isTight() {
+        return height < 100 || layout == R.layout.widget_card;
+    }
+
+    /** The title's size. */
+    int title() {
+        return isBig() ? 22 : height < 100 ? 15 : 16;
+    }
+
+    /** The artist's. */
+    int artist() {
+        return isBig() ? 17 : height < 100 ? 12 : 13;
+    }
+
+    /** How many lines the title and the artist can have. */
+    int lines() {
+        return layout == R.layout.widget_card ? 2 : 1;
+    }
 
     boolean has(int view) {
         for (int w : without) {
