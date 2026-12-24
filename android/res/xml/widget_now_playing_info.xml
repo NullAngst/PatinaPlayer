@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Four cells wide and two tall to begin with: the strip. It stretches
-     sideways, and goes down to one row, which has a layout of its own. It's
-     redrawn when what's playing changes, never on a timer. -->
+<!-- Four cells wide and two tall to begin with: the strip. It goes from two
+     cells by one up to the whole screen, laid out for each (see WidgetFit).
+     It's redrawn when what's playing changes, never on a timer. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget_strip"
     android:previewLayout="@layout/widget_strip"
     android:minWidth="250dp"
     android:minHeight="110dp"
-    android:minResizeWidth="180dp"
+    android:minResizeWidth="110dp"
     android:minResizeHeight="40dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"

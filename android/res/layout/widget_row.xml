@@ -1,39 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The home screen widget at one row, where there's no room for the
-     buttons under the title: the same as widget_strip.xml, with them
-     beside it. Both have the same ids, so the widget fills either. -->
+     buttons under the title: they're beside it. A narrow one leaves out the
+     cover, and the narrowest the text and Back (see WidgetFit). -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/widget_bg"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_bg" />
-
-    <ImageView
-        android:id="@+id/widget_edge"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_edge" />
+    <include layout="@layout/widget_ground" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
+        android:gravity="center"
         android:orientation="horizontal"
-        android:padding="8dp">
+        android:paddingStart="10dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="6dp">
 
         <ImageView
             android:id="@+id/widget_art"
-            android:layout_width="56dp"
+            android:layout_width="wrap_content"
             android:layout_height="56dp"
+            android:adjustViewBounds="true"
             android:contentDescription="Open PatinaPlayer"
+            android:maxWidth="56dp"
             android:scaleType="fitCenter"
             android:src="@mipmap/ic_launcher" />
 
@@ -43,59 +34,27 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
-            android:paddingStart="12dp"
+            android:paddingStart="10dp"
             android:paddingEnd="4dp">
 
             <TextView
                 android:id="@+id/widget_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:text="PatinaPlayer"
-                android:textColor="#E6ECE9"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                style="@style/WidgetTitle"
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/widget_artist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:text="Nothing playing"
-                android:textColor="#8FA39D"
-                android:textSize="13sp" />
+                style="@style/WidgetArtist" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/widget_prev"
-            android:layout_width="40dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="Back"
-            android:scaleType="center"
-            android:src="@drawable/ic_widget_prev"
-            android:tint="#E6ECE9" />
+        <!-- In a box of their own: beside the text's weight, theirs would
+             have them share its room. -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/widget_play"
-            android:layout_width="44dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="Play"
-            android:scaleType="center"
-            android:src="@drawable/ic_widget_play"
-            android:tint="#5FB8A5" />
-
-        <ImageButton
-            android:id="@+id/widget_next"
-            android:layout_width="40dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="Next"
-            android:scaleType="center"
-            android:src="@drawable/ic_widget_next"
-            android:tint="#E6ECE9" />
+            <include layout="@layout/widget_buttons" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

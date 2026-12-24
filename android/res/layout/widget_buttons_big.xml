@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same, where there's room for big ones. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <ImageButton
+        android:id="@+id/widget_prev"
+        style="@style/WidgetButton.Big"
+        android:contentDescription="Back"
+        android:src="@drawable/ic_widget_prev" />
+
+    <ImageButton
+        android:id="@+id/widget_play"
+        style="@style/WidgetButton.BigPlay"
+        android:contentDescription="Play"
+        android:src="@drawable/ic_widget_play" />
+
+    <ImageButton
+        android:id="@+id/widget_next"
+        style="@style/WidgetButton.Big"
+        android:contentDescription="Next"
+        android:src="@drawable/ic_widget_next" />
+</merge>
