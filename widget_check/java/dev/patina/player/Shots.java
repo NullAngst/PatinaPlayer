@@ -37,7 +37,7 @@ public class Shots extends Activity {
         try (InputStream in = getAssets().open("cover.jpg"); OutputStream o = new FileOutputStream(art)) {
             byte[] buf = new byte[65536]; int n; while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
         } catch (IOException e) { throw new RuntimeException(e); }
-        host = new AppWidgetHost(this, 7); 
+        host = new AppWidgetHost(this, 10 + Math.abs(set.hashCode() % 1000)); 
         for (int old : host.getAppWidgetIds()) host.deleteAppWidgetId(old);
         AppWidgetManager m = AppWidgetManager.getInstance(this);
         int id = host.allocateAppWidgetId();
@@ -46,7 +46,7 @@ public class Shots extends Activity {
         if (!ok) { finish(); return; }
         host.startListening();
         hv = host.createView(getApplicationContext(), id, m.getAppWidgetInfo(id));
-        hv.setPadding(0, 0, 0, 0);
+        if (Build.VERSION.SDK_INT >= 31) hv.setPadding(0, 0, 0, 0);
         root.addView(hv, new FrameLayout.LayoutParams(px(411), px(190)));
         boolean lng = set.startsWith("long");
         NowPlayingWidget.setColors(this, new int[] {0xFF050505, 0xFF222222, 0xFFF2F2F2, 0xFF8A8A8A, 0xFF6AA5FF});
@@ -57,6 +57,10 @@ public class Shots extends Activity {
         long[] ids = new long[n + 1]; String[] texts = new String[(n + 1) * 3];
         for (int k = 0; k <= n; k++) { ids[k] = 100 + k; texts[k*3] = names[(k*2) % 12]; texts[k*3+1] = names[(k*2+1) % 12]; texts[k*3+2] = ""; }
         NowPlayingWidget.queue(this, ids, texts, n == 1 ? 101 : 101);
+        android.view.View pv = getLayoutInflater().inflate(R.layout.widget_strip, root, false);
+        pv.measure(android.view.View.MeasureSpec.makeMeasureSpec(px(330), android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(px(190), android.view.View.MeasureSpec.EXACTLY)); pv.layout(0, 0, px(330), px(190));
+        Bitmap pb = Bitmap.createBitmap(px(330), px(190), Bitmap.Config.ARGB_8888); pv.draw(new Canvas(pb));
+        try (OutputStream o = new FileOutputStream(new File(out, "99_preview.png"))) { pb.compress(Bitmap.CompressFormat.PNG, 100, o); } catch (IOException e) {}
         h.postDelayed(this::size, 2500);
     }
     int px(int dp) { return Math.round(dp * d); }
