@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The same as widget_tall.xml with everything under the cover bigger, for
-     a widget with room to spare. -->
+<!-- The same as widget_tall.xml with room to spare. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -14,61 +13,6 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- Only as tall as what's in it, so it stays together in the
-             middle. When that's too much, the cover gives way, being the only
-             one here with a weight. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
-
-            <ImageView
-                android:id="@+id/widget_art"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:adjustViewBounds="true"
-                android:contentDescription="Open PatinaPlayer"
-                android:scaleType="fitCenter"
-                android:src="@mipmap/ic_launcher" />
-
-            <LinearLayout
-                android:id="@+id/widget_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/widget_title"
-                    style="@style/WidgetTitle"
-                    android:gravity="center_horizontal"
-                    android:textSize="22sp" />
-
-                <TextView
-                    android:id="@+id/widget_artist"
-                    style="@style/WidgetArtist"
-                    android:gravity="center_horizontal"
-                    android:textSize="17sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:id="@+id/widget_progress"
-                android:layout_width="match_parent"
-                android:layout_height="5dp"
-                android:layout_marginTop="10dp"
-                android:importantForAccessibility="no"
-                android:scaleType="fitXY" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
-
-                <include layout="@layout/widget_buttons_big" />
-            </LinearLayout>
-        </LinearLayout>
+        <include layout="@layout/widget_player_big" />
     </LinearLayout>
 </FrameLayout>

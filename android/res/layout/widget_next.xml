@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The next songs, sharing the height there is. A tap plays one. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/widget_next_label"
+        style="@style/WidgetNext"
+        android:layout_height="wrap_content"
+        android:layout_weight="0"
+        android:text="Up Next"
+        android:textColor="#8FA39D"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/widget_next_1"
+        style="@style/WidgetNext" />
+
+    <TextView
+        android:id="@+id/widget_next_2"
+        style="@style/WidgetNext" />
+
+    <TextView
+        android:id="@+id/widget_next_3"
+        style="@style/WidgetNext" />
+
+    <TextView
+        android:id="@+id/widget_next_4"
+        style="@style/WidgetNext" />
+</LinearLayout>
