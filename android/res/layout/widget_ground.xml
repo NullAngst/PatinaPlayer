@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What every size of the widget lies on. RemoteViews only take the plain
      widgets, so it's done with those: the ground and its edge are white
-     shapes the widget tints to the app's theme (see NowPlayingWidget). -->
+     shapes the widget tints to the app's theme (see NowPlayingWidget).
+     Until then, and in the picker, they're in Runout's colors. -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
 
     <ImageView
@@ -10,7 +11,8 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_bg" />
+        android:src="@drawable/widget_bg"
+        android:tint="#132220" />
 
     <ImageView
         android:id="@+id/widget_edge"
@@ -18,5 +20,6 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_edge" />
+        android:src="@drawable/widget_edge"
+        android:tint="#2A3D39" />
 </merge>

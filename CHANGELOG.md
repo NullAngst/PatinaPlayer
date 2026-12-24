@@ -2,6 +2,18 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.23 - v4.7.0 - Android widget that fits the size you make it
+
+* Added layouts to the Android widget for the size it's made. Wider than tall it's still the strip. Taller than wide it's one column with the cover as big as fits, and bigger text and buttons when it's big. Before, the cover stayed small in the middle of an empty box.
+* Added the next four songs to a widget that's taller than the cover can fill. Tap one to play it.
+* Added a narrower size to the widget: it goes down to about two cells wide.
+* Changed the widget's cover to a sharper picture, since it can be much bigger now.
+* Fixed the widget's buttons being cut off when it was made narrow. The cover kept the size it had before. Now it always gives way to the buttons.
+* Fixed the widget's text being cut off at one row with a big system font.
+* Fixed the widget being white with hardly readable text in Android's widget picker. It's in the Runout theme there.
+
+Why: The widget had one layout for one row and one for everything else, so big was mostly empty and narrow lost its Next button. A widget should fit whatever size you give it.
+
 ## 2026.12.23 - v4.6.0 - Mini Player, waveform seek bar, new Android widget
 
 * Added the Mini Player, from a button on Now Playing or with Ctrl+M: the sidebar and the bottom bar go, and the cover, the song, its stars, the transport and the volume get the whole window, with Back To, Up Next and Lyrics in tabs. On a wide window it's two halves, on a narrow one a column, and it goes down to a strip of 260 by 104 with the cover, the song and its buttons. It has your theme, backdrop and cover accent, and Exit Mini Player goes back to Now Playing.
