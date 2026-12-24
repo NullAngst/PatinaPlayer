@@ -45,12 +45,12 @@ final class WidgetFit {
         new WidgetFit(310, 190, R.layout.widget_strip),
         new WidgetFit(380, 200, R.layout.widget_strip),
         // About square.
-        new WidgetFit(200, 140, R.layout.widget_card),
+        new WidgetFit(200, 154, R.layout.widget_card),
         // Taller than wide.
         new WidgetFit(196, 215, R.layout.widget_tall),
-        new WidgetFit(300, 300, R.layout.widget_tall),
-        new WidgetFit(216, 345, R.layout.widget_tall_big),
-        new WidgetFit(300, 440, R.layout.widget_tall_big),
+        new WidgetFit(300, 290, R.layout.widget_tall),
+        new WidgetFit(212, 340, R.layout.widget_tall_big),
+        new WidgetFit(300, 430, R.layout.widget_tall_big),
         new WidgetFit(220, 500, R.layout.widget_tall_big_next),
     };
 
