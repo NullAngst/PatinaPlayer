@@ -7,6 +7,8 @@ adb shell appwidget grantbind --package dev.patina.player --user 0
 shots(){ adb logcat -c; adb shell am start -n dev.patina.player/.Shots --es set "$1"; for n in $(seq 1 100); do adb logcat -d -s Shots | grep -q "done $1" && break; sleep 2; done; adb logcat -d -s Shots AppWidgetHostView RemoteViews AndroidRuntime | tail -80 > "pictures/$A-$1.log" || true; adb pull "/sdcard/Android/data/dev.patina.player/files/$1" "pictures/$A-$1" || true; adb shell am force-stop dev.patina.player; }
 mkdir -p pictures
 shots short
+shots few
+shots none
 adb shell settings put system font_scale 1.3; sleep 3
 shots long
 adb shell settings put system font_scale 1.0
