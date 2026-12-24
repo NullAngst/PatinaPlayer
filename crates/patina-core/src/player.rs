@@ -855,6 +855,13 @@ impl Core {
         seg.start_pos + Duration::from_secs_f64(frames as f64 / rate * seg.tempo)
     }
 
+    /// The song the decoder was sent to and hasn't said it's at yet: right
+    /// after a seek, or while another song opens. It's the one to show
+    /// then, since nothing playing is not what's going on.
+    fn on_the_way(&self) -> Option<EntryId> {
+        (self.segments.is_empty() && self.state != PlayState::Stopped).then_some(self.heading.0)
+    }
+
     /// Report the tracked podcast episode's position, and forget it.
     fn flush_progress(&mut self, finished: bool) {
         if let Some((info, pos, _)) = self.progress.take()
@@ -1590,10 +1597,25 @@ impl Core {
             volume_to_gain(volume)
         };
         let device_volume = self.on_device();
+        let shown = self.snapshot.locked().current;
+        let coming = self.on_the_way();
+        // The song that's up already: what's known about it still holds.
+        let same = coming.is_some() && coming == shown;
+        // Another one: what the queue knows about it.
+        let other = coming.filter(|_| !same).and_then(|id| {
+            let q = self.queue.locked();
+            q.get(id).map(|e| (id, e.info.clone()))
+        });
         let mut snap = self.snapshot.locked();
         snap.state = self.state;
         snap.current = self.current;
-        if self.blank && track.is_none() {
+        if same {
+            snap.current = coming;
+        } else if let Some((id, info)) = other {
+            snap.current = Some(id);
+            snap.duration = info.duration;
+            snap.track = Some(info);
+        } else if self.blank && track.is_none() {
             snap.duration = None;
             snap.track = None;
         } else if track.is_some() || self.state != PlayState::Stopped {
@@ -1637,19 +1659,21 @@ impl Core {
         }
         snap.limiting_db = self.limit_hold.0;
         snap.sleep = self.sleep;
-        snap.resample = self
-            .segments
-            .front()
-            .filter(|_| self.state != PlayState::Stopped)
-            .and_then(|s| s.resample);
-        snap.level = playing_level.map(|l| LevelView {
-            gain_db: if l.source == crate::level::Source::Live {
-                self.shared.level.live_db.load()
-            } else {
-                l.gain_db
-            },
-            source: l.source,
-        });
+        if !same {
+            snap.resample = self
+                .segments
+                .front()
+                .filter(|_| self.state != PlayState::Stopped)
+                .and_then(|s| s.resample);
+            snap.level = playing_level.map(|l| LevelView {
+                gain_db: if l.source == crate::level::Source::Live {
+                    self.shared.level.live_db.load()
+                } else {
+                    l.gain_db
+                },
+                source: l.source,
+            });
+        }
         snap.bit_perfect_refused = if snap.exclusive.is_none()
             && self.cfg.output.bit_perfect != BitPerfect::Off
             && snap

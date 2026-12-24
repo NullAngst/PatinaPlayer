@@ -2,7 +2,7 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
-## 2026.12.23 - v4.7.0 - Android widget that fits the size you make it
+## 2026.12.23 - v4.7.0 - Android widget that fits the size you make it, no more blink when seeking
 
 * Added layouts to the Android widget for the size it's made. Wider than tall it's still the strip. Taller than wide it's one column with the cover as big as fits, and bigger text and buttons when it's big. Before, the cover stayed small in the middle of an empty box.
 * Added the next four songs to a widget that's taller than the cover can fill. Tap one to play it.
@@ -10,6 +10,7 @@ Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 * Changed the widget's cover to a sharper picture, since it can be much bigger now.
 * Fixed the widget's buttons being cut off when it was made narrow. The cover kept the size it had before. Now it always gives way to the buttons.
 * Fixed the widget's text being cut off at one row with a big system font.
+* Fixed Now Playing blinking to "Nothing playing" for a moment when you seek or go to another song. The bottom bar, the Mini Player, the Android notification and widget, and a player controlling this one got the same blink, and don't any more. The song you go to shows right away now, while it still loads.
 * Fixed the widget being white with hardly readable text in Android's widget picker. It's in the Runout theme there.
 
 Why: The widget had one layout for one row and one for everything else, so big was mostly empty and narrow lost its Next button. A widget should fit whatever size you give it.
