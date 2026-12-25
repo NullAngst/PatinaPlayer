@@ -106,6 +106,10 @@ impl State {
                 (0, tracks_cols, vec![("mode", "Show albums".into())])
             }
             (Section::MostListened, Some(Source::Section(_))) => (0, vec![], vec![]),
+            (_, Some(Source::Period(_))) => (0, vec![], vec![]),
+            (Section::ByMonth, Some(Source::Section(_))) => {
+                (0, vec!["", "Month", "Listened", "", "Plays"], vec![])
+            }
             (Section::TopAlbums, Some(Source::Section(_))) => {
                 (0, vec!["#", "Album", "Artist", "Year", "Plays"], vec![])
             }
@@ -250,7 +254,7 @@ impl State {
             Some(Source::Smart { .. }) => {
                 "Nothing in the library matches this smart playlist right now. Edit changes what it looks for.".into()
             }
-            Some(Source::Section(Section::MostListened | Section::TopAlbums | Section::TopArtists)) => {
+            Some(Source::Section(Section::MostListened | Section::TopAlbums | Section::TopArtists | Section::ByMonth)) => {
                 "Nothing played yet. A song counts once you've heard half of it, or four minutes of it, whichever comes first.".into()
             }
             Some(Source::Podcast { .. }) => {

@@ -21,6 +21,7 @@ pub mod search;
 pub mod service;
 pub mod smart;
 pub mod smart_io;
+pub mod summary;
 pub mod tags;
 pub mod waveforms;
 

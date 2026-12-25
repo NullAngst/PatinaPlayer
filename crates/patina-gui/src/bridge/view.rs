@@ -80,6 +80,7 @@ impl State {
             Some(Source::Section(s)) if Section::STATS.contains(s) && *s != Section::History => {
                 RowCtx::Ranked
             }
+            Some(Source::Period(_)) => RowCtx::Ranked,
             _ => RowCtx::Plain,
         };
         // Numbers count within each headed group, so search results read
@@ -108,6 +109,7 @@ impl State {
                 | Section::MostListened
                 | Section::TopAlbums
                 | Section::TopArtists
+                | Section::ByMonth
         );
         let sig = (
             self.level_key.clone(),

@@ -129,9 +129,13 @@ pub(super) fn hints(app: &App) -> &'static str {
             "Enter change · h/l ±0.5 dB · H/L move a band · o on/off · d remove a band · Ctrl+E here"
         }
         (Section::Amp, _) => "Enter change · h/l turn a knob · o rack on/off · Ctrl+A here",
-        (Section::MostListened | Section::TopAlbums | Section::TopArtists, _) => {
-            "Enter open · v play all · V shuffle · e queue all · P playlist all"
+        (Section::ByMonth, Some(Source::Section(_))) => {
+            "Enter open · a add · p playlist with its songs"
         }
+        (
+            Section::MostListened | Section::TopAlbums | Section::TopArtists | Section::ByMonth,
+            _,
+        ) => "Enter open · v play all · V shuffle · e queue all · P playlist all",
         _ => "Space pick · v play all · e queue all · a add · p playlist · f offline · X mix",
     }
 }
@@ -233,7 +237,7 @@ pub(super) fn draw_level(f: &mut Frame, app: &mut App, area: Rect) {
             Source::Section(Section::Podcasts) => {
                 "No podcasts yet. Press N and paste a feed URL.".to_string()
             }
-            Source::Section(Section::MostListened | Section::TopAlbums | Section::TopArtists | Section::History) => {
+            Source::Section(Section::MostListened | Section::TopAlbums | Section::TopArtists | Section::ByMonth | Section::History) => {
                 "Nothing played yet. A song counts once you've heard half of it, \
                  or four minutes of it, whichever comes first."
                     .to_string()
@@ -274,6 +278,7 @@ pub(super) fn draw_level(f: &mut Frame, app: &mut App, area: Rect) {
         Source::Section(s) if Section::STATS.contains(s) && *s != Section::History => {
             RowCtx::Ranked
         }
+        Source::Period(_) => RowCtx::Ranked,
         _ => RowCtx::Plain,
     };
     let ranked = ctx == RowCtx::Ranked;

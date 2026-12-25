@@ -811,3 +811,53 @@ fn the_library_backs_up_to_a_working_copy() {
     patina_core::library::backup(&db, &dest).unwrap();
     drop(lib);
 }
+
+#[test]
+fn a_month_opens_with_what_was_played_in_it() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.switch(Section::ByMonth);
+    assert!(items(&b).is_empty(), "nothing played yet");
+
+    let lib = b.lib.as_ref().unwrap();
+    for song in ["Nirvana/Bleach/02.flac", "Other/Thing/01.flac"] {
+        lib.record_play(&fx.root.join(song)).unwrap();
+    }
+    lib.record_play(&fx.root.join("Other/Thing/01.flac"))
+        .unwrap();
+    b.refresh_all();
+    // This year, then this month.
+    assert_eq!(items(&b).len(), 2);
+    assert!(!b.can_play_view(), "the same songs twice");
+    let Item::Period(month) = items(&b)[1].clone() else {
+        panic!("{:?}", items(&b));
+    };
+    assert_eq!(month.plays, 3);
+
+    b.level_mut().unwrap().selected = 1;
+    b.activate();
+    assert_eq!(b.level().unwrap().title, month.period.label());
+    let heard: Vec<(String, i64)> = b
+        .view_tracks()
+        .into_iter()
+        .map(|t| (t.title, t.play_count))
+        .collect();
+    let want = [("Other Thing", 2), ("Bleach Song 2", 1)];
+    assert_eq!(heard, want.map(|(t, n)| (t.to_string(), n)));
+}
+
+#[test]
+fn folders_to_leave_out_are_kept_in_the_config() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.switch(Section::Settings);
+    b.change_setting(
+        &Key::LeaveOut,
+        Change::Set(" Demos ;; *live*; Demos".into()),
+    );
+    assert_eq!(b.config.library.leave_out, ["Demos", "*live*"]);
+    b.leave_out(&fx.root.join("Other"));
+    let kept = Config::load_from(&b.config_path).unwrap().library.leave_out;
+    assert_eq!(kept.len(), 3);
+    assert!(kept[2].ends_with("Other"), "{kept:?}");
+}

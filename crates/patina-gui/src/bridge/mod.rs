@@ -442,6 +442,7 @@ fn jp_section(s: Section) -> &'static str {
         Section::MostListened => "いちばん",
         Section::TopAlbums => "ベスト",
         Section::TopArtists => "スター",
+        Section::ByMonth => "つきごと",
         Section::History => "さいきん",
         Section::Ipod => "アイポッド",
         Section::Plex => "プレックス",

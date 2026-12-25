@@ -368,12 +368,13 @@ impl Browser {
         let Some(lib) = &self.lib else { return };
         match lib.clear_history() {
             Ok(n) => self.note(format!(
-                "Cleared {n} play{} from the history. Play counts stay.",
+                "Cleared {n} play{} from the history and By month. Play counts stay.",
                 if n == 1 { "" } else { "s" }
             )),
             Err(e) => self.error(e.to_string()),
         }
         self.refresh_section(Section::History);
+        self.refresh_section(Section::ByMonth);
     }
 
     // ----- Smart playlists -----

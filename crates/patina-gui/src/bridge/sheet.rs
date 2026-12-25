@@ -111,15 +111,15 @@ pub(super) fn row_sheet(r: &Row, c: &SheetCtx) -> (Vec<SheetItem>, Vec<SheetItem
     if !r.selectable || matches!(k, 9 | 10 | 12 | 15 | 19) {
         return (quick, items);
     }
-    if k <= 8 || k == 13 || k == 16 {
+    if k <= 8 || k == 13 || k == 16 || k == 20 {
         let label = if k == 8 { "Resume" } else { "Play" };
         quick.push(sheet_item("play", label, c.play.clone()));
     }
-    if k <= 8 || k == 13 {
+    if k <= 8 || k == 13 || k == 20 {
         quick.push(sheet_item("next", "Play next", c.next.clone()));
         quick.push(sheet_item("queue", "Queue", c.queue.clone()));
     }
-    if k <= 5 || k == 17 {
+    if k <= 5 || k == 17 || k == 20 {
         quick.push(sheet_item("playlist", "Playlist", c.playlist.clone()));
     }
     let markable = k <= 8 || k == 11 || k == 16 || k == 17;

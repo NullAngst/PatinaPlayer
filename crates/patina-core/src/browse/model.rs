@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::config::Station;
 use crate::library::podcasts::{EpisodeRow, PodcastRow};
+use crate::library::summary::{Period, PeriodRow};
 use crate::library::{
     AlbumRow, AlbumSort, ArtistMode, ArtistRow, DirEntry, GenreRow, Library, PlaylistRow, SongSort,
     TrackRow,
@@ -38,6 +39,8 @@ pub enum Section {
     MostListened,
     TopAlbums,
     TopArtists,
+    /// The months and years you listened in.
+    ByMonth,
     /// A plugged-in iPod.
     Ipod,
     // The Sources pages: each kind of source, set up on its own page.
@@ -108,6 +111,7 @@ impl Section {
                 | Section::MostListened
                 | Section::TopAlbums
                 | Section::TopArtists
+                | Section::ByMonth
         )
     }
 
@@ -146,11 +150,12 @@ impl Section {
     ];
 
     /// The listening stats, which sit together in the sidebar.
-    pub const STATS: [Section; 4] = [
+    pub const STATS: [Section; 5] = [
         Section::History,
         Section::MostListened,
         Section::TopAlbums,
         Section::TopArtists,
+        Section::ByMonth,
     ];
 
     pub fn label(self) -> &'static str {
@@ -172,6 +177,7 @@ impl Section {
             Section::MostListened => "Most listened",
             Section::TopAlbums => "Top albums",
             Section::TopArtists => "Top artists",
+            Section::ByMonth => "By month",
             Section::Ipod => "iPod",
             Section::Plex => "Plex",
             Section::MusicServers => "Subsonic & Ampache",
@@ -210,6 +216,8 @@ pub enum Source {
         title: String,
     },
     Search(String),
+    /// What a month or a year was like.
+    Period(Period),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -233,6 +241,8 @@ pub enum Item {
         uri: Vec<u8>,
     },
     Genre(GenreRow),
+    /// A month or a year, in By month.
+    Period(PeriodRow),
     Playlist(PlaylistRow),
     /// One of your stations, by its place in the config list. A server's
     /// station has `server` set instead, and isn't yours to edit.
@@ -407,6 +417,7 @@ impl Item {
             Item::Missing { uri } => format!("m:{}", String::from_utf8_lossy(uri)),
             Item::Genre(g) => format!("g:{}", g.norm),
             Item::Playlist(p) => format!("p:{}", p.id),
+            Item::Period(p) => format!("per:{}", p.period.label()),
             Item::Station { station, .. } => format!("s:{}", station.url),
             Item::Podcast(p) => format!("pc:{}", p.id),
             Item::Episode(e) => format!("e:{}", e.id),
@@ -1056,6 +1067,14 @@ fn build_library(
                 rows.into_iter().map(Item::Artist).collect(),
             ))
         }
+        Source::Section(Section::ByMonth) => {
+            let rows = super::by_month::periods(lib).map_err(err)?;
+            Ok(("By month".into(), rows))
+        }
+        Source::Period(p) => {
+            let rows = super::by_month::summary(lib, *p, prefs.artist_mode).map_err(err)?;
+            Ok((p.label(), rows))
+        }
         Source::Section(Section::Folders) => {
             let roots = lib.browse_roots().map_err(err)?;
             if roots.is_empty() {
@@ -1229,6 +1248,7 @@ pub fn open(item: &Item) -> Option<Source> {
             norm: g.norm.clone(),
             name: g.name.clone(),
         }),
+        Item::Period(p) => Some(Source::Period(p.period)),
         Item::Playlist(p) => Some(Source::Playlist {
             id: p.id,
             name: p.name.clone(),
@@ -1312,6 +1332,7 @@ pub fn tracks_of(lib: &Library, item: &Item, prefs: &ViewPrefs) -> Vec<TrackRow>
                 })
             }
         }
+        Item::Period(p) => lib.period_tracks(p.period),
         Item::Playlist(p) => lib
             .playlist_items(p.id)
             .map(|v| v.into_iter().filter_map(|(_, t)| t).collect()),

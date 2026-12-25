@@ -19,6 +19,7 @@ impl Browser {
                     | Section::MostListened
                     | Section::TopAlbums
                     | Section::TopArtists
+                    | Section::ByMonth
             )
         {
             self.switch(Section::Songs);

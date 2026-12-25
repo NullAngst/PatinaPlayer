@@ -93,6 +93,13 @@ impl State {
                 }
                 r.right = ss(format!("{tracks} track{}", s_(*tracks)));
             }
+            Item::Period(p) => {
+                r.kind = 20;
+                r.num = SharedString::new();
+                r.title = ss(p.period.label());
+                r.sub = ss(patina_core::browse::by_month::time_label(p));
+                r.right = ss(plays(p.plays));
+            }
             Item::Genre(g) => {
                 r.kind = 4;
                 r.on = self.b.genre_marked(&g.norm);
@@ -476,6 +483,8 @@ pub(super) fn count_label(items: &[Item]) -> String {
             Item::Dir { .. } | Item::Root { .. } => "folder",
             Item::Genre(_) => "genre",
             Item::Playlist(_) => "playlist",
+            Item::Period(p) if p.period.month.is_some() => "month",
+            Item::Period(_) => "year",
             Item::Station { .. } => "station",
             Item::Podcast(_) => "podcast",
             Item::Episode(_) => "episode",

@@ -71,7 +71,8 @@ export component ListRow inherits Rectangle {
         || item.fav >= 0
         || item.can-pin
         || item.kind == 17
-        || item.kind == 18;
+        || item.kind == 18
+        || item.kind == 20;
     // Rows that can be picked for a multiple selection.
     property <bool> markable: item.selectable && (item.kind <= 8 || item.kind == 11 || item.kind == 16 || item.kind == 17);
     property <bool> has-grip: root.draggable && (item.kind == 0 || item.kind == 11);
@@ -326,7 +327,7 @@ export component ListRow inherits Rectangle {
             }
             if root.markable: MenuSeparator {}
             // Things that play.
-            if item.kind <= 8 || item.kind == 13 || item.kind == 16: MenuItem {
+            if item.kind <= 8 || item.kind == 13 || item.kind == 16 || item.kind == 20: MenuItem {
                 title: item.kind == 8 ? "Play (resume)" : "Play";
                 activated => { root.act("play"); }
             }
@@ -338,15 +339,15 @@ export component ListRow inherits Rectangle {
                 title: item.on ? "Unmark for a mix" : "Mark for a mix";
                 activated => { root.act("mark"); }
             }
-            if item.kind <= 8 || item.kind == 13: MenuItem {
+            if item.kind <= 8 || item.kind == 13 || item.kind == 20: MenuItem {
                 title: "Play next";
                 activated => { root.act("next"); }
             }
-            if item.kind <= 8 || item.kind == 13: MenuItem {
+            if item.kind <= 8 || item.kind == 13 || item.kind == 20: MenuItem {
                 title: "Add to queue";
                 activated => { root.act("queue"); }
             }
-            if item.kind <= 5 || item.kind == 17: MenuItem {
+            if item.kind <= 5 || item.kind == 17 || item.kind == 20: MenuItem {
                 title: "Add to playlist…";
                 activated => { root.act("playlist"); }
             }
