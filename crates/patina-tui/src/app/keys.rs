@@ -121,6 +121,7 @@ impl App {
                 return;
             }
             Modal::Input { purpose, buf } => return self.input_key(k, purpose, buf),
+            Modal::Tags(e) => return self.tags_key(k, e),
             Modal::PickPlaylist {
                 title,
                 add,

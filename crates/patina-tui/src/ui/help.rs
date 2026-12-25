@@ -121,6 +121,7 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "* / y / Y",
             "Star a folder, album or artist; rate the selection; rate the song playing",
         ),
+        ("T", "Edit the tags of a song or a whole album"),
         ("F5", "Check folders and podcast feeds for changes"),
         (
             "Mouse",

@@ -313,6 +313,8 @@ impl State {
         }
         r.off = r.off || !self.b.plays(item);
         r.can_mix = self.b.can_mix(item) && !matches!(item, Item::Mix(_));
+        r.can_leave_out = self.b.can_leave_out(item);
+        r.can_tag = self.b.can_edit_tags(item);
         r.can_pin = self.b.can_pin(item);
         r.pinned = r.can_pin && self.b.pinned(item).is_some();
         r

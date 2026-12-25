@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use notify::{RecursiveMode, Watcher};
 
+use super::left_out::LeftOut;
 use super::scan::{self, ScanStats, Step};
 use super::{Library, Result};
 
@@ -46,8 +47,28 @@ pub struct ServiceStatus {
     pub last_error: Option<String>,
 }
 
+/// The folders to index.
+#[derive(Debug, Clone, Default)]
+pub struct Folders {
+    pub roots: Vec<PathBuf>,
+    /// The ones inside them to leave out.
+    pub left_out: LeftOut,
+    /// Look for changes while running.
+    pub watch: bool,
+}
+
+impl From<&crate::config::LibraryConfig> for Folders {
+    fn from(c: &crate::config::LibraryConfig) -> Self {
+        Self {
+            roots: c.folders.clone(),
+            left_out: LeftOut::new(&c.leave_out),
+            watch: c.watch,
+        }
+    }
+}
+
 enum Cmd {
-    SetRoots { roots: Vec<PathBuf>, watch: bool },
+    SetFolders(Folders),
     Rescan,
     Quit,
 }
@@ -70,7 +91,7 @@ const SHOW_FIRST: Duration = Duration::from_secs(2);
 const SHOW_LAST: Duration = Duration::from_secs(60);
 
 impl LibraryService {
-    pub fn start(db_path: &Path, roots: Vec<PathBuf>, watch: bool) -> Result<Self> {
+    pub fn start(db_path: &Path, folders: Folders) -> Result<Self> {
         // Open once here so a broken database fails loudly at startup
         // instead of inside the thread.
         let lib = Library::open(db_path)?;
@@ -83,7 +104,7 @@ impl LibraryService {
             .name("patina-library".into())
             .spawn(move || Worker::new(lib, rx, ev_tx, st2, c2).run())
             .expect("spawn library thread");
-        let _ = tx.send(Cmd::SetRoots { roots, watch });
+        let _ = tx.send(Cmd::SetFolders(folders));
         Ok(Self {
             tx,
             events: ev_rx,
@@ -105,8 +126,8 @@ impl LibraryService {
         &self.db_path
     }
 
-    pub fn set_roots(&self, roots: Vec<PathBuf>, watch: bool) {
-        let _ = self.tx.send(Cmd::SetRoots { roots, watch });
+    pub fn set_folders(&self, folders: Folders) {
+        let _ = self.tx.send(Cmd::SetFolders(folders));
     }
 
     /// Check every file again (still skips unchanged ones).
@@ -172,7 +193,7 @@ impl Worker {
             select! {
                 recv(self.cmds) -> cmd => match cmd {
                     Ok(Cmd::Quit) | Err(_) => return,
-                    Ok(Cmd::SetRoots { roots, watch }) => self.set_roots(roots, watch),
+                    Ok(Cmd::SetFolders(folders)) => self.set_folders(folders),
                     Ok(Cmd::Rescan) => self.full_scan(),
                 },
                 recv(self.fs_rx) -> ev => {
@@ -201,7 +222,13 @@ impl Worker {
         let _ = self.events.send(LibEvent::Changed(stats));
     }
 
-    fn set_roots(&mut self, roots: Vec<PathBuf>, watch: bool) {
+    fn set_folders(&mut self, folders: Folders) {
+        let Folders {
+            roots,
+            left_out,
+            watch,
+        } = folders;
+        self.lib.left_out = left_out;
         // Canonical paths, so a root given as ~/Music/ and one given
         // through a symlink still match what inotify reports.
         let roots: Vec<PathBuf> = roots
@@ -336,7 +363,14 @@ impl Worker {
                 }
             }
         };
-        let stats = scan::scan_tree(&mut self.lib.conn, source_id, under, &on, &self.cancel)?;
+        let stats = scan::scan_tree(
+            &mut self.lib.conn,
+            source_id,
+            under,
+            &self.lib.left_out,
+            &on,
+            &self.cancel,
+        )?;
         if stats.unreadable > 0 {
             log::info!(
                 "{} files under {} couldn't be read",

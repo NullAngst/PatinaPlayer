@@ -16,6 +16,10 @@ pub fn default_text() -> String {
 [library]
 # Local folders to index. Each one shows up as its own source.
 folders = [{folder}]
+# Folders inside those to leave out: by name ("Podcasts"), with * for any
+# letters ("*demo*"), one inside another ("Classical/Rehearsals"), or one
+# folder by its whole path ("~/Music/Old").
+leave_out = []
 # Pick up added, changed and removed files while the player runs.
 watch = true
 # What browsing shows: "all", "local", or one server as "server:Name".

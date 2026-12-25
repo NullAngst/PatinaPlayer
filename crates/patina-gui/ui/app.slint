@@ -17,7 +17,7 @@ import "fonts/ZenMaruGothic-Black.ttf";
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
-import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+import { SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
 import { Cover, Wash, PanelGround, CoverMenu } from "cover.slint";
 import { SpeedMenu, Bar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
@@ -39,7 +39,7 @@ import { VolumePopup } from "volume.slint";
 import { LyricsLines } from "lyrics.slint";
 
 export { Palette, P, Ui, Tint, Icons } from "theme.slint";
-export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+export { SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
     in property <string> app-title: "PatinaPlayer";
@@ -475,6 +475,9 @@ export component AppWindow inherits Window {
     // The smart playlist editor (dialog 6).
     in property <string> smart-name;
     in property <[string]> smart-fields;
+    // The tag form (dialog 8).
+    in property <[TagField]> tag-fields;
+    callback tag-edited(int, string);
     in property <[SmartRule]> smart-rules;
     in property <[string]> smart-age-units;
     in property <[string]> smart-limit-units;
@@ -2224,6 +2227,8 @@ export component AppWindow inherits Window {
             smart-unit(a0, a1) => { root.smart-unit(a0, a1); }
             smart-value(a0, a1) => { root.smart-value(a0, a1); }
             smart-value2(a0, a1) => { root.smart-value2(a0, a1); }
+            tag-edited(a0, a1) => { root.tag-edited(a0, a1); }
+            tag-fields: root.tag-fields;
             kb-top: root.virtual-keyboard-size.height > 0 ? clamp(root.virtual-keyboard-position.y - keys.y, 120px, keys.height) : keys.height;
             scope-height: keys.height;
             scope-width: keys.width;

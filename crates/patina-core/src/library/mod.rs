@@ -6,6 +6,7 @@
 //! scanner writes. [`service::LibraryService`] owns scanning and watching.
 
 pub mod history;
+pub mod left_out;
 pub mod loudness;
 pub mod marks;
 pub mod mixes;
@@ -33,7 +34,7 @@ use crate::track::{TrackInfo, natural_cmp};
 
 pub use scrobbles::{HEARTED, HEARTED_NAME};
 pub use search::SearchResults;
-pub use service::{LibEvent, LibraryService, ScanStatus};
+pub use service::{Folders, LibEvent, LibraryService, ScanStatus};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LibError {
@@ -513,6 +514,8 @@ impl SongSort {
 
 pub struct Library {
     pub(crate) conn: Connection,
+    /// Folders that a scan through this connection leaves out.
+    pub left_out: left_out::LeftOut,
     /// Whether this connection's browsing is scoped, and to what.
     scope_own: std::sync::Mutex<ScopeMode>,
     /// What the albums in scope were last worked out from: the scope's
@@ -579,6 +582,7 @@ impl Library {
     fn with(conn: Connection) -> Self {
         Self {
             conn,
+            left_out: Default::default(),
             scope_own: std::sync::Mutex::new(ScopeMode::Off),
             scope_seen: std::sync::Mutex::new(None),
         }
@@ -715,6 +719,7 @@ impl Library {
                     &mut self.conn,
                     id,
                     &root,
+                    &self.left_out,
                     &|_| {},
                     &cancel,
                 )?);

@@ -34,7 +34,7 @@ use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
     AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, Tint, Ui, VolumeState,
+    Row, SheetItem, SideItem, SmartRule, TagField, Tint, Ui, VolumeState,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -77,6 +77,7 @@ mod sidebar;
 mod sleep;
 mod smart_edit;
 mod sources;
+mod tag_form;
 mod tick;
 mod view;
 mod visualizer;
@@ -94,6 +95,7 @@ use search::*;
 use sheet::*;
 use sidebar::*;
 use smart_edit::*;
+use tag_form::TagEdit;
 use visualizer::*;
 
 enum Dlg {
@@ -154,6 +156,8 @@ enum Dlg {
     Covers,
     /// The smart playlist editor's rows (dialog 6).
     SmartRows,
+    /// The tags of a song or an album (dialog 8).
+    Tags(TagEdit),
     /// Where to play: this device, or one found on the network.
     Cast(Vec<CastRow>),
     /// Typing a snapserver's address.
@@ -597,7 +601,7 @@ impl State {
         match item {
             Item::Track(t) => Some(Req::Track(t.path.clone())),
             Item::Album(a) => a.cover_track.clone().map(Req::Track),
-            Item::Dir { path, .. } => Some(Req::Dir(path.clone())),
+            Item::Dir { path, .. } | Item::Root { path, .. } => Some(Req::Dir(path.clone())),
             Item::Artist(a) => Some(Req::Artist(a.name.clone())),
             _ => None,
         }

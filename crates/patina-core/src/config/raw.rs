@@ -218,6 +218,7 @@ pub(super) struct RawPodcasts {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawLibrary {
     pub(super) folders: Option<Vec<String>>,
+    pub(super) leave_out: Option<Vec<String>>,
     pub(super) watch: Option<bool>,
     pub(super) scope: Option<String>,
     pub(super) source_order: Option<String>,

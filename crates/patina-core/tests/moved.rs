@@ -6,7 +6,7 @@ use std::process::Command as Proc;
 use std::time::Duration;
 
 use patina_core::library::marks::FavKind;
-use patina_core::library::{LibEvent, Library, LibraryService};
+use patina_core::library::{Folders, LibEvent, Library, LibraryService};
 
 /// A song `ms` long. Lengths differ like real songs' do.
 fn make(path: &Path, ms: u32, tags: &[(&str, &str)]) {
@@ -253,7 +253,12 @@ fn a_folder_moved_while_the_app_runs_keeps_its_plays() {
     let mut s = Setup::new();
     let list = s.use_song("Bjork/Post/1.flac");
     let db = s.root.parent().unwrap().join("library.db");
-    let svc = LibraryService::start(&db, vec![s.root.clone()], true).unwrap();
+    let folders = Folders {
+        roots: vec![s.root.clone()],
+        watch: true,
+        ..Default::default()
+    };
+    let svc = LibraryService::start(&db, folders).unwrap();
     let wait = |f: &dyn Fn(&LibEvent) -> bool| {
         let end = std::time::Instant::now() + Duration::from_secs(20);
         while !matches!(svc.events().recv_deadline(end), Ok(e) if f(&e)) {

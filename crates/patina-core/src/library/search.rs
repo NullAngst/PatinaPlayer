@@ -78,17 +78,25 @@ impl Query {
     fn rank(&mut self, name: &str, rest: &[&str]) -> Option<u8> {
         self.name.clear();
         plain_into(name, &mut self.name);
-        self.rest.clear();
-        for r in rest {
-            plain_into(r, &mut self.rest);
-            self.rest.push('\n');
-        }
         let name = self.name.as_str();
+        // Most songs that match do by their title, so what else there is
+        // waits until it's needed.
+        let mut rest_done = false;
         let mut in_name = 0;
         for w in &self.words {
             if name.contains(w.as_str()) {
                 in_name += 1;
-            } else if !self.rest.contains(w.as_str()) {
+                continue;
+            }
+            if !rest_done {
+                self.rest.clear();
+                for r in rest {
+                    plain_into(r, &mut self.rest);
+                    self.rest.push('\n');
+                }
+                rest_done = true;
+            }
+            if !self.rest.contains(w.as_str()) {
                 return None;
             }
         }
@@ -152,7 +160,7 @@ impl Library {
         let mut found = Vec::new();
         for a in self.artists(super::ArtistMode::AlbumArtist)? {
             if let Some(rank) = q.rank(&a.name, &[]) {
-                found.push((rank, plain(&a.name), a));
+                found.push((rank, q.name.clone(), a));
             }
         }
         Ok(best(found, limit))
@@ -168,7 +176,7 @@ impl Library {
         while let Some(r) = rows.next()? {
             let (name, artist) = (text(r, 1)?, text(r, 2)?);
             if let Some(rank) = q.rank(name, &[artist]) {
-                found.push((rank, plain(name), r.get::<_, String>(0)?));
+                found.push((rank, q.name.clone(), r.get::<_, String>(0)?));
             }
         }
         let found = best(found, limit).into_iter();
@@ -188,7 +196,7 @@ impl Library {
             let (title, file) = (text(r, 1)?, text(r, 2)?);
             let name = if title.is_empty() { file } else { title };
             if let Some(rank) = q.rank(name, &[file, text(r, 3)?, text(r, 4)?]) {
-                found.push((rank, plain(name), r.get(0)?));
+                found.push((rank, q.name.clone(), r.get(0)?));
             }
         }
         let ids = best(found, limit);

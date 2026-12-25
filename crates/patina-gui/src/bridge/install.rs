@@ -375,6 +375,8 @@ pub fn install(
             }
         }
     ));
+    on!(on_tag_edited, |s, _u, i, t| s
+        .tag_typed(i as usize, t.as_str()));
     on!(on_smart_value, |s, u, i, t| {
         // Stars redraw; typing doesn't, so the box keeps its cursor.
         let stars = s.smart_edit.as_ref().is_some_and(|e| {

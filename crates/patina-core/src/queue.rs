@@ -341,6 +341,20 @@ impl Queue {
         }
     }
 
+    /// Songs whose tags were changed, wherever they are in the queue.
+    pub fn new_tags(&mut self, songs: &[TrackInfo]) {
+        let by_path: HashMap<&std::path::Path, &TrackInfo> =
+            songs.iter().map(|t| (t.path.as_path(), t)).collect();
+        let hit: Vec<(EntryId, TrackInfo)> = self
+            .entries
+            .iter()
+            .filter_map(|e| Some((e.id, (*by_path.get(e.info.path.as_path())?).clone())))
+            .collect();
+        for (id, info) in hit {
+            self.set_info(id, info);
+        }
+    }
+
     pub fn mark_failed(&mut self, id: EntryId) {
         if let Some(&i) = self.index.get(&id) {
             self.entries[i].failed = true;

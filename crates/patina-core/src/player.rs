@@ -72,6 +72,8 @@ pub enum Command {
     },
     /// Remove an entry. Removing the playing track moves on to the next.
     RemoveEntry(EntryId),
+    /// Songs whose files have new tags: what the queue shows for them.
+    NewTags(Vec<TrackInfo>),
     /// Remove several at once, which is much quicker than one by one in a
     /// long queue, and never starts one that's about to go too.
     RemoveEntries(Vec<EntryId>),
@@ -1171,6 +1173,10 @@ impl Core {
                 }
             }
             Command::RemoveEntry(id) => self.remove_entries(HashSet::from([id])),
+            Command::NewTags(songs) => {
+                self.queue.locked().new_tags(&songs);
+                self.emit(Event::QueueChanged);
+            }
             Command::RemoveEntries(ids) => self.remove_entries(ids.into_iter().collect()),
             Command::ClearQueue => {
                 // Clearing takes away what's coming up. The song playing

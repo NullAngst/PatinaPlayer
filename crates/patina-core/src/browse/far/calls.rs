@@ -39,6 +39,7 @@ use crate::player::Command;
 use crate::queue::EntryId;
 use crate::remote::dlna::Found;
 use crate::sleep::SleepTimer;
+use crate::tag_edit::Change as TagChange;
 
 /// A path someone typed on the controller: "~" is the home folder on the
 /// device the file is on.
@@ -352,6 +353,10 @@ cmds! {
 
         // ----- Info and covers -----
         any Info(target: InfoTarget) => |b| b.info(&target);
+        any TagForm(target: InfoTarget) => |b| b.tag_form(&target);
+        any SaveTags(target: InfoTarget, changes: Vec<TagChange>) => |b| {
+            b.save_tags(&target, changes)
+        };
         any Album(key: String) => |b| b.album(&key);
         any SongAt(path: WirePath) => |b| b.song_at(&path.0);
         rows SelectedCoverTarget() => |b| b.selected_cover_target();
@@ -418,6 +423,7 @@ cmds! {
         any LastfmLink() => |b| b.lastfm_link();
         any AddFolder(text: String) => |b| b.add_folder(&text);
         any RemoveFolder(dir: WirePath) => |b| b.remove_folder(&dir.0);
+        any LeaveOut(dir: WirePath) => |b| b.leave_out(&dir.0);
         any Rescan() => |b| b.rescan();
         any LookAgain() => |b| b.look_again();
         any ToggleMeasureLibrary() => |b| b.toggle_measure_library();

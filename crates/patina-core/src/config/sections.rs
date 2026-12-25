@@ -211,6 +211,9 @@ pub struct PodcastConfig {
 pub struct LibraryConfig {
     /// Local folder roots. Each one shows as its own source.
     pub folders: Vec<PathBuf>,
+    /// Folders inside them that stay out of the library: see
+    /// [`crate::library::left_out`].
+    pub leave_out: Vec<String>,
     /// Watch the folders for changes while running.
     pub watch: bool,
     /// Which source browsing shows: all of them, local, or one server.

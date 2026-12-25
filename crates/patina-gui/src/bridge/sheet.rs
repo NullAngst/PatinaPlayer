@@ -153,6 +153,9 @@ pub(super) fn row_sheet(r: &Row, c: &SheetCtx) -> (Vec<SheetItem>, Vec<SheetItem
     if k == 0 || k == 1 {
         items.push(sheet_item("info", "View info", ""));
     }
+    if r.can_tag {
+        items.push(sheet_item("tags", "Edit tags…", ""));
+    }
     if k == 0 || k == 1 || k == 3 {
         items.push(sheet_item("cover-find", "Find cover art…", ""));
         items.push(sheet_item("cover-file", "Cover from an image file…", ""));
@@ -164,6 +167,9 @@ pub(super) fn row_sheet(r: &Row, c: &SheetCtx) -> (Vec<SheetItem>, Vec<SheetItem
             "Artist picture from an image file…",
             "",
         ));
+    }
+    if r.can_leave_out {
+        items.push(sheet_item("leave-out", "Leave out of the library", ""));
     }
     if r.fav >= 0 {
         let label = if r.fav == 1 {

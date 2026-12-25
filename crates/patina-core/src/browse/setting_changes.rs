@@ -56,6 +56,10 @@ impl Browser {
                     self.config.library.watch = *on;
                     self.apply_folders();
                 }
+                (Key::LeaveOut, Control::Text { value, .. }) => {
+                    let lines = crate::library::left_out::parse(value);
+                    self.set_left_out(lines).map_err(|e| e.to_string())?;
+                }
                 (Key::Scope, Control::Choice { options, index }) => {
                     let pick = crate::library::scope::Pick::from_config(&options[*index].0);
                     self.set_scope(pick);

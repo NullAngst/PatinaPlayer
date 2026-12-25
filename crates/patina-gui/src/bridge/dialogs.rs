@@ -63,6 +63,11 @@ impl State {
             }
             Dlg::NewPlaylist(paths) => self.b.create_playlist(&t1, &paths),
             Dlg::RenamePlaylist(id) => self.b.rename_playlist(id, &t1),
+            Dlg::Tags(e) => {
+                if !self.save_tags(ui, e) {
+                    return;
+                }
+            }
             Dlg::RenameMix(id) => self.b.rename_mix(id, &t1),
             Dlg::Station(edit) => {
                 if t1.is_empty() || t2.is_empty() {

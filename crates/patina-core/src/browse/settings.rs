@@ -34,6 +34,8 @@ pub enum Key {
     /// A library folder; its row removes it.
     Folder(#[serde(with = "crate::control::wire::path")] PathBuf),
     AddFolder,
+    /// Folders that stay out of the library.
+    LeaveOut,
     Watch,
     /// Save a copy of the library database somewhere.
     BackupLibrary,

@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
+use patina_core::library::left_out::LeftOut;
 use patina_core::library::{
-    AlbumSort, ArtistMode, DirEntry, LibEvent, Library, LibraryService, SongSort,
+    AlbumSort, ArtistMode, DirEntry, Folders, LibEvent, Library, LibraryService, SongSort,
 };
 
 fn make(path: &Path, secs: u32, tags: &[(&str, &str)]) {
@@ -34,6 +35,14 @@ fn make(path: &Path, secs: u32, tags: &[(&str, &str)]) {
         .status()
         .expect("ffmpeg must be installed");
     assert!(st.success(), "ffmpeg failed for {}", path.display());
+}
+
+fn watching(root: &Path, watch: bool) -> Folders {
+    Folders {
+        roots: vec![root.to_path_buf()],
+        watch,
+        ..Default::default()
+    }
 }
 
 struct Fixture {
@@ -310,7 +319,7 @@ fn watcher_picks_up_new_and_deleted_files() {
     let fx = fixture();
     let dbdir = tempfile::tempdir().unwrap();
     let db = dbdir.path().join("library.db");
-    let svc = LibraryService::start(&db, vec![fx.root.clone()], true).unwrap();
+    let svc = LibraryService::start(&db, watching(&fx.root, true)).unwrap();
     wait_for(&svc, "first scan", |e| matches!(e, LibEvent::Ready));
     assert!(svc.status().watching);
 
@@ -399,7 +408,7 @@ fn an_unmounted_drive_keeps_its_tracks() {
     let dbdir = tempfile::tempdir().unwrap();
     let db = dbdir.path().join("library.db");
     let start = || {
-        let svc = LibraryService::start(&db, vec![fx.root.clone()], false).unwrap();
+        let svc = LibraryService::start(&db, watching(&fx.root, false)).unwrap();
         wait_for(&svc, "scan", |e| matches!(e, LibEvent::Ready));
         svc
     };
@@ -430,7 +439,7 @@ fn deleting_every_song_while_its_running_takes_them_out() {
     let fx = fixture();
     let dbdir = tempfile::tempdir().unwrap();
     let db = dbdir.path().join("library.db");
-    let svc = LibraryService::start(&db, vec![fx.root.clone()], true).unwrap();
+    let svc = LibraryService::start(&db, watching(&fx.root, true)).unwrap();
     wait_for(&svc, "first scan", |e| matches!(e, LibEvent::Ready));
     for e in std::fs::read_dir(&fx.root).unwrap().flatten() {
         let p = e.path();
@@ -489,6 +498,7 @@ fn a_scan_stopped_halfway_goes_on_from_there() {
         &mut conn,
         source,
         &root,
+        &LeftOut::default(),
         &|s| {
             if let Step::Stored(st) = s {
                 assert!(st.added > 0);
@@ -561,4 +571,53 @@ fn searching_finds_accents_and_puts_titles_first() {
     assert_eq!(albums[0].name, "Blue");
     assert_eq!(albums[2].name, "Kind of Blue");
     assert_eq!(lib.search("blue", 2).unwrap().tracks.len(), 2);
+}
+
+#[test]
+fn a_folder_left_out_comes_back_with_its_plays() {
+    let fx = fixture();
+    let song = fx.root.join("Nirvana/Bleach/01 Song.flac");
+    let db = fx.root.parent().unwrap().join("library.db");
+    let mut lib = Library::open(&db).unwrap();
+    let all = scan(&mut lib, &fx.root).added;
+    lib.record_play(&song).unwrap();
+
+    lib.left_out = LeftOut::new(&["bleach".into()]);
+    assert_eq!(scan(&mut lib, &fx.root).removed, 2);
+    assert_eq!(lib.track_by_path(&song).unwrap(), None);
+    assert_eq!(scan(&mut lib, &fx.root).removed, 0);
+
+    lib.left_out = LeftOut::default();
+    assert_eq!(scan(&mut lib, &fx.root).added, 2);
+    assert_eq!(lib.track_count().unwrap() as usize, all);
+    let back = lib.track_by_path(&song).unwrap().unwrap();
+    assert_eq!(back.play_count, 1);
+}
+
+#[test]
+fn a_song_that_changes_in_a_folder_left_out_stays_out() {
+    let fx = fixture();
+    let db = fx.root.parent().unwrap().join("library.db");
+    let folders = Folders {
+        left_out: LeftOut::new(&["Nirvana/*".into()]),
+        ..watching(&fx.root, true)
+    };
+    let svc = LibraryService::start(&db, folders).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !matches!(svc.events().recv_deadline(end), Ok(LibEvent::Ready)) {
+        assert!(Instant::now() < end, "timed out");
+    }
+    let new = |to: &str| {
+        std::fs::copy(fx.root.join("Other/Thing/01.flac"), fx.root.join(to)).unwrap();
+    };
+    new("Nirvana/Bleach/03.flac");
+    new("Other/Thing/02.flac");
+    while !matches!(svc.events().recv_deadline(end), Ok(LibEvent::Changed(st)) if st.added > 0) {
+        assert!(Instant::now() < end, "timed out");
+    }
+    let lib = Library::open(&db).unwrap();
+    let known = |p: &str| lib.track_by_path(&fx.root.join(p)).unwrap().is_some();
+    assert!(known("Other/Thing/02.flac"));
+    assert!(!known("Nirvana/Bleach/03.flac"));
+    assert!(!known("Nirvana/Bleach/01 Song.flac"));
 }

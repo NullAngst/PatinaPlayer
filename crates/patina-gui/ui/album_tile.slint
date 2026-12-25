@@ -104,6 +104,7 @@ export component AlbumTile inherits Rectangle {
             if root.ipod: MenuItem { title: "Send to iPod"; activated => { root.act("ipod"); } }
             if item.can-mix: MenuItem { title: "Artist mix"; activated => { root.act("mix"); } }
             if item.kind == 1: MenuItem { title: "View info"; activated => { root.act("info"); } }
+            if item.can-tag: MenuItem { title: "Edit tags…"; activated => { root.act("tags"); } }
             Menu {
                 title: item.kind == 2 ? "Artist picture" : "Cover art";
                 MenuItem { title: "Find online…"; activated => { root.act("cover-find"); } }

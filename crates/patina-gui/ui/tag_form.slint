@@ -1,0 +1,56 @@
+// The form for changing a song's or an album's tags: its fields in two
+// columns, or in one where there isn't the width.
+
+import { Field } from "fields.slint";
+import { P } from "theme.slint";
+import { TagField } from "types.slint";
+
+export component TagForm inherits VerticalLayout {
+    in property <[TagField]> fields;
+    in property <string> note;
+    in property <bool> note-warn;
+    in property <bool> narrow;
+    // The most height the fields get before they scroll.
+    in property <length> room;
+    callback edited(int, string);
+    callback accepted;
+
+    property <int> columns: root.narrow ? 1 : 2;
+    property <length> row-h: 70px;
+    spacing: 12px;
+
+    fl := Flickable {
+        property <length> column-w: (self.width - (root.columns - 1) * 14px) / root.columns;
+        // Bring row `r` into view: the Tab key gets to fields that are
+        // scrolled away, and a phone's keyboard covers half of them.
+        function show-row(r: int) {
+            if r * root.row-h + self.content-y < 0px {
+                self.content-y = -r * root.row-h;
+            } else if (r + 1) * root.row-h + self.content-y > self.height {
+                self.content-y = min(0px, self.height - (r + 1) * root.row-h);
+            }
+        }
+        height: min(self.content-height, max(root.row-h, root.room));
+        content-width: self.width;
+        content-height: ceil(root.fields.length / root.columns) * root.row-h;
+        for f[i] in root.fields: Field {
+            property <int> line: floor(i / root.columns);
+            x: mod(i, root.columns) * (fl.column-w + 14px);
+            y: self.line * root.row-h;
+            width: fl.column-w;
+            autofocus: i == 0;
+            label: f.label;
+            text: f.value;
+            placeholder: f.placeholder;
+            edited(t) => { root.edited(i, t); }
+            accepted => { root.accepted(); }
+            changed has-focus => { if self.has-focus { fl.show-row(self.line); } }
+        }
+    }
+    Text {
+        text: root.note;
+        wrap: word-wrap;
+        font-size: 12px;
+        color: root.note-warn ? P.copper : P.muted;
+    }
+}

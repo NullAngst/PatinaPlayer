@@ -8,6 +8,7 @@ impl Default for Config {
         Self {
             library: LibraryConfig {
                 folders: Vec::new(),
+                leave_out: Vec::new(),
                 watch: true,
                 scope: Default::default(),
                 source_order: crate::library::scope::default_order(),
@@ -331,6 +332,7 @@ impl Config {
                     .iter()
                     .map(|f| expand_tilde(f))
                     .collect(),
+                leave_out: lib.leave_out.unwrap_or_default(),
                 watch: lib.watch.unwrap_or(d.library.watch),
                 scope: lib
                     .scope

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::left_out::LeftOut;
 use super::moved::{self, Moves};
 use super::tags::{self, TrackMeta, album_key, normalize_genre};
 use super::{Result, bytes_path, now_secs, path_bytes, subtree_range};
@@ -111,9 +112,9 @@ struct Walk {
     unread: Vec<PathBuf>,
 }
 
-/// Audio files at or under `path`. Hidden folders and symlinked folders
-/// are skipped; the second keeps a loop in the tree from hanging the scan.
-fn walk(path: &Path, out: &mut Walk, cancel: &AtomicBool) {
+/// Audio files at or under `path`. Hidden folders, symlinked ones and the
+/// ones that are left out are skipped; the second keeps a loop in the tree from hanging the scan.
+fn walk(path: &Path, left_out: &LeftOut, out: &mut Walk, cancel: &AtomicBool) {
     use std::io::ErrorKind::{NotADirectory, NotFound};
     if cancel.load(Ordering::Relaxed) {
         return;
@@ -136,8 +137,10 @@ fn walk(path: &Path, out: &mut Walk, cancel: &AtomicBool) {
         };
         for e in entries {
             let p = e.path();
-            if !is_hidden(&p) {
-                walk(&p, out, cancel);
+            // Only a folder can be left out, so a song isn't by its name.
+            let out_too = || e.file_type().is_ok_and(|t| t.is_dir()) && left_out.folder(&p);
+            if !is_hidden(&p) && !out_too() {
+                walk(&p, left_out, out, cancel);
             }
         }
     } else if is_audio_file(path) {
@@ -195,18 +198,27 @@ const TELL_EVERY: Duration = Duration::from_millis(100);
 
 /// Bring the index in line with the disk at or under `under`, which sits
 /// inside source `source_id`. `under` may no longer exist, in which case
-/// everything indexed below it is removed.
+/// everything indexed below it is removed. So is what's in a folder that's
+/// left out.
 pub fn scan_tree(
     conn: &mut Connection,
     source_id: i64,
     under: &Path,
+    left_out: &LeftOut,
     on: &dyn Fn(Step),
     cancel: &AtomicBool,
 ) -> Result<ScanStats> {
     let mut stats = ScanStats::default();
 
     let mut found = Walk::default();
-    walk(under, &mut found, cancel);
+    let root: PathBuf =
+        conn.query_row("SELECT root FROM sources WHERE id = ?1", [source_id], |r| {
+            Ok(bytes_path(r.get(0)?))
+        })?;
+    // A song that changed may be named here, and be in one of those.
+    if !left_out.covers(&root, under) {
+        walk(under, left_out, &mut found, cancel);
+    }
     let Walk {
         files: on_disk,
         unread,
@@ -578,6 +590,32 @@ pub fn rebuild_albums(conn: &Connection, keys: &HashSet<String>) -> Result<()> {
              JOIN tracks t ON t.id = g.track_id WHERE t.album_key = ?1",
             [key],
         )?;
+    }
+    Ok(())
+}
+
+/// Read files that this app changed into the index again. Their music is the
+/// same, so what was measured of it stays.
+pub fn read_again(lib: &mut super::Library, files: &[PathBuf]) -> Result<()> {
+    let cancel = AtomicBool::new(false);
+    for f in files {
+        let Some((source, _)) = source_for(&lib.conn, f)? else {
+            continue;
+        };
+        // Changed twice within a second, to the same size, it would look
+        // like it hadn't been.
+        lib.conn.execute(
+            "UPDATE tracks SET mtime = 0 WHERE path = ?1",
+            [path_bytes(f)],
+        )?;
+        let size = std::fs::metadata(f)?.size() as i64;
+        for table in ["loudness", "waveforms"] {
+            lib.conn.execute(
+                &format!("UPDATE {table} SET size = ?2 WHERE song = ?1 AND size IS NOT NULL"),
+                params![super::file_uri(f), size],
+            )?;
+        }
+        scan_tree(&mut lib.conn, source, f, &lib.left_out, &|_| {}, &cancel)?;
     }
     Ok(())
 }

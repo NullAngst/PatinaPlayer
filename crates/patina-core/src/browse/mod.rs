@@ -69,6 +69,7 @@ mod settings_view;
 mod sidebar;
 mod sorting;
 mod stations;
+pub mod tags;
 mod waveform;
 mod whole_view;
 
@@ -198,6 +199,8 @@ pub struct Browser {
     timeline: servers::TimelineSync,
     plex: sources::PlexState,
     backup_job: Option<Receiver<Result<String, String>>>,
+    /// Tags being changed.
+    tag_job: Option<Receiver<tags::Saved>>,
     /// Settings groups opened this session.
     settings_open: std::collections::HashSet<String>,
     /// Words Settings is narrowed to; empty for all of it.
@@ -401,6 +404,7 @@ impl Browser {
             undo: None,
             undo_label: String::new(),
             backup_job: None,
+            tag_job: None,
             snap: sources::SnapState::default(),
             dlna_probe: None,
             dlna: servers::DlnaSearch::default(),
@@ -562,6 +566,7 @@ impl Browser {
         self.answer_controllers();
         self.poll_sources();
         self.poll_backup();
+        self.poll_tags();
         for ev in &events {
             if let Event::Played(path) = ev {
                 self.after_played(path);

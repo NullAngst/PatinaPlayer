@@ -40,6 +40,7 @@ pub mod session;
 pub mod sleep;
 pub mod snapclient;
 pub mod stand_in;
+pub mod tag_edit;
 pub mod track;
 pub mod version;
 pub mod visual;

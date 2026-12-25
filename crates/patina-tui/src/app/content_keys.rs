@@ -186,6 +186,7 @@ impl App {
                 let item = self.b.selected_item();
                 self.pick_rate(item);
             }
+            KeyCode::Char('T') if !queue => self.open_tags(),
             KeyCode::Char('F') if !queue => {
                 if self.b.view_pin_state().is_some() {
                     self.b.toggle_pin_view();

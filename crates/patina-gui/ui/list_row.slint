@@ -364,6 +364,7 @@ export component ListRow inherits Rectangle {
                 MenuItem { title: "Artist"; activated => { root.act("go-artist"); } }
             }
             if item.kind == 0 || item.kind == 1: MenuItem { title: "View info"; activated => { root.act("info"); } }
+            if item.can-tag: MenuItem { title: "Edit tags…"; activated => { root.act("tags"); } }
             // Cover art: an album's, a folder's, or a song's album's. An
             // artist's picture.
             if item.kind <= 3: Menu {
@@ -371,6 +372,7 @@ export component ListRow inherits Rectangle {
                 MenuItem { title: "Find online…"; activated => { root.act("cover-find"); } }
                 MenuItem { title: "From an image file…"; activated => { root.act("cover-file"); } }
             }
+            if item.can-leave-out: MenuItem { title: "Leave out of the library"; activated => { root.act("leave-out"); } }
             // Ratings and favorites.
             if item.rating >= 0 || item.fav >= 0: MenuSeparator {}
             if item.rating >= 0: Menu {

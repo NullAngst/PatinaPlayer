@@ -46,6 +46,10 @@ export struct Row {
     can-pin: bool,
     // A mix can start from it.
     can-mix: bool,
+    // A song or an album whose tags can be changed here.
+    can-tag: bool,
+    // A folder on this device, inside one of the library's.
+    can-leave-out: bool,
     // Songs and albums: your rating, 0 to 5. -1 where it doesn't apply.
     rating: int,
     // "★★★" after the title, for a rated row.
@@ -75,6 +79,13 @@ export struct SmartRule {
     value: string,
     value2: string,
     unit: int,
+}
+
+// A field in the tag form.
+export struct TagField {
+    label: string,
+    value: string,
+    placeholder: string,
 }
 
 // One entry in the touch menu (the sheet that slides up on a long press).
