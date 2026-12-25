@@ -222,4 +222,4 @@ Once in a while, after a release:
 - The bundled fonts in `crates/patina-gui/ui/fonts/`. Check Inter and JetBrains Mono for new releases once a year. They're drop-in replacements.
 - The AppImage's minimum glibc follows the runner. When `ubuntu-24.04` is retired, move both workflows to the next LTS and update the glibc line in the README.
 - `spake2`, which the remote control pairs with, still uses `curve25519-dalek` 4. RUSTSEC-2026-0620 is about that, but only in a build with nightly Rust, on a processor with AVX-512. Ours are built with stable. When `spake2` 0.5 is out, move to it.
-- `CHANGELOG.md`: add an entry for every update under Unreleased, in the format its first lines link to, with the reason in the entry. When you make a release, put its version and date (`## [4.8.0] - 2027-01-15`) over those entries, leave an empty Unreleased above it, and add the version's link at the bottom.
+- `CHANGELOG.md`: add an entry for every update, in the format its first lines link to. An update that isn't a release gets no version.
