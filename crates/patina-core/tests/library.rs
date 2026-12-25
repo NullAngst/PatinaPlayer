@@ -390,3 +390,139 @@ fn a_song_whose_name_isnt_text_is_one_like_any_other() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// A drive that isn't mounted can leave its mount point behind, an empty
+/// folder. That isn't every song being deleted.
+#[test]
+fn an_unmounted_drive_keeps_its_tracks() {
+    let fx = fixture();
+    let dbdir = tempfile::tempdir().unwrap();
+    let db = dbdir.path().join("library.db");
+    let start = || {
+        let svc = LibraryService::start(&db, vec![fx.root.clone()], false).unwrap();
+        wait_for(&svc, "scan", |e| matches!(e, LibEvent::Ready));
+        svc
+    };
+    drop(start());
+    let lib = Library::open(&db).unwrap();
+    let all = lib.track_count().unwrap();
+    assert!(all > 0);
+
+    let away = fx.root.with_extension("away");
+    std::fs::rename(&fx.root, &away).unwrap();
+    std::fs::create_dir(&fx.root).unwrap();
+    let svc = start();
+    assert_eq!(lib.track_count().unwrap(), all);
+    let said = svc.status().last_error.unwrap();
+    assert!(said.contains("may not be mounted"), "{said}");
+    drop(svc);
+
+    // Back again, with one song fewer: that one is gone.
+    std::fs::remove_dir(&fx.root).unwrap();
+    std::fs::rename(&away, &fx.root).unwrap();
+    std::fs::remove_file(fx.root.join("Nirvana/Bleach/01 Song.flac")).unwrap();
+    drop(start());
+    assert_eq!(lib.track_count().unwrap(), all - 1);
+}
+
+#[test]
+fn deleting_every_song_while_its_running_takes_them_out() {
+    let fx = fixture();
+    let dbdir = tempfile::tempdir().unwrap();
+    let db = dbdir.path().join("library.db");
+    let svc = LibraryService::start(&db, vec![fx.root.clone()], true).unwrap();
+    wait_for(&svc, "first scan", |e| matches!(e, LibEvent::Ready));
+    for e in std::fs::read_dir(&fx.root).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            std::fs::remove_dir_all(p).unwrap();
+        } else {
+            std::fs::remove_file(p).unwrap();
+        }
+    }
+    let lib = Library::open(&db).unwrap();
+    wait_for(&svc, "every song gone", |_| lib.track_count().unwrap() == 0);
+}
+
+/// Needs a user who can be refused, so it passes without checking as root.
+#[test]
+fn a_folder_that_cant_be_read_keeps_its_tracks() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture();
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &fx.root);
+    let all = lib.track_count().unwrap();
+    let dir = fx.root.join("Nirvana");
+    let allow = |mode| std::fs::set_permissions(&dir, PermissionsExt::from_mode(mode)).unwrap();
+    allow(0o000);
+    let refused = std::fs::read_dir(&dir).is_err();
+    let stats = scan(&mut lib, &fx.root);
+    allow(0o755);
+    if refused {
+        assert_eq!(stats.removed, 0);
+        assert_eq!(lib.track_count().unwrap(), all);
+    }
+}
+
+/// Closing the app during a long first scan keeps what was read.
+#[test]
+fn a_scan_stopped_halfway_goes_on_from_there() {
+    use patina_core::library::scan::{Step, scan_tree, sync_sources};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    make(
+        &root.join("0.flac"),
+        1,
+        &[("title", "One"), ("album", "Al")],
+    );
+    for n in 1..2000 {
+        std::fs::copy(root.join("0.flac"), root.join(format!("{n}.flac"))).unwrap();
+    }
+    let db = tempfile::tempdir().unwrap();
+    let db = db.path().join("library.db");
+    drop(Library::open(&db).unwrap());
+    let mut conn = rusqlite::Connection::open(&db).unwrap();
+    let source = sync_sources(&mut conn, std::slice::from_ref(&root)).unwrap()[0].0;
+    let cancel = AtomicBool::new(false);
+    let first = scan_tree(
+        &mut conn,
+        source,
+        &root,
+        &|s| {
+            if let Step::Stored(st) = s {
+                assert!(st.added > 0);
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert!((1..2000).contains(&first.added), "{}", first.added);
+
+    let mut lib = Library::open(&db).unwrap();
+    assert_eq!(lib.track_count().unwrap() as usize, first.added);
+    let rest = scan(&mut lib, &root);
+    assert_eq!(rest.added, 2000 - first.added);
+    assert_eq!(lib.albums(AlbumSort::Name).unwrap()[0].track_count, 2000);
+}
+
+#[test]
+fn a_folder_whose_name_isnt_text_opens() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let odd = root.join(OsStr::from_bytes(b"Bj\xf6rk"));
+    make(&root.join("a.flac"), 1, &[("title", "One")]);
+    std::fs::create_dir(&odd).unwrap();
+    std::fs::rename(root.join("a.flac"), odd.join("a.flac")).unwrap();
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &root);
+    let top = lib.folder(&root).unwrap();
+    let DirEntry::Dir { path, .. } = &top[0] else {
+        panic!("expected a folder, got {top:?}");
+    };
+    assert_eq!(path, &odd);
+    assert_eq!(lib.folder(path).unwrap().len(), 1);
+}

@@ -719,7 +719,7 @@ impl Library {
                     &mut self.conn,
                     id,
                     &root,
-                    &|_, _| {},
+                    &|_| {},
                     &cancel,
                 )?);
             }
@@ -910,22 +910,23 @@ impl Library {
         let dirs: Vec<Vec<u8>> = st
             .query_map(params![lo, hi], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut children: Vec<String> = Vec::new();
+        // A name that isn't text shows as near as it gets, and opens as it is.
+        let mut children: Vec<(String, PathBuf)> = Vec::new();
         let mut seen: std::collections::HashSet<&[u8]> = std::collections::HashSet::new();
         for d in &dirs {
             let rest = &d[lo.len()..];
             let first = rest.split(|&b| b == b'/').next().unwrap_or(rest);
             if !first.is_empty() && seen.insert(first) {
-                children.push(String::from_utf8_lossy(first).into_owned());
+                children.push((
+                    String::from_utf8_lossy(first).into_owned(),
+                    dir.join(std::ffi::OsStr::from_bytes(first)),
+                ));
             }
         }
-        children.sort_by(|a, b| natural_cmp(a, b));
+        children.sort_by(|a, b| natural_cmp(&a.0, &b.0));
         let mut out: Vec<DirEntry> = children
             .into_iter()
-            .map(|name| DirEntry::Dir {
-                path: dir.join(&name),
-                name,
-            })
+            .map(|(name, path)| DirEntry::Dir { path, name })
             .collect();
         let mut tracks = self.scoped_where("WHERE dir = ?1", [path_bytes(dir)])?;
         tracks.sort_by(|a, b| {

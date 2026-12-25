@@ -4,12 +4,12 @@
 //! index has under that path, reads tags only for new or changed files,
 //! and deletes rows for files that are gone.
 
-use crate::locks::LockExt;
 use std::collections::{HashMap, HashSet};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -87,35 +87,50 @@ struct OnDisk {
     size: i64,
 }
 
+/// What a walk through the folders found.
+#[derive(Default)]
+struct Walk {
+    files: Vec<OnDisk>,
+    /// Folders that are there but couldn't be read (no permission, a disk
+    /// or network error). What's in them isn't known, so it isn't gone.
+    unread: Vec<PathBuf>,
+}
+
 /// Audio files at or under `path`. Hidden folders and symlinked folders
 /// are skipped; the second keeps a loop in the tree from hanging the scan.
-fn walk(path: &Path, out: &mut Vec<OnDisk>, cancel: &AtomicBool) {
+fn walk(path: &Path, out: &mut Walk, cancel: &AtomicBool) {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
     if cancel.load(Ordering::Relaxed) {
         return;
     }
-    let Ok(lmeta) = std::fs::symlink_metadata(path) else {
-        return;
+    let mut unread = |e: std::io::Error| {
+        if !matches!(e.kind(), NotFound | NotADirectory) {
+            log::warn!("library: can't read {}: {e}", path.display());
+            out.unread.push(path.to_path_buf());
+        }
+    };
+    let lmeta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) => return unread(e),
     };
     if lmeta.is_dir() {
-        let Ok(rd) = std::fs::read_dir(path) else {
-            return;
+        let entries: std::io::Result<Vec<_>> = std::fs::read_dir(path).and_then(Iterator::collect);
+        let entries = match entries {
+            Ok(v) => v,
+            Err(e) => return unread(e),
         };
-        for e in rd.flatten() {
+        for e in entries {
             let p = e.path();
-            if p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with('.'))
-            {
-                continue;
+            if !is_hidden(&p) {
+                walk(&p, out, cancel);
             }
-            walk(&p, out, cancel);
         }
     } else if is_audio_file(path) {
         // Follow a symlinked file to its target's size and time.
         if let Ok(m) = std::fs::metadata(path)
             && m.is_file()
         {
-            out.push(OnDisk {
+            out.files.push(OnDisk {
                 path: path.to_path_buf(),
                 mtime: m.mtime(),
                 size: m.size() as i64,
@@ -124,11 +139,42 @@ fn walk(path: &Path, out: &mut Vec<OnDisk>, cancel: &AtomicBool) {
     }
 }
 
+fn is_hidden(p: &Path) -> bool {
+    p.file_name()
+        .is_some_and(|n| n.as_bytes().starts_with(b"."))
+}
+
+/// Whether there's any music under `dir`, stopping at the first file.
+pub fn has_music(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let shown = entries.flatten().filter(|e| !is_hidden(&e.path()));
+    let (dirs, files): (Vec<_>, Vec<_>) =
+        shown.partition(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+    files.iter().any(|e| is_audio_file(&e.path())) || dirs.iter().any(|e| has_music(&e.path()))
+}
+
 struct Known {
     mtime: i64,
     size: i64,
     album_key: String,
 }
+
+/// What a scan reports as it goes.
+#[derive(Debug, Clone, Copy)]
+pub enum Step {
+    /// How many files' tags are read, of how many that need it.
+    Read(usize, usize),
+    /// Some of them are in the index now: everything so far.
+    Stored(ScanStats),
+}
+
+/// Files stored in one go, at most, and how long they wait for that.
+const BATCH: usize = 500;
+const STORE_EVERY: Duration = Duration::from_secs(2);
+/// How often the count goes out.
+const TELL_EVERY: Duration = Duration::from_millis(100);
 
 /// Bring the index in line with the disk at or under `under`, which sits
 /// inside source `source_id`. `under` may no longer exist, in which case
@@ -137,13 +183,17 @@ pub fn scan_tree(
     conn: &mut Connection,
     source_id: i64,
     under: &Path,
-    progress: &dyn Fn(usize, usize),
+    on: &dyn Fn(Step),
     cancel: &AtomicBool,
 ) -> Result<ScanStats> {
     let mut stats = ScanStats::default();
 
-    let mut on_disk = Vec::new();
-    walk(under, &mut on_disk, cancel);
+    let mut found = Walk::default();
+    walk(under, &mut found, cancel);
+    let Walk {
+        files: on_disk,
+        unread,
+    } = found;
     if cancel.load(Ordering::Relaxed) {
         return Ok(stats);
     }
@@ -170,7 +220,7 @@ pub fn scan_tree(
     let seen: HashSet<&Path> = on_disk.iter().map(|f| f.path.as_path()).collect();
     let gone: Vec<&PathBuf> = known
         .keys()
-        .filter(|p| !seen.contains(p.as_path()))
+        .filter(|p| !seen.contains(p.as_path()) && !unread.iter().any(|d| p.starts_with(d)))
         .collect();
     let todo: Vec<&OnDisk> = on_disk
         .iter()
@@ -180,56 +230,102 @@ pub fn scan_tree(
         })
         .collect();
 
-    // Read tags in parallel. Disk and tag parsing are the slow part; the
-    // database writes after are quick.
+    // Read tags in parallel, and store them here as they come. A first
+    // scan of a big library takes a while: what's been read shows as it
+    // goes, and is kept if the app is closed halfway.
     let total = todo.len();
-    let done = AtomicUsize::new(0);
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<(usize, Option<TrackMeta>)>> = Mutex::new(Vec::with_capacity(total));
+    let failed = AtomicBool::new(false);
+    let stop = || cancel.load(Ordering::Relaxed) || failed.load(Ordering::Relaxed);
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(2)
         .clamp(1, 8)
         .min(total.max(1));
-    progress(0, total);
+    let now = now_secs();
+    // Reading waits when storing falls behind.
+    let (tx, rx) = crossbeam_channel::bounded(BATCH);
+    on(Step::Read(0, total));
     std::thread::scope(|s| {
         for _ in 0..workers {
+            let tx = tx.clone();
             s.spawn(|| {
-                loop {
-                    if cancel.load(Ordering::Relaxed) {
-                        return;
-                    }
+                let tx = tx;
+                while !stop() {
                     let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= total {
+                    let Some(f) = todo.get(i) else { return };
+                    if tx.send((*f, tags::read(&f.path))).is_err() {
                         return;
                     }
-                    let meta = tags::read(&todo[i].path);
-                    results.locked().push((i, meta));
-                    done.fetch_add(1, Ordering::Relaxed);
                 }
             });
         }
-        // Report progress from the scoped main thread while workers run.
-        loop {
-            let d = done.load(Ordering::Relaxed);
-            progress(d, total);
-            if d >= total || cancel.load(Ordering::Relaxed) {
-                break;
+        drop(tx);
+        let (mut done, mut told, mut stored) = (0, Instant::now(), Instant::now());
+        let mut batch = Vec::new();
+        let mut store = |batch: &mut Vec<_>| -> Result<()> {
+            let st = store(conn, source_id, now, std::mem::take(batch), &known)?;
+            stats.add(st);
+            on(Step::Stored(stats));
+            Ok(())
+        };
+        let mut run = || -> Result<()> {
+            for read in &rx {
+                batch.push(read);
+                done += 1;
+                if told.elapsed() >= TELL_EVERY {
+                    told = Instant::now();
+                    on(Step::Read(done, total));
+                }
+                if batch.len() >= BATCH || stored.elapsed() >= STORE_EVERY {
+                    store(&mut batch)?;
+                    stored = Instant::now();
+                }
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    });
+            if !batch.is_empty() {
+                store(&mut batch)?;
+            }
+            Ok(())
+        };
+        let res = run();
+        // Couldn't store: the workers stop, once what they have is taken.
+        failed.store(res.is_err(), Ordering::Relaxed);
+        rx.iter().for_each(drop);
+        res
+    })?;
+    on(Step::Read(total, total));
     if cancel.load(Ordering::Relaxed) {
         return Ok(stats);
     }
-    let mut results = results.into_inner().unwrap();
-    results.sort_by_key(|(i, _)| *i);
 
-    let mut touched: HashSet<String> = HashSet::new();
-    let now = now_secs();
     let tx = conn.transaction()?;
-    for (i, meta) in results {
-        let f = todo[i];
+    let mut touched: HashSet<String> = HashSet::new();
+    for p in gone {
+        tx.execute("DELETE FROM tracks WHERE path = ?1", [path_bytes(p)])?;
+        touched.insert(known[p].album_key.clone());
+        stats.removed += 1;
+    }
+    rebuild_albums(&tx, &touched)?;
+    tx.execute(
+        "UPDATE sources SET last_scan = ?2 WHERE id = ?1",
+        params![source_id, now],
+    )?;
+    tx.commit()?;
+    Ok(stats)
+}
+
+/// Put files whose tags were read in the index, and their albums.
+fn store(
+    conn: &mut Connection,
+    source_id: i64,
+    now: i64,
+    batch: Vec<(&OnDisk, Option<TrackMeta>)>,
+    known: &HashMap<PathBuf, Known>,
+) -> Result<ScanStats> {
+    let mut stats = ScanStats::default();
+    let mut touched: HashSet<String> = HashSet::new();
+    let tx = conn.transaction()?;
+    for (f, meta) in batch {
         let Some(meta) = meta else {
             // Unreadable. A file that's still being copied lands here too;
             // the watcher sees the next write and tries again. Keep any
@@ -317,16 +413,7 @@ pub fn scan_tree(
         }
         touched.insert(key);
     }
-    for p in gone {
-        tx.execute("DELETE FROM tracks WHERE path = ?1", [path_bytes(p)])?;
-        touched.insert(known[p].album_key.clone());
-        stats.removed += 1;
-    }
     rebuild_albums(&tx, &touched)?;
-    tx.execute(
-        "UPDATE sources SET last_scan = ?2 WHERE id = ?1",
-        params![source_id, now],
-    )?;
     tx.commit()?;
     Ok(stats)
 }

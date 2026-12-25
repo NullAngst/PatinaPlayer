@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use image::{DynamicImage, ImageFormat, RgbaImage};
-use lofty::file::TaggedFileExt;
+use lofty::config::ParseOptions;
+use lofty::file::{TaggedFile, TaggedFileExt};
 use lofty::picture::PictureType;
+use lofty::probe::Probe;
 
 /// Names checked, in order, when a file has no embedded art.
 const FOLDER_NAMES: &[&str] = &[
@@ -75,8 +77,15 @@ pub fn folder_image(dir: &Path) -> Option<PathBuf> {
     })
 }
 
+/// A file's tags, with their pictures. Not how long it plays or at what
+/// rate: finding that out can mean reading a lot more of the file.
+fn read_tags(track: &Path) -> Option<TaggedFile> {
+    let opts = ParseOptions::new().read_properties(false);
+    Probe::open(track).ok()?.options(opts).read().ok()
+}
+
 fn embedded_bytes(track: &Path) -> Option<Vec<u8>> {
-    let f = lofty::read_from_path(track).ok()?;
+    let f = read_tags(track)?;
     let mut best: Option<&lofty::picture::Picture> = None;
     for tag in f.tags() {
         for p in tag.pictures() {
@@ -112,12 +121,23 @@ pub fn find(track: &Path) -> Option<Origin> {
         return Some(Origin::File(p));
     }
     // Reading pictures means reading tags; cheap next to decoding audio.
-    if let Ok(f) = lofty::read_from_path(track)
+    if let Some(f) = read_tags(track)
         && f.tags().iter().any(|t| !t.pictures().is_empty())
     {
         return Some(Origin::Embedded(track.to_path_buf()));
     }
     folder_image(track.parent()?).map(Origin::File)
+}
+
+/// The same, quicker for a track whose own picture is in the cache at this
+/// size: its tags aren't read, and they can be megabytes of picture.
+fn find_at(track: &Path, size: u32) -> Option<Origin> {
+    let own = Origin::Embedded(track.to_path_buf());
+    let chosen = track.parent().and_then(crate::cover::chosen);
+    if chosen.is_none() && cache_path(&own, size).exists() {
+        return Some(own);
+    }
+    find(track)
 }
 
 fn cache_dir() -> PathBuf {
@@ -179,8 +199,7 @@ pub fn load(track: &Path, size: u32) -> Option<RgbaImage> {
         }
         return load_remote(track, size);
     }
-    let origin = find(track)?;
-    load_origin(&origin, size)
+    load_origin(&find_at(track, size)?, size)
 }
 
 /// Art for a folder: a cover image in it, or for a server folder, the
@@ -240,7 +259,7 @@ pub fn cached_file(track: &Path, size: u32) -> Option<PathBuf> {
     } else if crate::remote::is_remote(track) {
         remote_cache_path(track, size)?.0
     } else {
-        cache_path(&find(track)?, size)
+        cache_path(&find_at(track, size)?, size)
     };
     if !path.exists() {
         load(track, size)?;

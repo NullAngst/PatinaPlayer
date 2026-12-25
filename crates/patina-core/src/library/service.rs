@@ -4,7 +4,8 @@
 //! only reads tags for files whose size or modification time changed.
 
 use crate::locks::LockExt;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use notify::{RecursiveMode, Watcher};
 
-use super::scan::{self, ScanStats};
+use super::scan::{self, ScanStats, Step};
 use super::{Library, Result};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -62,6 +63,11 @@ pub struct LibraryService {
 /// How long the folders have to stay quiet before a change is scanned.
 /// Copying an album fires hundreds of events; this turns them into one scan.
 const DEBOUNCE: Duration = Duration::from_millis(1500);
+
+/// During a long scan, how soon what's been read shows, and how long it
+/// takes at most until the next.
+const SHOW_FIRST: Duration = Duration::from_secs(2);
+const SHOW_LAST: Duration = Duration::from_secs(60);
 
 impl LibraryService {
     pub fn start(db_path: &Path, roots: Vec<PathBuf>, watch: bool) -> Result<Self> {
@@ -123,6 +129,8 @@ struct Worker {
     status: Arc<Mutex<ServiceStatus>>,
     cancel: Arc<AtomicBool>,
     roots: Vec<PathBuf>,
+    /// The disk each root was on at its last full scan.
+    disks: HashMap<PathBuf, u64>,
     watcher: Option<notify::RecommendedWatcher>,
     fs_tx: Sender<notify::Result<notify::Event>>,
     fs_rx: Receiver<notify::Result<notify::Event>>,
@@ -146,6 +154,7 @@ impl Worker {
             status,
             cancel,
             roots: Vec::new(),
+            disks: HashMap::new(),
             watcher: None,
             fs_tx,
             fs_rx,
@@ -244,6 +253,11 @@ impl Worker {
             Ok(s) => s,
             Err(e) => return self.error(e.to_string()),
         };
+        self.disks = self
+            .roots
+            .iter()
+            .filter_map(|r| Some((r.clone(), disk(r)?)))
+            .collect();
         let mut total = ScanStats::default();
         // Servers sync on their own threads; this is for folders.
         for s in sources
@@ -253,11 +267,20 @@ impl Worker {
             if self.cancel.load(Ordering::Relaxed) {
                 return;
             }
+            // A disconnected drive shouldn't wipe its part of the library.
+            // Keep the rows; they'll match again on remount.
             if !s.root.exists() {
-                // A disconnected drive shouldn't wipe its part of the
-                // library. Keep the rows; they'll match again on remount.
                 self.error(format!(
                     "{} isn't there right now, keeping its tracks",
+                    s.root.display()
+                ));
+                continue;
+            }
+            // Its mount point stays behind, empty.
+            if s.tracks > 0 && !scan::has_music(&s.root) {
+                self.error(format!(
+                    "There's no music in {} right now, so its drive may not be mounted. \
+                     Keeping its tracks; take the folder out in Settings if they're gone for good",
                     s.root.display()
                 ));
                 continue;
@@ -282,7 +305,23 @@ impl Worker {
         let status = self.status.clone();
         let events = self.events.clone();
         let root_buf = root.to_path_buf();
-        let progress = move |done: usize, total: usize| {
+        let shown = std::cell::Cell::new((Instant::now(), SHOW_FIRST));
+        let on = move |step: Step| {
+            let (done, total) = match step {
+                Step::Read(done, total) => (done, total),
+                Step::Stored(stats) => {
+                    // Show what's in so far. Views are read again for it,
+                    // which takes longer as the library grows, so less and
+                    // less often.
+                    let (at, wait) = shown.get();
+                    if stats.changed() && at.elapsed() >= wait {
+                        shown.set((Instant::now(), (wait * 2).min(SHOW_LAST)));
+                        status.locked().version += 1;
+                        let _ = events.send(LibEvent::Changed(stats));
+                    }
+                    return;
+                }
+            };
             let s = ScanStatus {
                 root: root_buf.clone(),
                 done,
@@ -297,13 +336,7 @@ impl Worker {
                 }
             }
         };
-        let stats = scan::scan_tree(
-            &mut self.lib.conn,
-            source_id,
-            under,
-            &progress,
-            &self.cancel,
-        )?;
+        let stats = scan::scan_tree(&mut self.lib.conn, source_id, under, &on, &self.cancel)?;
         if stats.unreadable > 0 {
             log::info!(
                 "{} files under {} couldn't be read",
@@ -337,6 +370,16 @@ impl Worker {
         self.last_fs_event = Some(Instant::now());
     }
 
+    /// True when the root containing `p` still exists, on the disk it was
+    /// on: a drive that's gone can leave its mount point, an empty folder.
+    fn source_root_present(&self, p: &Path) -> bool {
+        self.roots
+            .iter()
+            .filter(|r| p.starts_with(r))
+            .max_by_key(|r| r.as_os_str().len())
+            .is_some_and(|r| r.is_dir() && self.disks.get(r).is_none_or(|d| disk(r) == Some(*d)))
+    }
+
     fn scan_pending(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         // Drop paths already covered by an ancestor in the same batch.
@@ -348,7 +391,7 @@ impl Worker {
         }
         let mut total = ScanStats::default();
         for p in paths {
-            if !source_root_present(&self.roots, &p) {
+            if !self.source_root_present(&p) {
                 // The drive under this path is gone. Same rule as startup:
                 // keep the tracks until it comes back.
                 continue;
@@ -381,11 +424,7 @@ impl Worker {
     }
 }
 
-/// True when the root containing `p` still exists.
-fn source_root_present(roots: &[PathBuf], p: &Path) -> bool {
-    roots
-        .iter()
-        .filter(|r| p.starts_with(r))
-        .max_by_key(|r| r.as_os_str().len())
-        .is_some_and(|r| r.is_dir())
+/// The disk `p` is on.
+fn disk(p: &Path) -> Option<u64> {
+    std::fs::metadata(p).ok().map(|m| m.dev())
 }

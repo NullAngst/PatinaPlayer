@@ -57,8 +57,9 @@ pub const THUMB: u32 = 192;
 /// The album header and the bottom bar.
 pub const LARGE: u32 = 400;
 
-/// Most decoded images kept at once.
-const CAP: usize = 900;
+/// Most memory the decoded images take, in bytes. About 900 thumbnails, or
+/// 200 large ones.
+const KEEP: usize = 128 << 20;
 /// Most requests waiting at once; older ones beyond it are dropped.
 const WAITING: usize = 300;
 
@@ -92,9 +93,25 @@ fn with_library<T>(f: impl FnOnce(&patina_core::library::Library) -> Option<T>) 
     })
 }
 
+/// An image as it's kept, or that there is none.
+struct Kept {
+    img: Option<Image>,
+    /// When it was last drawn, to let go of the ones that weren't for the
+    /// longest.
+    used: u64,
+}
+
+impl Kept {
+    fn bytes(&self) -> usize {
+        let size = self.img.as_ref().map(Image::size).unwrap_or_default();
+        size.width as usize * size.height as usize * 4
+    }
+}
+
 pub struct ArtCache {
-    images: HashMap<Key, Option<Image>>,
-    order: VecDeque<Key>,
+    images: HashMap<Key, Kept>,
+    /// Counts up with every use.
+    clock: u64,
     pending: HashSet<Key>,
     waiting: Arc<Waiting>,
     rx: Receiver<Done>,
@@ -170,7 +187,7 @@ impl ArtCache {
         }
         Self {
             images: HashMap::new(),
-            order: VecDeque::new(),
+            clock: 0,
             pending: HashSet::new(),
             waiting,
             rx,
@@ -180,8 +197,10 @@ impl ArtCache {
     /// The image if it's ready. Queues a load if it isn't known yet.
     pub fn get(&mut self, req: Req, size: u32) -> Option<Image> {
         let key = (req, size);
-        if let Some(img) = self.images.get(&key) {
-            return img.clone();
+        self.clock += 1;
+        if let Some(kept) = self.images.get_mut(&key) {
+            kept.used = self.clock;
+            return kept.img.clone();
         }
         if self.pending.insert(key.clone()) {
             let mut q = self.waiting.keys.locked();
@@ -213,16 +232,39 @@ impl ArtCache {
                 continue;
             }
             let Ok(buf) = buf else { continue };
-            self.images.insert(key.clone(), buf.map(Image::from_rgba8));
-            self.order.push_back(key);
+            self.clock += 1;
+            let kept = Kept {
+                img: buf.map(Image::from_rgba8),
+                used: self.clock,
+            };
+            self.images.insert(key, kept);
             any = true;
         }
-        while self.order.len() > CAP {
-            if let Some(old) = self.order.pop_front() {
-                self.images.remove(&old);
-            }
+        if any {
+            self.let_go();
         }
         any
+    }
+
+    /// Over the limit, drop the images not drawn for the longest.
+    fn let_go(&mut self) {
+        let mut total: usize = self.images.values().map(Kept::bytes).sum();
+        if total <= KEEP {
+            return;
+        }
+        let mut oldest: Vec<(u64, Key)> = self
+            .images
+            .iter()
+            .map(|(k, kept)| (kept.used, k.clone()))
+            .collect();
+        oldest.sort_unstable_by_key(|(used, _)| *used);
+        // A bit further than needed, so this isn't done for every cover.
+        for (_, k) in oldest {
+            if total <= KEEP / 8 * 7 {
+                break;
+            }
+            total -= self.images.remove(&k).map_or(0, |kept| kept.bytes());
+        }
     }
 
     /// A new picture was chosen for an artist: forget theirs, so it's
@@ -231,7 +273,6 @@ impl ArtCache {
         let hit =
             |r: &Req| matches!(r, Req::Artist(n) if n.trim().eq_ignore_ascii_case(name.trim()));
         self.images.retain(|k, _| !hit(&k.0));
-        self.order.retain(|k| !hit(&k.0));
         self.pending.retain(|k| !hit(&k.0));
     }
 
@@ -239,7 +280,6 @@ impl ArtCache {
     /// loaded for it, so it's loaded again.
     pub fn forget_under(&mut self, dir: &Path) {
         self.images.retain(|k, _| !k.0.under(dir));
-        self.order.retain(|k| !k.0.under(dir));
         self.pending.retain(|k| !k.0.under(dir));
     }
 }
