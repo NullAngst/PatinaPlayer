@@ -172,6 +172,7 @@ impl State {
         self.rows_playing = None;
         self.rows_cache.clear();
         self.queue_rows.clear();
+        self.queue_built = None;
         self.row_art.clear();
         self.row_shown.clear();
         self.hero_wait = None;

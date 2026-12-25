@@ -209,7 +209,7 @@ cmds! {
         any RemoveFromQueue(id: EntryId, marks: Vec<EntryId>) => |b| {
             let at = b.player.queue().position(id).unwrap_or(usize::MAX);
             // The rows picked over here stay picked.
-            let own = std::mem::replace(&mut b.queue_marks, marks);
+            let own = std::mem::replace(&mut b.queue_marks, marks.into_iter().collect());
             b.remove_queue_selection(at);
             b.queue_marks = own;
         };

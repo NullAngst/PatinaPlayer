@@ -135,6 +135,16 @@ impl Section {
         })
     }
 
+    /// Where the library's songs and albums are listed.
+    pub(super) const LISTS: [Section; 6] = [
+        Section::Folders,
+        Section::Artists,
+        Section::Albums,
+        Section::Songs,
+        Section::Genres,
+        Section::Playlists,
+    ];
+
     /// The listening stats, which sit together in the sidebar.
     pub const STATS: [Section; 4] = [
         Section::History,

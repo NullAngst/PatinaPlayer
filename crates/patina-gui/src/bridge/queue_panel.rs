@@ -2,13 +2,22 @@
 
 use super::*;
 
+/// What the queue's rows were made from, and what came of it.
+pub(super) struct QueueBuilt {
+    ver: u64,
+    decor: u64,
+    marks: std::collections::HashSet<patina_core::queue::EntryId>,
+    n: usize,
+    /// The song playing, by its place. -1: nothing is.
+    current: i32,
+    total: Duration,
+}
+
 impl State {
     pub(super) fn sync_queue(&mut self, ui: &AppWindow) {
         // Each entry's row is kept by its id and revision, and only built
         // again when its tags change. A shuffled library of 85,000 songs
         // used to be built whole on every new song.
-        let marks: std::collections::HashSet<patina_core::queue::EntryId> =
-            self.b.queue_marks.iter().copied().collect();
         let decor = if self.b.avail.any_offline() {
             self.b.avail.stamp
         } else {
@@ -18,6 +27,19 @@ impl State {
             self.queue_rows.clear();
             self.queue_decor = decor;
         }
+        // Opening another view gets here too. With the queue as it was,
+        // its rows are as they were.
+        let ver = self.b.player.queue().version;
+        let built = match self.queue_built.take() {
+            Some(q) if q.ver == ver && q.decor == decor && q.marks == self.b.queue_marks => q,
+            _ => self.build_queue(ui, ver, decor),
+        };
+        self.show_queue(ui, &built);
+        self.queue_built = Some(built);
+    }
+
+    /// Make the queue's rows.
+    fn build_queue(&mut self, ui: &AppWindow, ver: u64, decor: u64) -> QueueBuilt {
         let mut ids: Vec<patina_core::queue::EntryId> = Vec::new();
         let mut models: Vec<QueueRow> = Vec::new();
         let mut rows_art: Vec<Option<Req>> = Vec::new();
@@ -52,7 +74,7 @@ impl State {
                     }
                 };
                 row.playing = cur == Some(id);
-                row.marked = marks.contains(&id);
+                row.marked = self.b.queue_marks.contains(&id);
                 models.push(row);
                 rows_art.push(
                     (e.info.kind == MediaKind::File && !e.info.path.as_os_str().is_empty())
@@ -93,6 +115,21 @@ impl State {
             self.queue.set_vec(models);
         }
         self.sync_mini_queue(ui, current);
+        QueueBuilt {
+            ver,
+            decor,
+            marks: self.b.queue_marks.clone(),
+            n,
+            current,
+            total,
+        }
+    }
+
+    /// What goes with the rows: what's selected, marked and playing.
+    fn show_queue(&mut self, ui: &AppWindow, built: &QueueBuilt) {
+        let QueueBuilt {
+            n, current, total, ..
+        } = *built;
         if self.follow && current >= 0 {
             self.queue_sel = current as usize;
         }

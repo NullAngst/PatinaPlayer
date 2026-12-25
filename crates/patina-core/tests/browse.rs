@@ -8,7 +8,7 @@ use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
 use patina_core::browse::{
-    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, Startup,
+    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, Source, Startup,
 };
 use patina_core::config::Config;
 use patina_core::library::Library;
@@ -194,6 +194,18 @@ fn drill_down_back_and_forward() {
         Some("Bleach · Nirvana")
     );
     assert!(!b.go_forward());
+
+    // A breadcrumb goes back more than one: Forward goes through them all.
+    b.push(Source::ArtistAlbums("Nirvana".into()));
+    let open = b.crumbs();
+    assert_eq!(open.len(), 3);
+    b.pop_to(1);
+    assert_eq!(b.depth(), 1);
+    assert!(b.go_forward());
+    assert_eq!(b.crumbs(), open[..2]);
+    assert!(b.go_forward());
+    assert_eq!(b.crumbs(), open);
+    b.pop();
 
     // Switching away and back keeps the drill-down.
     b.switch(Section::Songs);
@@ -670,7 +682,6 @@ fn folders_are_added_and_removed_from_the_app() {
 
 #[test]
 fn a_song_goes_to_its_album_and_its_artist() {
-    use patina_core::browse::Source;
     let fx = fixture();
     let mut b = browser(&fx);
     b.switch(Section::Songs);

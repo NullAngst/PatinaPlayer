@@ -507,15 +507,17 @@ pub fn install(
         });
     }
     // The visualizer, smoother than the main tick: about 60 frames a
-    // second, each showing what's heard at that moment (see
-    // patina_core::visual), whatever the output's buffer. Does nothing
-    // unless Now Playing shows one.
-    let vis_timer = Timer::default();
+    // second while one shows (see sync_vis_timer), each showing what's
+    // heard at that moment (see patina_core::visual), whatever the
+    // output's buffer.
+    let vis_timer = st.borrow().vis_timer.clone();
     {
-        let st = st.clone();
+        // Weak, since the state holds this timer.
+        let st = Rc::downgrade(&st);
         let weak = ui.as_weak();
         vis_timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             if let Some(u) = weak.upgrade()
+                && let Some(st) = st.upgrade()
                 && let Ok(mut s) = st.try_borrow_mut()
             {
                 s.vis_tick(&u);
@@ -533,7 +535,6 @@ pub fn install(
     ui.invoke_focus_root();
     Bridge {
         _timer: timer,
-        _vis_timer: vis_timer,
         _state: st,
     }
 }

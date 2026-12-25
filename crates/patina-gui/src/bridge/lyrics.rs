@@ -52,13 +52,17 @@ impl State {
         ui.set_lyrics_warn(warn || stale);
         ui.set_lyrics_synced(synced);
         ui.set_lyrics_center(synced && self.b.config.lyrics.center);
-        if self.lyrics_shown.0 != lines || self.lyrics_shown.1 != cur {
+        // The lines are only set when they're others: when the next one of
+        // the same song comes up, the list just moves on.
+        if self.lyrics_shown.0 != lines {
             ui.set_lyrics_lines(ModelRc::from(Rc::new(VecModel::from(
                 lines.iter().map(ss).collect::<Vec<_>>(),
             ))));
             ui.set_lyrics_current(cur);
-            self.lyrics_shown = (lines, cur);
+        } else if self.lyrics_shown.1 != cur {
+            ui.set_lyrics_current(cur);
         }
+        self.lyrics_shown = (lines, cur);
     }
 
     pub(super) fn toggle_lyrics(&mut self) {

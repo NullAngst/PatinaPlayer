@@ -161,6 +161,17 @@ fn songs_and_albums_take_ratings_and_sort_by_them() {
         titles,
         vec!["Other Thing", "Bleach Song 2", "Bleach Song 1"]
     );
+    // A view opened before shows it too.
+    b.switch(Section::Folders);
+    b.push(Source::Folder(fx.root.join("Other/Thing")));
+    b.switch(Section::Songs);
+    b.rate_item(&other, 3);
+    b.switch(Section::Folders);
+    let there = find(
+        &b,
+        |i| matches!(i, Item::Track(t) if t.title == "Other Thing"),
+    );
+    assert_eq!(Browser::item_rating(&there), Some(3));
     // Albums: rate Bleach and it leads.
     b.switch(Section::Albums);
     let bleach = find(&b, |i| matches!(i, Item::Album(a) if a.name == "Bleach"));

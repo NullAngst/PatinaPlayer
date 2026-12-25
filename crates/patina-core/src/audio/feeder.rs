@@ -59,6 +59,15 @@ pub enum FeedCmd {
     Quit,
 }
 
+/// What a [`FeedMsg::TakenUp`] answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// To another song, or to nothing.
+    Song,
+    /// To another place in the song that's playing.
+    Seek,
+}
+
 /// Where a track starts in the stream of frames the renderer consumes.
 #[derive(Debug, Clone)]
 pub struct Segment {
@@ -91,9 +100,9 @@ pub enum FeedMsg {
         exclusive: Option<Depth>,
     },
     Segment(Segment),
-    /// A Seek was taken up. What was sent before this is about where the
-    /// song was, not where it's going.
-    Sought,
+    /// A Start, Stop or Seek was taken up. What was sent before this is
+    /// about where things were, not where they're going.
+    TakenUp(Move),
     TrackError {
         entry: EntryId,
         error: String,
@@ -373,21 +382,26 @@ impl Feeder {
                         self.retry = None;
                         self.flush();
                         self.source = None;
+                        let _ = self.msgs.send(FeedMsg::TakenUp(Move::Song));
                     }
                     FeedCmd::Start { entry, pos } => {
                         self.retry = None;
                         self.flush();
                         self.source = None;
+                        let _ = self.msgs.send(FeedMsg::TakenUp(Move::Song));
                         self.open_from(entry, pos, false);
                     }
                     FeedCmd::Seek { entry, pos } => {
-                        let _ = self.msgs.send(FeedMsg::Sought);
                         // It may be into the next song already.
                         let here = self.entry == entry;
-                        if here && self.source.as_ref().is_some_and(|s| s.is_live()) {
+                        let live = here && self.source.as_ref().is_some_and(|s| s.is_live());
+                        if !live {
+                            self.flush();
+                        }
+                        let _ = self.msgs.send(FeedMsg::TakenUp(Move::Seek));
+                        if live {
                             continue;
                         }
-                        self.flush();
                         if here && self.source.as_mut().is_some_and(|s| s.seek(pos).is_ok()) {
                             self.announce(pos);
                         } else {

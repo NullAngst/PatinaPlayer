@@ -293,7 +293,7 @@ pub struct Browser {
     lyrics: Option<marks::LyricsView>,
     lyrics_job: Option<marks::LyricsJob>,
     /// Queue entries picked for a multiple selection.
-    pub queue_marks: Vec<crate::queue::EntryId>,
+    pub queue_marks: HashSet<crate::queue::EntryId>,
     /// Where a range selection in the queue starts.
     queue_anchor: Option<usize>,
     /// ListenBrainz. None without the library or a token.
@@ -450,7 +450,7 @@ impl Browser {
             playing_rating: None,
             lyrics: None,
             lyrics_job: None,
-            queue_marks: Vec::new(),
+            queue_marks: HashSet::new(),
             queue_anchor: None,
             listenbrainz: s.listenbrainz,
             ipod: crate::ipod::IpodState::default(),
@@ -647,15 +647,7 @@ impl Browser {
         for s in Section::STATS {
             self.refresh_or_stale(s);
         }
-        if !matches!(
-            self.section,
-            Section::Folders
-                | Section::Artists
-                | Section::Albums
-                | Section::Songs
-                | Section::Genres
-                | Section::Playlists
-        ) {
+        if !Section::LISTS.contains(&self.section) {
             return;
         }
         let big = self.level().is_some_and(|l| l.items.len() > BIG_LIST);
@@ -676,21 +668,28 @@ impl Browser {
                     .and_then(|l| l.track_by_path(path).ok().flatten())
                     .map(|t| t.album_key)
             });
-        let Some(l) = self
-            .stacks
-            .get_mut(&self.section)
-            .and_then(|s| s.last_mut())
-        else {
+        self.change_rows(|it| {
+            match it {
+                Item::Track(t) if t.path == path => t.play_count += 1,
+                Item::Album(a) if Some(&a.key) == album.as_ref() => a.play_count += 1,
+                _ => return false,
+            }
+            true
+        });
+    }
+
+    /// Change rows of the open list where they are. `change` says whether
+    /// it changed the one it was given.
+    fn change_rows(&mut self, change: impl Fn(&mut Item) -> bool) {
+        let stack = self.stacks.get_mut(&self.section);
+        let Some(l) = stack.and_then(|s| s.last_mut()) else {
             return;
         };
         let mut hit = Vec::new();
         for (i, it) in l.items.iter_mut().enumerate() {
-            match it {
-                Item::Track(t) if t.path == path => t.play_count += 1,
-                Item::Album(a) if Some(&a.key) == album.as_ref() => a.play_count += 1,
-                _ => continue,
+            if change(it) {
+                hit.push(i);
             }
-            hit.push(i);
         }
         if !hit.is_empty() {
             l.touch(hit);

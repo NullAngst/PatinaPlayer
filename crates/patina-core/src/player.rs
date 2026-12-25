@@ -4,7 +4,7 @@
 //! feature-identical without writing anything twice.
 
 use crate::locks::LockExt;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 
-use crate::audio::feeder::{self, FeedCmd, FeedMsg, Segment};
+use crate::audio::feeder::{self, FeedCmd, FeedMsg, Move, Segment};
 use crate::audio::output::exclusive::{self, ExclusiveInfo, ExclusiveOutput};
 use crate::audio::output::{self, Backend, BitPerfect, Output, OutputConfig};
 use crate::audio::render::Renderer;
@@ -72,6 +72,9 @@ pub enum Command {
     },
     /// Remove an entry. Removing the playing track moves on to the next.
     RemoveEntry(EntryId),
+    /// Remove several at once, which is much quicker than one by one in a
+    /// long queue, and never starts one that's about to go too.
+    RemoveEntries(Vec<EntryId>),
     ClearQueue,
     TogglePause,
     Play,
@@ -444,9 +447,13 @@ struct Core {
     /// The song the decoder was sent to, and where in it. That's what
     /// plays until its segment comes.
     heading: (EntryId, Duration),
-    /// Seeks the decoder hasn't taken up yet. What it says about the song
-    /// meanwhile is out of date.
+    /// Seeks the decoder hasn't taken up yet, and starts and stops. What
+    /// it says meanwhile is out of date.
     seeks: usize,
+    starts: usize,
+    /// The decoder is through the whole queue: what's added to it now is
+    /// news to it.
+    all_decoded: bool,
     state: PlayState,
     current: Option<EntryId>,
     volume: f64,
@@ -544,6 +551,8 @@ impl Core {
             segments: VecDeque::new(),
             heading: (0, Duration::ZERO),
             seeks: 0,
+            starts: 0,
+            all_decoded: false,
             state: PlayState::Stopped,
             current: None,
             volume,
@@ -794,13 +803,7 @@ impl Core {
         if self.state == PlayState::Stopped || self.current_is_live() {
             return;
         }
-        let pos = self.position();
-        let paused = self.state == PlayState::Paused;
-        self.start_entry(cur, pos);
-        if paused {
-            self.resume_on_segment = false;
-            self.set_state(PlayState::Paused);
-        }
+        self.move_to_entry(cur, self.position());
     }
 
     /// Ramp the output down and wait for it to go quiet, so the next
@@ -896,6 +899,16 @@ impl Core {
         self.segments.clear();
         self.marks.clear();
         self.heading = (entry, pos);
+        self.all_decoded = false;
+    }
+
+    /// Send the decoder to `pos` in `entry`, or with no entry, stop it.
+    fn send_start(&mut self, start: Option<(EntryId, Duration)>) {
+        self.starts += 1;
+        self.send_feed(match start {
+            Some((entry, pos)) => FeedCmd::Start { entry, pos },
+            None => FeedCmd::Stop,
+        });
     }
 
     fn start_entry(&mut self, entry: EntryId, pos: Duration) {
@@ -907,7 +920,136 @@ impl Core {
         self.reconnect = None;
         self.resume_on_segment = true;
         self.set_state(PlayState::Playing);
-        self.send_feed(FeedCmd::Start { entry, pos });
+        self.send_start(Some((entry, pos)));
+    }
+
+    /// Go to `entry`, and wait there if it was paused.
+    fn move_to_entry(&mut self, entry: EntryId, pos: Duration) {
+        let paused = self.state == PlayState::Paused;
+        self.start_entry(entry, pos);
+        if paused {
+            self.resume_on_segment = false;
+            self.set_state(PlayState::Paused);
+        }
+    }
+
+    /// The song playing is decoded again from where it is, which drops
+    /// whatever the decoder had lined up after it.
+    fn decode_again(&mut self, entry: EntryId) {
+        let pos = self.position();
+        let playing = self.state == PlayState::Playing;
+        self.fade_out_and_wait();
+        self.clear_segments(entry, pos);
+        self.resume_on_segment = playing;
+        self.send_start(Some((entry, pos)));
+    }
+
+    /// The queue changed. The decoder is a couple of seconds ahead of
+    /// what's heard, and further with a crossfade, so it can be into a
+    /// song that isn't next any more, or done with a queue that goes on.
+    fn check_lined_up(&mut self) {
+        if self.state == PlayState::Stopped || self.current_is_live() {
+            return;
+        }
+        let Some(cur) = self.playing().map(|s| s.entry) else {
+            return;
+        };
+        if !self.lined_up_right() {
+            self.decode_again(cur);
+        }
+    }
+
+    /// The song the decoder goes on to after `id`. It goes past ones that
+    /// won't open, or are on a server that isn't connected.
+    fn plays_after(&self, id: EntryId) -> Option<EntryId> {
+        let q = self.queue.locked();
+        let next = q.upcoming(id)?;
+        if next == id {
+            return Some(id);
+        }
+        let away =
+            |r: &crate::remote::RemoteRef| crate::remote::registry().client(&r.server).is_err();
+        let opens =
+            |e: &crate::queue::Entry| !e.failed && !e.info.remote.as_ref().is_some_and(away);
+        // With Repeat All, it can be the only one left that does.
+        q.next_where(id, opens)
+            .or((q.repeat == Repeat::All).then_some(id))
+    }
+
+    fn lined_up_right(&self) -> bool {
+        let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
+        let heard = self
+            .segments
+            .iter()
+            .rposition(|s| s.start_frame <= consumed)
+            .unwrap_or(0);
+        let mut segments = self.segments.iter().skip(heard);
+        let Some(mut last) = segments.next().map(|s| s.entry) else {
+            return true;
+        };
+        for s in segments {
+            // One song can have several, when its leveling changed.
+            let same = s.entry == last && !s.start_pos.is_zero();
+            if !same && self.plays_after(last) != Some(s.entry) {
+                return false;
+            }
+            last = s.entry;
+        }
+        !(self.all_decoded && self.plays_after(last).is_some())
+    }
+
+    /// Take these out of the queue. If the song playing is one of them,
+    /// the next one that stays takes over.
+    fn remove_entries(&mut self, ids: HashSet<EntryId>) {
+        self.update();
+        let cur = self.on_the_way().or(self.current);
+        let gone = cur.filter(|c| ids.contains(c));
+        let next = gone.and_then(|c| self.queue.locked().next_where(c, |e| !ids.contains(&e.id)));
+        if !self.queue.locked().remove_all(&ids) {
+            return;
+        }
+        if gone.is_some() {
+            if self.state != PlayState::Stopped {
+                match next {
+                    Some(n) => self.move_to_entry(n, Duration::ZERO),
+                    None => self.stop(),
+                }
+            }
+            self.current = None;
+        } else {
+            self.check_lined_up();
+        }
+        self.emit(Event::QueueChanged);
+    }
+
+    /// Nothing more will come out: the queue has played out, or nothing
+    /// in it would open.
+    fn queue_ended(&mut self) {
+        self.shared.playing.store(false, Ordering::Relaxed);
+        // Close the output before clearing end-of-queue: the exclusive
+        // output plays out what's left in the device when it sees it.
+        self.output = None;
+        self.shared.end_of_queue.store(false, Ordering::Release);
+        self.clear_segments(0, Duration::ZERO);
+        self.set_state(PlayState::Stopped);
+        // The last song of a cleared queue: it goes, and nothing shows.
+        let ended = {
+            let mut q = self.queue.locked();
+            match q.ending() {
+                Some(id) if self.current == Some(id) => {
+                    q.remove(id);
+                    q.set_current(None);
+                    true
+                }
+                _ => false,
+            }
+        };
+        if ended {
+            self.current = None;
+            self.blank = true;
+            self.emit(Event::QueueChanged);
+        }
+        self.emit(Event::Finished);
     }
 
     fn current_is_live(&self) -> bool {
@@ -941,7 +1083,7 @@ impl Core {
         self.fade_out_and_wait();
         self.flush_progress(false);
         self.resume_on_segment = false;
-        self.send_feed(FeedCmd::Stop);
+        self.send_start(None);
         self.clear_segments(0, Duration::ZERO);
         self.live_title = None;
         self.reconnect = None;
@@ -1007,65 +1149,37 @@ impl Core {
                     .front()
                     .is_some_and(|s| s.info.kind == crate::track::MediaKind::Podcast);
                 if changed && podcast && self.state != PlayState::Stopped {
-                    let pos = self.position();
-                    let entry = self.segments.front().unwrap().entry;
-                    let playing = self.state == PlayState::Playing;
-                    self.fade_out_and_wait();
-                    self.clear_segments(entry, pos);
-                    self.resume_on_segment = playing;
-                    self.send_feed(FeedCmd::Start { entry, pos });
+                    self.decode_again(self.segments.front().unwrap().entry);
                 }
             }
             Command::AppendTracks(tracks) => {
                 self.queue.locked().append_tracks(tracks);
+                self.check_lined_up();
                 self.emit(Event::QueueChanged);
             }
             Command::PlayNext(tracks) => {
+                self.update();
                 self.queue.locked().insert_next(tracks);
+                self.check_lined_up();
                 self.emit(Event::QueueChanged);
             }
             Command::MoveEntry { id, to } => {
-                if self.queue.locked().move_to(id, to) {
+                let moved = self.queue.locked().move_to(id, to);
+                if moved {
+                    self.check_lined_up();
                     self.emit(Event::QueueChanged);
                 }
             }
-            Command::RemoveEntry(id) => {
-                let next = {
-                    let q = self.queue.locked();
-                    (self.current == Some(id)).then(|| q.step(id, 1)).flatten()
-                };
-                let was_current = self.current == Some(id);
-                if !self.queue.locked().remove(id) {
-                    return;
-                }
-                if was_current && self.state != PlayState::Stopped {
-                    match next {
-                        Some(n) => self.start_entry(n, Duration::ZERO),
-                        None => self.stop(),
-                    }
-                }
-                if was_current {
-                    self.current = None;
-                }
-                self.emit(Event::QueueChanged);
-            }
+            Command::RemoveEntry(id) => self.remove_entries(HashSet::from([id])),
+            Command::RemoveEntries(ids) => self.remove_entries(ids.into_iter().collect()),
             Command::ClearQueue => {
                 // Clearing takes away what's coming up. The song playing
                 // (or paused) plays to its end, then nothing shows.
+                self.update();
                 match self.current.filter(|_| self.state != PlayState::Stopped) {
                     Some(cur) => {
                         self.queue.locked().clear_except(cur);
-                        // The decoder may already be into the next song
-                        // (gapless, or a crossfade lined up). Back to this
-                        // one, from where it is, so that one never plays.
-                        if self.segments.iter().any(|s| s.entry != cur) {
-                            let pos = self.position();
-                            let playing = self.state == PlayState::Playing;
-                            self.fade_out_and_wait();
-                            self.clear_segments(cur, pos);
-                            self.resume_on_segment = playing;
-                            self.send_feed(FeedCmd::Start { entry: cur, pos });
-                        }
+                        self.check_lined_up();
                     }
                     None => {
                         self.stop();
@@ -1079,6 +1193,7 @@ impl Core {
             Command::Append(paths) => {
                 let added = self.queue.locked().append(paths);
                 let _ = self.probe_tx.send(added);
+                self.check_lined_up();
                 self.emit(Event::QueueChanged);
             }
             Command::PlayEntry(id) => {
@@ -1306,12 +1421,15 @@ impl Core {
                 let on = !q.shuffle();
                 q.set_shuffle(on);
                 drop(q);
+                self.check_lined_up();
                 self.emit(Event::QueueChanged);
             }
             Command::CycleRepeat => {
                 let mut q = self.queue.locked();
                 q.repeat = q.repeat.cycle();
                 q.version += 1;
+                drop(q);
+                self.check_lined_up();
             }
             Command::SetFadeMs(ms) => self.shared.fade_ms.store(ms.min(2000), Ordering::Relaxed),
             Command::Quit => {}
@@ -1404,20 +1522,52 @@ impl Core {
                     }
                 }
             }
+            FeedMsg::Segment(_)
+            | FeedMsg::Mark { .. }
+            | FeedMsg::EndOfQueue
+            | FeedMsg::Title { .. }
+            | FeedMsg::Reconnecting { .. }
+                if self.starts > 0 => {}
             // A live stream doesn't seek, so what it says still holds.
             FeedMsg::Segment(seg) if self.seeks > 0 && !seg.info.is_live() => {}
-            FeedMsg::Mark { .. } if self.seeks > 0 => {}
+            FeedMsg::Mark { .. } | FeedMsg::EndOfQueue if self.seeks > 0 => {}
             FeedMsg::Segment(seg) => {
                 self.reconnect = None;
                 if self.resume_on_segment && self.state == PlayState::Playing {
                     self.shared.playing.store(true, Ordering::Relaxed);
                     self.resume_on_segment = false;
                 }
+                let before = self.segments.back().map(|s| s.entry);
+                let started =
+                    seg.start_frame <= self.shared.consumed_frames.load(Ordering::Relaxed);
                 self.segments.push_back(seg);
+                // The queue changed just as this one opened.
+                if let Some(before) = before.filter(|_| started) {
+                    let right = self.plays_after(before);
+                    if !self
+                        .queue
+                        .locked()
+                        .contains(self.segments.back().unwrap().entry)
+                    {
+                        match right {
+                            Some(n) => self.move_to_entry(n, Duration::ZERO),
+                            None => self.stop(),
+                        }
+                    }
+                } else {
+                    self.check_lined_up();
+                }
             }
-            FeedMsg::Sought => self.seeks -= 1,
+            FeedMsg::TakenUp(Move::Seek) => self.seeks -= 1,
+            FeedMsg::TakenUp(Move::Song) => self.starts -= 1,
             FeedMsg::TrackError { error, .. } => self.report(error),
-            FeedMsg::EndOfQueue => {}
+            FeedMsg::EndOfQueue => {
+                self.all_decoded = true;
+                // Not a single song opened, so there's no end to be heard.
+                if self.segments.is_empty() && self.state != PlayState::Stopped {
+                    self.queue_ended();
+                }
+            }
             FeedMsg::Title { entry, title } => {
                 if self.segments.front().is_some_and(|s| s.entry == entry) {
                     self.live_title = Some(title.clone());
@@ -1533,33 +1683,11 @@ impl Core {
             self.emit(Event::TrackChanged(entry));
         }
 
-        if self.shared.drained.swap(false, Ordering::AcqRel) {
+        // Not on its way somewhere else since.
+        let settled = self.starts == 0 && self.seeks == 0;
+        if settled && self.shared.drained.swap(false, Ordering::AcqRel) {
             self.flush_progress(true);
-            self.shared.playing.store(false, Ordering::Relaxed);
-            // Close the output before clearing end-of-queue: the exclusive
-            // output plays out what's left in the device when it sees it.
-            self.output = None;
-            self.shared.end_of_queue.store(false, Ordering::Release);
-            self.clear_segments(0, Duration::ZERO);
-            self.set_state(PlayState::Stopped);
-            // The last song of a cleared queue: it goes, and nothing shows.
-            let ended = {
-                let mut q = self.queue.locked();
-                match q.ending() {
-                    Some(id) if self.current == Some(id) => {
-                        q.remove(id);
-                        q.set_current(None);
-                        true
-                    }
-                    _ => false,
-                }
-            };
-            if ended {
-                self.current = None;
-                self.blank = true;
-                self.emit(Event::QueueChanged);
-            }
-            self.emit(Event::Finished);
+            self.queue_ended();
         }
 
         if let Some(e) = self.output.as_ref().and_then(|o| o.error()) {

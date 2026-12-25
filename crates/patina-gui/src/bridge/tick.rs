@@ -138,6 +138,7 @@ impl State {
         }
         self.sync_grid(ui);
         self.sync_playback(ui);
+        self.sync_vis_timer(ui);
         self.sync_backdrop(ui);
         self.poll_covers(ui);
         self.notes(ui);
