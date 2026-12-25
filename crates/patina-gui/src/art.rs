@@ -24,9 +24,10 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 pub enum Req {
     /// A track: its embedded picture, else a cover in its folder.
     Track(PathBuf),
-    /// A folder: a cover image inside it.
+    /// A folder: a cover image inside it, else the cover of an album there.
     Dir(PathBuf),
-    /// An artist's picture, by name: from their folder or a server.
+    /// An artist's picture, by name: from their folder or a server,
+    /// else the cover of one of their albums.
     Artist(String),
 }
 
@@ -46,8 +47,15 @@ impl Req {
             Req::Track(p) => p.parent().is_some_and(|d| {
                 d.starts_with(dir) || patina_core::library::tags::album_dir(d) == dir
             }),
-            Req::Dir(d) => d.starts_with(dir) || patina_core::library::tags::album_dir(d) == dir,
-            Req::Artist(_) => false,
+            // The folders above may be showing it too.
+            Req::Dir(d) => {
+                d.starts_with(dir)
+                    || dir.starts_with(d)
+                    || patina_core::library::tags::album_dir(d) == dir
+            }
+            // Whose album it is isn't known here, and loading an artist's
+            // picture again is quick.
+            Req::Artist(_) => true,
         }
     }
 }
@@ -164,7 +172,10 @@ impl ArtCache {
                         let img = match (&link, &key.0) {
                             (Some(l), r) => l.picture(&r.picture(), key.1),
                             (None, Req::Track(p)) => Ok(patina_core::art::load(p, key.1)),
-                            (None, Req::Dir(d)) => Ok(patina_core::art::load_dir(d, key.1)),
+                            (None, Req::Dir(d)) => Ok(patina_core::art::load_dir(d, key.1)
+                                .or_else(|| {
+                                    with_library(|lib| patina_core::stand_in::folder(lib, d, key.1))
+                                })),
                             (None, Req::Artist(name)) => Ok(with_library(|lib| {
                                 patina_core::artist_art::load(lib, name, key.1)
                             })),

@@ -60,8 +60,12 @@ impl Pictures {
             }
             b"dir" => {
                 let dir = path(name);
-                self.has_folder(&dir)
-                    .then(|| crate::art::cached_dir_file(&dir, size))??
+                if !self.has_folder(&dir) {
+                    return None;
+                }
+                crate::art::cached_dir_file(&dir, size).or_else(|| {
+                    self.with_library(|l| crate::stand_in::folder_file(l, &dir, size))?
+                })?
             }
             b"artist" => {
                 let name = String::from_utf8(name).ok()?;

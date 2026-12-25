@@ -526,3 +526,39 @@ fn a_folder_whose_name_isnt_text_opens() {
     assert_eq!(path, &odd);
     assert_eq!(lib.folder(path).unwrap().len(), 1);
 }
+
+/// Typed the way most keyboards can, and the song called that is on top.
+#[test]
+fn searching_finds_accents_and_puts_titles_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    for (file, title, artist, album) in [
+        ("1", "All Blues", "Miles Davis", "Kind of Blue"),
+        ("2", "So What", "Miles Davis", "Kind of Blue"),
+        ("3", "Blue", "Joni Mitchell", "Blue"),
+        ("4", "Jóga", "Björk", "Homogenic"),
+        ("5", "Blue Train", "John Coltrane", "Blue Train"),
+    ] {
+        let tags = [("title", title), ("artist", artist), ("album", album)];
+        make(&root.join(format!("{file}.flac")), 1, &tags);
+    }
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &root);
+    let titles = |q: &str| -> Vec<String> {
+        let found = lib.search(q, 50).unwrap().tracks;
+        found.into_iter().map(|t| t.title).collect()
+    };
+    assert_eq!(
+        titles("blue"),
+        ["Blue", "Blue Train", "All Blues", "So What"]
+    );
+    assert_eq!(titles("davis kind"), ["All Blues", "So What"]);
+    assert_eq!(titles("JOGA"), ["Jóga"]);
+    let bjork = lib.search("bjork", 50).unwrap();
+    assert_eq!(bjork.artists[0].name, "Björk");
+    assert_eq!(bjork.tracks.len(), 1);
+    let albums = lib.search("blue", 50).unwrap().albums;
+    assert_eq!(albums[0].name, "Blue");
+    assert_eq!(albums[2].name, "Kind of Blue");
+    assert_eq!(lib.search("blue", 2).unwrap().tracks.len(), 2);
+}

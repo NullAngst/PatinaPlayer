@@ -4931,6 +4931,7 @@ dependencies = [
  "ffmpeg-next",
  "flate2",
  "hex",
+ "icu_normalizer",
  "image",
  "libloading",
  "lofty",

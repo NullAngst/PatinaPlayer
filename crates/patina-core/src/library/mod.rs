@@ -16,6 +16,7 @@ pub mod scan;
 mod schema;
 pub mod scope;
 pub mod scrobbles;
+pub mod search;
 pub mod service;
 pub mod smart;
 pub mod smart_io;
@@ -31,6 +32,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::track::{TrackInfo, natural_cmp};
 
 pub use scrobbles::{HEARTED, HEARTED_NAME};
+pub use search::SearchResults;
 pub use service::{LibEvent, LibraryService, ScanStatus};
 
 #[derive(Debug, thiserror::Error)]
@@ -509,13 +511,6 @@ impl SongSort {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SearchResults {
-    pub artists: Vec<ArtistRow>,
-    pub albums: Vec<AlbumRow>,
-    pub tracks: Vec<TrackRow>,
-}
-
 pub struct Library {
     pub(crate) conn: Connection,
     /// Whether this connection's browsing is scoped, and to what.
@@ -951,6 +946,21 @@ impl Library {
         Ok(t)
     }
 
+    /// A song of each album at or under `dir`, to look for a cover in: the
+    /// most played albums first, `limit` of them.
+    pub fn album_covers_under(&self, dir: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+        let (lo, hi) = subtree_range(dir);
+        let mut st = self.conn.prepare_cached(&format!(
+            "SELECT MIN(path) FROM {} WHERE dir = ?1 OR (dir >= ?2 AND dir < ?3) \
+             GROUP BY album_key ORDER BY SUM(play_count) DESC, MIN(path) LIMIT ?4",
+            self.tracks_t()
+        ))?;
+        let rows = st.query_map(params![path_bytes(dir), lo, hi, limit as i64], |r| {
+            Ok(bytes_path(r.get(0)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     // ----- Artists -----
 
     pub fn artists(&self, mode: ArtistMode) -> Result<Vec<ArtistRow>> {
@@ -1107,75 +1117,6 @@ impl Library {
                 .then(album_order(a, b))
         });
         Ok(t)
-    }
-
-    // ----- Search -----
-
-    /// Type-ahead search over the local index. Every word has to match
-    /// somewhere, so "nirv bleach" finds the album.
-    pub fn search(&self, query: &str, limit: usize) -> Result<SearchResults> {
-        let words: Vec<String> = query
-            .split_whitespace()
-            .map(|w| {
-                let esc = w
-                    .replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_");
-                format!("%{esc}%")
-            })
-            .collect();
-        if words.is_empty() {
-            return Ok(SearchResults::default());
-        }
-        let build = |fields: &[&str]| {
-            words
-                .iter()
-                .enumerate()
-                .map(|(i, _)| {
-                    let any: Vec<String> = fields
-                        .iter()
-                        .map(|f| format!("{f} LIKE ?{} ESCAPE '\\'", i + 1))
-                        .collect();
-                    format!("({})", any.join(" OR "))
-                })
-                .collect::<Vec<_>>()
-                .join(" AND ")
-        };
-        let args = rusqlite::params_from_iter(words.iter());
-        let albums_t = self.albums_t();
-
-        let artist_sql = format!(
-            "SELECT artist, COUNT(*), SUM(track_count), SUM(play_count) FROM {albums_t} WHERE {} \
-             GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE LIMIT {limit}",
-            build(&["artist"])
-        );
-        let mut st = self.conn.prepare(&artist_sql)?;
-        let artists = st
-            .query_map(args, ArtistRow::from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-
-        let album_sql = format!(
-            "SELECT {} FROM {albums_t} WHERE {} ORDER BY name COLLATE NOCASE LIMIT {limit}",
-            AlbumRow::COLS,
-            build(&["name", "artist"])
-        );
-        let mut st = self.conn.prepare(&album_sql)?;
-        let albums = st
-            .query_map(rusqlite::params_from_iter(words.iter()), AlbumRow::from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-
-        let tracks = self.scoped_where(
-            &format!(
-                "WHERE {} ORDER BY COALESCE(title, filename) COLLATE NOCASE LIMIT {limit}",
-                build(&["title", "filename", "artist", "album"])
-            ),
-            rusqlite::params_from_iter(words.iter()),
-        )?;
-        Ok(SearchResults {
-            artists,
-            albums,
-            tracks,
-        })
     }
 
     // ----- Play counts -----

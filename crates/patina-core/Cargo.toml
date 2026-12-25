@@ -70,6 +70,8 @@ rustix = { version = "1", features = ["event", "system"] }
 flate2 = "1"
 # The visualizer's spectrum. Already here through rubato.
 realfft = "3"
+# Taking accents off letters, for searching. Already here through url.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 tempfile = "3"
