@@ -90,6 +90,10 @@ export component BottomBar inherits Rectangle {
     // The least the now-playing side and the transport get.
     // The transport's five buttons are 212px.
     property <length> np-min: 160px;
+    // What the now-playing side should have, so there's a title to read
+    // beside the cover and the heart. On one row, the badges make way first.
+    property <length> np-want: 260px;
+    property <length> np-w: max(np-min, min(np-want, self.width - 2 * bp - 2 * gap - rw - t-min));
     property <length> t-min: 220px;
     // The volume slider.
     property <length> volume-w: root.tight ? 80px : 96px;
@@ -105,10 +109,10 @@ export component BottomBar inherits Rectangle {
     // One row, short of room: first the format goes and the output is only
     // its icon. Measured on what they'd take (the probes below), since
     // what's on screen is what this decides.
-    property <bool> brief: !root.tight && room < keep-w + status.preferred-width + facts.preferred-width + 16px;
+    property <bool> brief: !root.tight && room - (np-want - np-min) < keep-w + status.preferred-width + facts.preferred-width + 16px;
     // Then the badges that are only status, or open what the sidebar opens
     // too.
-    out property <bool> lean: !root.tight && room < keep-w + status.preferred-width + (has-output ? 47px : 0px) + 8px;
+    out property <bool> lean: !root.tight && room - (np-want - np-min) < keep-w + status.preferred-width + (has-output ? 47px : 0px) + 8px;
     // Two rows on a tight window, or when one row still won't
     // fit what's left.
     out property <bool> two-row: root.tight || room < rgt.min-width;
@@ -117,8 +121,10 @@ export component BottomBar inherits Rectangle {
     // One row: the transport sits in the middle where it fits,
     // and moves right of center when the now-playing side needs room.
     // two-row makes sure np-min and t-min always fit.
-    property <length> tw: max(t-min, min(clamp(self.width * 0.42, 300px, 560px), self.width - 2 * bp - 2 * gap - rw - np-min));
-    property <length> tx: max(bp + np-min + gap, min((self.width - tw) / 2, self.width - bp - rw - gap - tw));
+    property <length> tw: max(t-min, min(clamp(self.width * 0.42, 300px, 560px), self.width - 2 * bp - 2 * gap - rw - np-w));
+    property <length> tx: max(bp + np-w + gap, min((self.width - tw) / 2, self.width - bp - rw - gap - tw));
+    // How wide the seek bar can be, at most.
+    out property <length> seek-w: two-row ? self.width : tw;
     property <length> row-h: two-row ? 66px : self.height;
     Rectangle { height: 1px; y: 0; background: P.border; }
 
@@ -187,7 +193,7 @@ export component BottomBar inherits Rectangle {
                         PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; }
                     }
                     if !root.has-track && root.remote-name != "": RemoteLine { text: "on " + root.remote-name; font-size: 12px; }
-                    Text { text: root.np-sub; overflow: elide; font-size: 12px; color: P.muted; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
+                    if root.np-sub != "": Text { text: root.np-sub; overflow: elide; font-size: 12px; color: P.muted; PeekArea { full: parent.text; cut: parent.preferred-width > parent.width + 0.5px; } }
                     if root.status-line != "": Text {
                         text: root.status-line;
                         overflow: elide;

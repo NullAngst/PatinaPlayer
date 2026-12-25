@@ -11,7 +11,6 @@ impl State {
         ));
         let (layout, cols, acts) = self.chrome();
         ui.set_layout(layout);
-        set_strings(&self.columns, cols.iter().map(ss));
         set_strings(&self.actions, acts.iter().map(|(a, _)| ss(a)));
         set_strings(&self.action_labels, acts.iter().map(|(_, l)| ss(l)));
         // Three fit on a phone; past that, two and the "…" menu.
@@ -291,6 +290,12 @@ impl State {
         let shared: Vec<String> = [&sub_col, &meta_col]
             .into_iter()
             .filter_map(|c| match c {
+                // "13 artists · 1 album each", which isn't 1 album in all.
+                ColumnUse::Same(v)
+                    if matches!(items.first(), Some(Item::Artist(_) | Item::Genre(_))) =>
+                {
+                    Some(format!("{v} each"))
+                }
                 ColumnUse::Same(v) => Some(v.clone()),
                 _ => None,
             })

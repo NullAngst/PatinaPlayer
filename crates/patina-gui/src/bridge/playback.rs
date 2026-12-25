@@ -84,9 +84,13 @@ impl State {
             }
         }
         let s = &self.snap;
+        // In whole pixels of the seek bar. Any change draws the window
+        // again, and one too small to see did that 20 times a second.
+        let pixels = (ui.get_seek_w() * ui.window().scale_factor()).max(100.0) as f64;
         ui.set_position(match s.duration {
             Some(d) if !d.is_zero() => {
-                (s.position.as_secs_f64() / d.as_secs_f64()).clamp(0.0, 1.0) as f32
+                let at = (s.position.as_secs_f64() / d.as_secs_f64()).clamp(0.0, 1.0);
+                ((at * pixels).floor() / pixels) as f32
             }
             _ => 0.0,
         });

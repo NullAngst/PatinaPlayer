@@ -164,7 +164,9 @@ export component HScroll inherits Rectangle {
     in property <LayoutAlignment> align: start;
     min-width: 0px;
     preferred-width: row.preferred-width;
-    height: row.preferred-height;
+    // Kawaii's main button has an edge under it, which would be cut off.
+    property <length> edge: P.kawaii ? 3px : 0px;
+    height: row.preferred-height + root.edge;
     // More past either edge: a small arrow there says so, and a tap on it
     // scrolls that way. Without it, a cut-off chip looked like the end.
     property <bool> more-right: fl.content-width > fl.width + 1px && fl.content-x > fl.width - fl.content-width + 1px;
@@ -177,7 +179,7 @@ export component HScroll inherits Rectangle {
         animate content-x { duration: 220ms; easing: ease-out; }
         row := HorizontalLayout {
             width: fl.content-width;
-            height: root.height;
+            height: root.height - root.edge;
             spacing: root.spacing;
             alignment: root.align;
             @children
