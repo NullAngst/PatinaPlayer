@@ -29,6 +29,7 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         ("a / A", "Add to queue / play next"),
         ("i / I", "Go to the selected song's album / artist"),
         ("p", "Add to a playlist"),
+        ("T", "Edit the tags of a song or a whole album"),
         (
             "f / F",
             "Keep the selection / the whole view offline, or stop",
@@ -121,7 +122,6 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
             "* / y / Y",
             "Star a folder, album or artist; rate the selection; rate the song playing",
         ),
-        ("T", "Edit the tags of a song or a whole album"),
         ("F5", "Check folders and podcast feeds for changes"),
         (
             "Mouse",

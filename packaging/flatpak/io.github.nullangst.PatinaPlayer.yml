@@ -1,0 +1,47 @@
+# The Flatpak: what it's built on, what it may use, and where its files go.
+# build-flatpak.sh puts the files in target/flatpak/stage and runs this.
+# The programs are the ones the AppImage has, so there's nothing to compile.
+app-id: io.github.nullangst.PatinaPlayer
+runtime: org.freedesktop.Platform
+# A new one comes out each August and is kept up for two years. See
+# maintenance.md for checking it.
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: patinaplayer
+rename-desktop-file: patinaplayer.desktop
+rename-icon: patinaplayer
+
+finish-args:
+  # The window. X11 as well as Wayland, since Settings has a switch for it.
+  - --socket=wayland
+  - --socket=x11
+  - --share=ipc
+  - --device=dri
+  # Sound: PipeWire, and ALSA, which this one lets through too (bit-perfect
+  # playback opens the sound card itself).
+  - --filesystem=xdg-run/pipewire-0
+  - --socket=pulseaudio
+  - --own-name=org.freedesktop.ReserveDevice1.*
+  # Radio, podcasts, servers, casting and remote control.
+  - --share=network
+  # Music can be in any folder or on any drive, and covers and tags are
+  # written next to it.
+  - --filesystem=host
+  # Media keys, the tray icon, and passwords in the keyring.
+  - --own-name=org.mpris.MediaPlayer2.patinaplayer
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.secrets
+  # Whether the connection is metered.
+  - --system-talk-name=org.freedesktop.NetworkManager
+
+modules:
+  - name: patinaplayer
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 -t /app/bin patinaplayer patinaplayer-tui
+      - install -Dm644 -t /app/share/applications patinaplayer.desktop
+      - install -Dm644 -t /app/share/metainfo io.github.nullangst.PatinaPlayer.metainfo.xml
+      - cp -r icons /app/share/icons
+    sources:
+      - type: dir
+        path: ../../target/flatpak/stage

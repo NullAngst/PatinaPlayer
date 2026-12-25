@@ -436,9 +436,8 @@ pub(super) fn item_row<'a>(
             Cell::from(""),
             Cell::from(""),
             Cell::from(Span::styled(label.clone(), muted)),
-            Cell::from(Span::styled(value.clone(), text)),
-            Cell::from(""),
-            Cell::from(""),
+            // Nothing else is in the row, so the text has the rest of it.
+            Cell::from(Span::styled(value.clone(), text)).column_span(3),
         ],
         Item::Setting(st) => {
             let accent = Style::default().fg(t.verdigris);

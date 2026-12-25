@@ -133,7 +133,7 @@ impl std::fmt::Display for GpodError {
 }
 
 /// Why libgpod couldn't be loaded, for the iPod rows.
-pub const MISSING: &str = "the iPod needs libgpod, which isn't installed. It's libgpod4 on Debian and Ubuntu, libgpod on Fedora, Arch and openSUSE.";
+pub const MISSING: &str = "the iPod needs libgpod, which isn't installed. It's libgpod4 on Debian and Ubuntu, libgpod on Fedora, Arch and openSUSE. The Flatpak can't use it, the AppImage can.";
 
 fn cstr(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()

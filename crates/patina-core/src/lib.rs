@@ -13,6 +13,7 @@ pub mod config;
 pub mod control;
 pub mod cover;
 pub mod crash;
+pub mod desktop_id;
 pub mod dsp;
 pub mod eq;
 pub mod extra_certs;

@@ -260,7 +260,7 @@ impl Root {
 
     #[zbus(property)]
     fn desktop_entry(&self) -> String {
-        "patinaplayer".into()
+        crate::desktop_id::desktop_id()
     }
 
     #[zbus(property)]

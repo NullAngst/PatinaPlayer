@@ -130,6 +130,10 @@ impl Browser {
         if changes.is_empty() {
             return self.note("Nothing to change");
         }
+        // The form checked these, but a controller can say anything.
+        if let Some(why) = changes.iter().find_map(|c| tag_edit::check(c).err()) {
+            return self.error(why);
+        }
         if self.tag_job.is_some() {
             return self.error("Still saving the last changes. Try again in a moment");
         }

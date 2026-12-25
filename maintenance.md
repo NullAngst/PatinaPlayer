@@ -34,7 +34,14 @@ You don't need to release to check it. The parts that drift are the actions it u
 - The builds themselves are in `.github/workflows/build.yml`, a reusable workflow. `appimage.yml` (Release) and `test-build.yml` (Test build) only call it, so a change to a build goes in `build.yml` once. Before a release, run Test build on the branch: it's the same builds with nothing published.
 - `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`, `actions/setup-java`, `actions/attest`, `vmactions/freebsd-vm` and `Swatinem/rust-cache` are all on major-version tags, so they get fixes on their own. When GitHub announces a new major (a deprecation warning shows on the run's summary page), bump the number in `.github/workflows/*.yml`.
 - The APK attestation needs `id-token: write` and `attestations: write` on the publish job. If GitHub changes what it asks for, the Attest the APK step says so.
-- Check the release key secrets are still there (Settings, Secrets and variables, Actions): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. KEEP A COPY OF THE KEYSTORE OUTSIDE GITHUB. Lose it and every phone has to uninstall to get the next version.
+- Check the release key secrets are still there (Settings, Secrets and variables, Actions): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `FLATPAK_GPG_KEY_BASE64` for the Flatpak. KEEP A COPY OF THE KEYSTORE OUTSIDE GITHUB. Lose it and every phone has to uninstall to get the next version. The same goes for the Flatpak's key: lose it and nobody's copy updates until they add the remote again.
+
+## 4.5. The Flatpak
+
+1. Install it from the web, the way the README says, on a computer that doesn't have it: `flatpak install https://nullangst.github.io/PatinaPlayer/PatinaPlayer.flatpakref`. Good: it installs, and the window opens and plays a song. "Can't load uri" or a 404 means GitHub Pages is off or the `gh-pages` branch is gone: see "Making a release" in the README.
+2. On a computer that had the version before: `flatpak update`. Good: `flatpak info io.github.nullangst.PatinaPlayer` says the new version. If it says nothing to do, look at the last Release run's "flatpak-repo" job. It leaves the repository alone when the tag isn't the latest release, and says so.
+3. Check the runtime is still supported: `flatpak remote-info flathub org.freedesktop.Platform//26.08`. Good: no "end-of-life" line. There's a new one every August and each lasts about two years. To move, change `runtime-version` in `packaging/flatpak/io.github.nullangst.PatinaPlayer.yml` and run Test build. Its smoke test starts both apps in the new one, and names the library if one is missing.
+4. In the Flatpak, check the tray icon, media keys, and that a server's password is still there after a restart. Those go through the `--talk-name` and `--own-name` lines in the same file.
 
 ## 5. The Android side
 
@@ -155,7 +162,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 4.7.0` for `v4.7.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 4.8.0` for `v4.8.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.

@@ -9,6 +9,8 @@ It comes as two apps on one core: a desktop app (Slint) that's also the Android 
 ### Your music, wherever it lives
 
 - **Local folders**, indexed into one SQLite database, so browsing is instant and works offline. Tags come from lofty (ID3v2, Vorbis comments, MP4, APE), with FFmpeg as the fallback. A rescan only reads new or changed files, and the folders are watched while the app runs, so an album you copy in shows up a couple of seconds later.
+- **Moved files keep what's known about them.** Move or rename a file or a folder, in any program, and its plays, rating, playlist entries and history go with it. It works when the app was closed at the time, too.
+- **Folders to leave out**: right-click a folder for Leave out of the library, or list them in Settings, Library, with `;` between. `Podcasts` is any folder called that, `*demo*` any with demo in its name, `Classical/Rehearsals` one inside the other, and `~/Music/Samples` just that one. Nothing is deleted, and the plays and ratings are back if you take it off the list.
 - **Subsonic servers** (Navidrome, Gonic, Airsonic, LMS and anything else that speaks the API) and **Ampache**, as many as you like. The app logs in and works out which kind it is, so there's nothing to pick. The server's library is copied into the local index, so its songs sit in every view next to your local music and browsing never waits on the network.
 - **Plex Media Server**, through the API Plex documents at developer.plex.tv. Sign in with a code at plex.tv/link and pick your server, or add one by its address and a token. See [Plex](#plex) below.
 - **DLNA servers** (MiniDLNA, Gerbera, Jellyfin, Plex, Serviio, Twonky, most NAS boxes). Find DLNA servers asks the network who's there. No address to type, no login.
@@ -24,13 +26,15 @@ It comes as two apps on one core: a desktop app (Slint) that's also the Android 
 ### Views
 
 - Folders, Artists (by album artist or track artist, as a grid of pictures or a list), Albums (by name, artist, year, recently added, most played, rating or random), Songs (sortable on seven columns), Genres, Playlists, Radio, Podcasts, Queue and Downloads.
-- Search over everything at once. Every word has to match somewhere, so `nirv blea` finds Bleach. Your last eight searches drop down under the empty search box (on Android, under Android's own search box); pick one to search for it again, or Clear them. They're kept in `recent-searches.txt` in the app's data folder.
+- Search over everything at once. Every word has to match somewhere, so `nirv blea` finds Bleach. Accents and capitals don't matter (`bjork` finds Björk), and songs with your words in the title come first. Your last eight searches drop down under the empty search box (on Android, under Android's own search box); pick one to search for it again, or Clear them. They're kept in `recent-searches.txt` in the app's data folder.
 - A letter scrubber down the right edge of a long list in A to Z order (Artists, Albums, Songs, Genres, Folders, a server's folders): press or drag on it and the list jumps to that letter, with the letter shown big beside your finger. It works out which column the list is sorted by (the title, the artist or the album) and only shows when the list is in that order, so a list by year or a playlist's own order gets none.
 - Going back to a view puts it back where you'd scrolled to, from an album back to a long artist list, say. Opening a view from the sidebar starts it at the top.
 - Refresh, in the buttons of Artists, Albums, Songs, Genres, Folders, Playlists and Podcasts (in the "…" menu on a phone), looks again: the server picked in the sidebar (or all of them) syncs, and your local folders get checked. On Podcasts it fetches the feeds.
 - A list leaves out a column every row has the same thing in, or nothing: a playlist of one artist's songs has no artist column, and that artist goes under the playlist's title instead. The title gets the room. An empty page says what fills it (Hearted songs says where the heart is).
 - Recently played: every song you've heard, newest first, under Today, Yesterday, the weekday or the date. Albums and Songs can sort by recently played too.
 - Listening stats: Most listened (top five songs, albums and artists), Top albums and Top artists, built from your play counts. A song counts once you've heard half of it or four minutes, whichever comes first.
+- By month, under Listening too: each month and year you listened in. Open one for how long you listened (and how that compares with the one before), the plays, how many songs you heard for the first time, the busiest day, and the top ten songs, albums and artists. It's worked out from your history, so clearing that empties it.
+- Edit tags: right-click a song or an album (`T` in the terminal app) and change its title, artist, album, year, genre and the rest. For an album it's what its songs have in common, and a field that differs between them is left alone unless you type in it. It changes the files themselves. Each is written to a copy and read back before it takes the old one's place. It works on local files, not on a server's songs. On Android it only works on another player you're controlling, since Android keeps apps from writing to most music files.
 - Favorites: star a folder, album or artist and it sits in the sidebar, one click away.
 - Right-click a song, in any list or in the queue, for its menu. Go to album and Go to artist sit in a Go to submenu, and Find online and From an image file in a Cover art (or Artist picture) submenu, so the menu stays short.
 - On a touch screen, a long press opens a sheet from the bottom instead of a menu: the song or album at the top, big buttons for Play, Play next, Queue and Playlist, the stars for a song or an album, then the rest of the menu as full-width rows a thumb can hit. Back or a tap outside closes it. The window works out which you're using from the last press: a finger gets the sheet, the bigger rows and the touch drag handles, a mouse gets the menu, so a touchscreen laptop or a phone with a mouse gets the right one each time.
@@ -53,7 +57,7 @@ It comes as two apps on one core: a desktop app (Slint) that's also the Android 
 - Visualizer on Now Playing: click (tap) the cover to step through bars, mirrored bars, an oscilloscope, a ring, and back to just the cover. It draws what's actually going out, after the EQ and the rest of the chain. The choice is kept, and it's also in Settings, Appearance.
 - Minimal UX (Settings, Appearance): the bottom bar loses the limiter, EQ, amp, gain and format badges, and the output device becomes a plain button beside cast and the sleep timer (its name in the tooltip). Now Playing loses the format, the output line and the sound chain. Everything still works; it just isn't shown.
 - Cover accent: the play button, the seek and volume bars and Now Playing's buttons take a strong color from the playing cover instead of the theme's. A cover with no strong color (black and white, washed out) keeps the theme's. Off by default, in Settings, Appearance.
-- Artist pictures, round, in Artists. A local artist's folder can hold one (`artist.jpg`, `band.jpg`, `photo.jpg`, or `folder.jpg` in the folder above the albums); Subsonic and Ampache servers send their own. An artist with no picture anywhere gets a plain mark, and isn't asked about again for a week.
+- Artist pictures, round, in Artists. A local artist's folder can hold one (`artist.jpg`, `band.jpg`, `photo.jpg`, or `folder.jpg` in the folder above the albums); Subsonic and Ampache servers send their own. An artist with no picture anywhere gets the cover of their album you've played the most, and isn't asked about again for a week. A folder without a cover of its own shows one from the albums in it the same way.
 - Artist pictures you choose: right-click an artist (long press on a phone) for Find artist picture, which looks the name up on Deezer (the one open source of artist pictures; iTunes and MusicBrainz have none), or Artist picture from an image file. It's saved as `artist.jpg` in the folder all the artist's albums share, where other players find it too, or in the app's own folder for an artist on a server or whose albums don't share a folder it can write to. Either way it wins over everything else.
 - A section opened for the first time shows placeholder rows while it's read, and covers still loading shimmer, so a big library never looks stuck or empty.
 - Covers you choose: right-click an album, a folder, a song, the album header's cover or Now Playing's cover (long press on a phone) for Find cover art or Cover from an image file. Find looks the album up on iTunes, Deezer and MusicBrainz (Cover Art Archive) and shows what it finds to pick from. Artist, album and year fields sit at the top of that box on the desktop, filled in from the tags; change them and press Search (or Enter) to look again when the tags are wrong or too long (a "Deluxe Edition" the stores don't call it). On a phone, Search for asks for them in Android's dialogs. The year narrows MusicBrainz to that year's release and puts covers from that year first. Either way the picture is saved as `album_art.jpg` (or `.png`) in the album's folder, where other players find it too, and it wins over any art embedded in the files. A server album's folder, or one the app can't write to (most folders on Android), keeps it in the app's own folder instead.
@@ -176,7 +180,7 @@ Plug in a classic iPod, a mini, or an older nano and it shows up in the sidebar 
 - Songs already on it (same artist, album, title and track) aren't sent twice.
 - Take a playlist or an album off it, and eject it when you're done, from the same view.
 
-It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` on Debian and Ubuntu, `libgpod` on Fedora, Arch and openSUSE), and the `ffmpeg` command for converting. Without libgpod the iPod view says so and nothing else changes.
+It needs libgpod installed, which is what Rhythmbox and gtkpod use (`libgpod4` on Debian and Ubuntu, `libgpod` on Fedora, Arch and openSUSE), and the `ffmpeg` command for converting. Without libgpod the iPod view says so and nothing else changes. The Flatpak can't reach libgpod, so use the AppImage for an iPod.
 
 ### Radio and podcasts
 
@@ -261,6 +265,27 @@ IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, F
 
 FFmpeg is built into it, audio only, so your distro's FFmpeg doesn't matter. PipeWire, ALSA, GnuTLS, OpenGL, fontconfig and glibc come from your system. So do libgpod and the `ffmpeg` command, which only the iPod sync needs.
 
+### The Flatpak
+
+It has both apps and updates with the rest of your Flatpaks. The programs in it are the AppImage's.
+
+1. Install it: `flatpak install https://nullangst.github.io/PatinaPlayer/PatinaPlayer.flatpakref`. It asks to add Flathub if you don't have it, since the runtime comes from there.
+2. Run it from your app menu, or with `flatpak run io.github.nullangst.PatinaPlayer`.
+3. For the terminal app: `flatpak run --command=patinaplayer-tui io.github.nullangst.PatinaPlayer`
+4. `flatpak update` brings the next version, or Discover, GNOME Software, or whichever you use.
+
+If you'd rather add the remote first: `flatpak remote-add patinaplayer https://nullangst.github.io/PatinaPlayer/PatinaPlayer.flatpakrepo`, then `flatpak install patinaplayer io.github.nullangst.PatinaPlayer`. The `.flatpak` file on each release is the same thing in one file, for a computer without internet.
+
+It keeps its settings and library in `~/.var/app/io.github.nullangst.PatinaPlayer/`, apart from the AppImage's. To bring yours over, do this before you start it the first time, with the other one closed:
+
+```
+mkdir -p ~/.var/app/io.github.nullangst.PatinaPlayer/config ~/.var/app/io.github.nullangst.PatinaPlayer/data
+cp -R ~/.config/patinaplayer ~/.var/app/io.github.nullangst.PatinaPlayer/config/
+cp -R ~/.local/share/patinaplayer ~/.var/app/io.github.nullangst.PatinaPlayer/data/
+```
+
+It can read and change your files, since your music can be anywhere and the tag editor writes to it. iPod sync doesn't work in it.
+
 ### The APK
 
 Download `PatinaPlayer-<version>-arm64.apk` from Releases on your phone.
@@ -318,6 +343,10 @@ On another distro the names differ but the list is the same. Fedora calls them `
 
 `bash packaging/build-appimage.sh`. It needs everything above plus `nasm`, `libgnutls28-dev` and `zlib1g-dev` (or whichever names your distro uses), since it builds its own FFmpeg. The result lands in `target/appimage/`.
 
+### The Flatpak, locally
+
+`bash packaging/build-flatpak.sh`, after `build-appimage.sh`, since it packs the programs that one built. It needs `flatpak`, `flatpak-builder` and `elfutils`, and fetches the runtime from Flathub the first time. The result lands in `target/flatpak/`. Without a signing key it makes just the `.flatpak` file; the script's header lists the variables.
+
 ### FreeBSD, locally
 
 `bash packaging/build-freebsd.sh`, on FreeBSD. It needs `pkg install rust git gmake pkgconf nasm gnutls llvm pipewire alsa-lib libxkbcommon wayland fontconfig freetype2 libX11 libXcursor libXrandr libXi mesa-libs curl bash` (or rustup for Rust). It builds the static FFmpeg with gmake, then both apps, and packs `target/freebsd/PatinaPlayer-<version>-freebsd-<arch>.tar.gz`.
@@ -336,20 +365,36 @@ Without a release key in the environment it signs with a debug key kept in `targ
 
 ## Making a release
 
-The Release workflow builds the AppImage, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
+The Release workflow builds the AppImage, the Flatpak, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v4.7.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
-3. Paste in the notes: everything in [CHANGELOG.md](CHANGELOG.md) above the version before this one. Click Publish release.
+2. Under Choose a tag, type a new tag (like `v4.8.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v4.8.0 - Tag editor, ...`), and the notes are everything under that header. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
-6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up.
+6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it.
 
 If it was run on a branch, or there's no release for the tag yet, it stops in the first few seconds and says which. Running it again on the same tag replaces the files on the release.
 
-To try the builds before making a release, run the Test build workflow instead: Actions, Test build, Run workflow, on whichever branch. It runs the same three builds with no release needed and publishes nothing; the files are on the run's page under Artifacts. Once it's green, make the release and its tag as above.
+To try the builds before making a release, run the Test build workflow instead: Actions, Test build, Run workflow, on whichever branch. It runs the same four builds with no release needed and publishes nothing; the files are on the run's page under Artifacts. Once it's green, make the release and its tag as above.
 
 THE APK HAS TO BE SIGNED WITH THE SAME KEY EVERY RELEASE, or Android refuses to install it over the old one and the app's data is lost to a reinstall. Put the keystore and its passwords in the repository's secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Until they're there, the APK build fails on purpose and the AppImage still ships.
+
+The Flatpak needs two things set up once:
+
+1. Make a key to sign it with:
+
+   ```
+   export GNUPGHOME="$(mktemp -d)"
+   gpg --batch --passphrase '' --quick-gen-key "PatinaPlayer Flatpak" rsa4096 sign never
+   gpg --batch --export-secret-keys | base64 > patinaplayer-flatpak-key.b64
+   ```
+
+2. Put what's in `patinaplayer-flatpak-key.b64` in a repository secret called `FLATPAK_GPG_KEY_BASE64` (Settings, Secrets and variables, Actions). Keep a copy of the file somewhere safe, outside the repo. LOSE THE KEY AND NOBODY'S FLATPAK UPDATES ANYMORE: everyone has to remove the remote and add it again.
+3. Run a release. It makes the `gh-pages` branch.
+4. Turn on GitHub Pages: Settings, Pages, Deploy from a branch, `gh-pages`, `/ (root)`, Save. A minute later the install command above works.
+
+Until the key is there, the Flatpak build fails on purpose and the rest still ships.
 
 Every APK on a release has a signed SLSA build provenance attestation: a record, signed through Sigstore, that this workflow built it from that commit. They're listed on the repository's Attestations page, under the Actions tab's sidebar. This works as is for a public repository; a private one needs GitHub Enterprise Cloud for it.
 
@@ -399,6 +444,7 @@ Everything is in `~/.config/patinaplayer/config.toml`, and every option can be c
 [library]
 folders = ["~/Music", "/mnt/storage/music"]
 watch = true             # pick up changes while running
+leave_out = []           # folders to keep out, like ["Podcasts", "*demo*", "~/Music/Samples"]
 scope = "all"            # what browsing shows: "all", "local" or "server:Name"
 source_order = "local, plex"  # with all shown, who an album shared by sources comes from
 
@@ -581,6 +627,7 @@ HEADS UP IF YOU'VE USED THE TERMINAL APP BEFORE: Space in a list now picks the r
 | a / A | Add to the queue / play next |
 | i / I | Go to the selected song's album / artist (in the Queue too) |
 | p | Add to a playlist (the picked rows, if any) |
+| T | Edit the tags of the selected song or album |
 | H | Recently played |
 | Ctrl+N | Now Playing |
 | Ctrl+M | The Mini Player, and back (desktop app) |
@@ -624,7 +671,7 @@ crates/
   patina-android/   the Android app's native library and its JNI glue
 android/            manifest, icons and the Java side (permissions, media session, Android Auto, devices)
 assets/             app icon (SVG sources and their PNGs) and desktop file
-packaging/          AppImage, APK and FreeBSD builds, FFmpeg for each, and the patches they need
+packaging/          AppImage, Flatpak, APK and FreeBSD builds, FFmpeg for each, and the patches they need
 .github/workflows/  tests on every push, real servers in containers, releases when you run them on a tag
 ```
 
@@ -667,6 +714,7 @@ A crash writes what happened, with a backtrace, to `crash.txt` in the app's data
 - On Android, folders are added by path, so a folder from a cloud app's storage provider can't go in. Add that music through a server instead. Bit-perfect depends on the phone's maker offering it.
 - Covers are found by the album's tags, so an album tagged wrong turns up wrong covers or none. Fix the tags, or use an image file. Android Auto has been tried in one car so far, and its queue screen not yet in a car. The heart and shuffle icons come from Android Auto itself on newer versions; an older version draws the app's own.
 - The home screen widget's buttons control the player while the app is running. After the phone restarts, or Android stops the app, they open it instead, since there's no player to tell until it starts. With the System theme, the widget picks up a new wallpaper or a switch between light and dark mode the next time the app runs, since only the app can work out the colors.
+- A file that moved to another disk is known by its size, length and tags. If another program changed its tags before the next scan, it counts as a new song.
 - The iPod sync covers what libgpod covers: iPod classic, the older nanos (up to the 5th generation), minis, and shuffles up to the 2nd generation. The 6th and 7th generation nanos and the iPod touch don't work. It's desktop only. Play counts and ratings made on the iPod don't come back.
 - In the terminal app, smart playlists are typed rules, not a form of drop-downs. The dialog checks them as you type and the examples are one click away, but it's still a small language to learn. The window's rows go one group deep; anything deeper is text there too.
 - FFmpeg doesn't check certificates on HTTPS radio and podcast streams. Server, Last.fm and lyrics calls go through the app's own HTTP client, which does.

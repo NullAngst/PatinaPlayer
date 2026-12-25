@@ -102,7 +102,10 @@ mod linux {
                 title: String::new(),
                 icons: Icons::new(),
             };
-            match t.spawn() {
+            // A Flatpak can't have the name on the bus that a tray icon
+            // usually takes. The tray finds it without.
+            let sandboxed = patina_core::desktop_id::flatpak().is_some();
+            match t.disable_dbus_name(sandboxed).spawn() {
                 Ok(h) => self.tray = Some(h),
                 Err(e) => log::info!("no tray icon: {e}"),
             }
