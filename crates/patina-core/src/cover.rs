@@ -70,6 +70,18 @@ fn with_ext(stem: &Path, ext: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// A folder is called something else now: the app's own cover for it goes
+/// along. One saved in the folder moved with it.
+pub fn folder_moved(old: &Path, new: &Path) {
+    let (old, new) = (store_stem(old), store_stem(new));
+    for ext in EXTS {
+        let (from, to) = (with_ext(&old, ext), with_ext(&new, ext));
+        if from.is_file() && !to.exists() {
+            let _ = std::fs::rename(from, to);
+        }
+    }
+}
+
 /// The cover chosen for a folder, if one was: `album_art.*` in it, or
 /// the app's own copy. Disc folders (CD1) look at their album's folder.
 pub fn chosen(dir: &Path) -> Option<PathBuf> {

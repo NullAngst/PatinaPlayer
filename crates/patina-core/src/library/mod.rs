@@ -9,6 +9,7 @@ pub mod history;
 pub mod loudness;
 pub mod marks;
 pub mod mixes;
+mod moved;
 pub mod playlist_io;
 pub mod podcasts;
 pub mod scan;

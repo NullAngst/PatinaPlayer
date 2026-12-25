@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::moved::{self, Moves};
 use super::tags::{self, TrackMeta, album_key, normalize_genre};
 use super::{Result, bytes_path, now_secs, path_bytes, subtree_range};
 use crate::track::is_audio_file;
@@ -47,11 +48,16 @@ pub fn sync_sources(conn: &mut Connection, roots: &[PathBuf]) -> Result<Vec<(i64
         st.query_map([], |r| Ok((r.get(0)?, bytes_path(r.get(1)?))))?
             .collect::<rusqlite::Result<_>>()?
     };
-    let mut dropped = false;
+    let mut dropped: Vec<PathBuf> = Vec::new();
     for (id, root) in &existing {
         if !roots.contains(root) {
+            moved::remember(&tx, "source_id", id)?;
+            dropped.extend(
+                tx.prepare("SELECT path FROM tracks WHERE source_id = ?1")?
+                    .query_map([id], |r| Ok(bytes_path(r.get(0)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
             tx.execute("DELETE FROM sources WHERE id = ?1", [id])?;
-            dropped = true;
         }
     }
     for root in roots {
@@ -60,7 +66,15 @@ pub fn sync_sources(conn: &mut Connection, roots: &[PathBuf]) -> Result<Vec<(i64
             [path_bytes(root)],
         )?;
     }
-    if dropped {
+    if !dropped.is_empty() {
+        // The files may be in one of the other folders by now.
+        let mut moves = Moves::default();
+        let mut touched = HashSet::new();
+        for p in &dropped {
+            touched.extend(moved::find_new(&tx, p, &mut moves)?);
+        }
+        rebuild_albums(&tx, &touched)?;
+        moved::finish(&tx, &moves)?;
         // Albums whose tracks all went with the source.
         tx.execute(
             "DELETE FROM albums WHERE key NOT IN (SELECT DISTINCT album_key FROM tracks)",
@@ -85,6 +99,7 @@ struct OnDisk {
     path: PathBuf,
     mtime: i64,
     size: i64,
+    file_id: Option<String>,
 }
 
 /// What a walk through the folders found.
@@ -134,6 +149,7 @@ fn walk(path: &Path, out: &mut Walk, cancel: &AtomicBool) {
                 path: path.to_path_buf(),
                 mtime: m.mtime(),
                 size: m.size() as i64,
+                file_id: moved::file_id(&m),
             });
         }
     }
@@ -159,6 +175,7 @@ struct Known {
     mtime: i64,
     size: i64,
     album_key: String,
+    file_id: Option<String>,
 }
 
 /// What a scan reports as it goes.
@@ -201,7 +218,7 @@ pub fn scan_tree(
     let known: HashMap<PathBuf, Known> = {
         let (lo, hi) = subtree_range(under);
         let mut st = conn.prepare_cached(
-            "SELECT path, mtime, size, album_key FROM tracks \
+            "SELECT path, mtime, size, album_key, file_id FROM tracks \
              WHERE path = ?1 OR (path >= ?2 AND path < ?3)",
         )?;
         st.query_map(params![path_bytes(under), lo, hi], |r| {
@@ -211,6 +228,7 @@ pub fn scan_tree(
                     mtime: r.get(1)?,
                     size: r.get(2)?,
                     album_key: r.get(3)?,
+                    file_id: r.get(4)?,
                 },
             ))
         })?
@@ -300,12 +318,28 @@ pub fn scan_tree(
 
     let tx = conn.transaction()?;
     let mut touched: HashSet<String> = HashSet::new();
-    for p in gone {
-        tx.execute("DELETE FROM tracks WHERE path = ?1", [path_bytes(p)])?;
-        touched.insert(known[p].album_key.clone());
+    let mut moves = Moves::default();
+    for p in &gone {
+        moved::remember(&tx, "path", path_bytes(p))?;
+        tx.prepare_cached("DELETE FROM tracks WHERE path = ?1")?
+            .execute([path_bytes(p)])?;
+        touched.insert(known[*p].album_key.clone());
         stats.removed += 1;
     }
+    // Once they're all out, so none of them is taken for another's new place.
+    for p in &gone {
+        touched.extend(moved::find_new(&tx, p, &mut moves)?);
+    }
+    // Which file on the disk each one is, for songs indexed before that was
+    // kept, or put back from a backup.
+    for f in &on_disk {
+        if known.get(&f.path).is_some_and(|k| k.file_id != f.file_id) {
+            tx.prepare_cached("UPDATE tracks SET file_id = ?2 WHERE path = ?1")?
+                .execute(params![path_bytes(&f.path), f.file_id])?;
+        }
+    }
     rebuild_albums(&tx, &touched)?;
+    moved::finish(&tx, &moves)?;
     tx.execute(
         "UPDATE sources SET last_scan = ?2 WHERE id = ?1",
         params![source_id, now],
@@ -324,6 +358,7 @@ fn store(
 ) -> Result<ScanStats> {
     let mut stats = ScanStats::default();
     let mut touched: HashSet<String> = HashSet::new();
+    let mut moves = Moves::default();
     let tx = conn.transaction()?;
     for (f, meta) in batch {
         let Some(meta) = meta else {
@@ -345,9 +380,10 @@ fn store(
             "INSERT INTO tracks (source_id, path, dir, filename, mtime, size, title, artist, \
                album_artist, album, album_key, track_no, disc_no, year, genre, duration_ms, codec, \
                sample_rate, bits, channels, kbps, lossless, rg_track_gain, rg_track_peak, \
-               rg_album_gain, rg_album_peak, added_at, bpm, composer, grouping, category, comment) \
+               rg_album_gain, rg_album_peak, added_at, bpm, composer, grouping, category, comment, \
+               file_id) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-               ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) \
+               ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33) \
              ON CONFLICT(path) DO UPDATE SET source_id = excluded.source_id, dir = excluded.dir, \
                filename = excluded.filename, mtime = excluded.mtime, size = excluded.size, \
                title = excluded.title, artist = excluded.artist, album_artist = excluded.album_artist, \
@@ -359,7 +395,7 @@ fn store(
                rg_track_gain = excluded.rg_track_gain, rg_track_peak = excluded.rg_track_peak, \
                rg_album_gain = excluded.rg_album_gain, rg_album_peak = excluded.rg_album_peak, \
                bpm = excluded.bpm, composer = excluded.composer, grouping = excluded.grouping, \
-               category = excluded.category, comment = excluded.comment \
+               category = excluded.category, comment = excluded.comment, file_id = excluded.file_id \
              RETURNING id",
             params![
                 source_id,
@@ -394,6 +430,7 @@ fn store(
                 meta.grouping,
                 meta.category,
                 meta.comment,
+                f.file_id,
             ],
             |r| r.get(0),
         )?;
@@ -408,12 +445,17 @@ fn store(
             Some(k) => {
                 stats.updated += 1;
                 touched.insert(k.album_key.clone());
+                moves.album(&k.album_key, &key);
             }
             None => stats.added += 1,
         }
         touched.insert(key);
+        // Changed ones too: a file that's still being copied is first seen
+        // half done, and only looks like the old one once it's whole.
+        moved::find_old(&tx, &f.path, &mut moves)?;
     }
     rebuild_albums(&tx, &touched)?;
+    moved::finish(&tx, &moves)?;
     tx.commit()?;
     Ok(stats)
 }
