@@ -345,7 +345,7 @@ On another distro the names differ but the list is the same. Fedora calls them `
 
 ### The Flatpak, locally
 
-`bash packaging/build-flatpak.sh`, after `build-appimage.sh`, since it packs the programs that one built. It needs `flatpak`, `flatpak-builder` and `elfutils`, and fetches the runtime from Flathub the first time. The result lands in `target/flatpak/`. Without a signing key it makes just the `.flatpak` file; the script's header lists the variables.
+`bash packaging/build-flatpak.sh`, after `build-appimage.sh`, since it packs the programs that one built. It needs `flatpak`, `flatpak-builder`, `elfutils` and librsvg's image loader (`librsvg2-common` on Ubuntu), and fetches the runtime from Flathub the first time. The result lands in `target/flatpak/`. Without a signing key it makes just the `.flatpak` file; the script's header lists the variables.
 
 ### FreeBSD, locally
 
