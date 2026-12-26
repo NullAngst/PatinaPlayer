@@ -75,7 +75,7 @@ packaging/          AppImage, Flatpak, APK and FreeBSD builds, FFmpeg for each, 
 .github/workflows/  tests on every push, real servers in containers, releases when you run them on a tag
 ```
 
-Each feature has a file of its own, named for what it does: the bridge between the window and the core is `patina-gui/src/bridge/` (the rows, the sidebar, the EQ panel, choosing a cover, the keyboard...), the window's Slint is split the same way in `patina-gui/ui/`, and Settings' rows are one file per group in `patina-core/src/browse/settings/`. To check or change a feature, read its file.
+Each feature has a file of its own, named for what it does: the bridge between the window and the core is `patina-gui/src/bridge/` (the rows, the sidebar, the EQ panel, choosing a cover, the keyboard...), the window's Slint is split the same way in `patina-gui/ui/` (the three layouts share the pages, and `room_bar.slint`, `wall.slint`, `places_menu.slint` and `source_menu.slint` are what Library and Record Wall add), and Settings' rows are one file per group in `patina-core/src/browse/settings/`. To check or change a feature, read its file.
 
 The core owns all the state, and every view and what each action does lives in `patina-core/src/browse`, so both frontends only draw and take input. The library runs on its own thread with SQLite in WAL mode, so views read while a scan writes. The queue refers to entries by id, never by position, which is what lets you reorder while the decoder is already reading the next song.
 
@@ -92,8 +92,8 @@ To time indexing on your own collection: `cargo run --release -p patina-core --e
 The Release workflow builds the AppImage, the Flatpak, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v4.9.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
-3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v4.9.0 - Android windows keep ...`), and the notes are everything under that header. Click Publish release.
+2. Under Choose a tag, type a new tag (like `v5.0.0`) and create it there, on `main`. A release moves the middle number up (5.0.0, 5.1.0 ... 5.9.0), and after 5.9.0 comes 6.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v5.0.0 - Three layouts ...`), and the notes are everything under that header. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
 6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it.

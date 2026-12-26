@@ -75,7 +75,7 @@ The Java code is built without Gradle by `packaging/build-apk.sh`, against the n
 
 ## 5.7. Looks
 
-1. Turn on the cover backdrop, Everywhere, and play an album with a near-white cover on a dark theme, then one with a near-black cover on Light. Muted text (the search placeholder, artist names in lists) should stay readable on both. The veil is `wash_veil` in `crates/patina-gui/src/bridge/cover_color.rs`; its thresholds are the two numbers to nudge.
+1. In the Classic layout, turn on the cover backdrop, Everywhere, and play an album with a near-white cover on a dark theme, then one with a near-black cover on Light. Muted text (the search placeholder, artist names in lists) should stay readable on both. The veil is `wash_veil` in `crates/patina-gui/src/bridge/cover_color.rs`; its thresholds are the two numbers to nudge.
 2. Click the cover on Now Playing through every visualizer style while a song plays, then pause: the bars should fall away. A Slint update that changes how `Path` takes its `commands` would show up here first. Then set `buffer_ms` to 500 (Settings, Output) and watch it again: it should move as smoothly as at 50. If it jumps a few times a second, the renderer's blocks aren't being spread out: check `Scope::clock` and `Analyzer::heard` (`crates/patina-core/src/audio/scope.rs`, `visual.rs`), and that `scope::LEN` still holds two of the biggest blocks.
 3. Turn on Minimal UX and check the bottom bar and Now Playing have no badges, format or sound chain, and that the output button still opens the device list.
 
@@ -105,7 +105,7 @@ The Java code is built without Gradle by `packaging/build-apk.sh`, against the n
 
 ## 5.11. Source scope, Opus from Plex and staying connected
 
-1. Pick a server in the sidebar's source picker and check Artists, Albums, Songs, Genres, Folders and search show only its music, then Local, then All sources. With a local album and the same album on Plex, All sources should show it once, from whichever is first in Settings, Library, Source order. `cargo test -p patina-core --lib library::scope` and `cargo test -p patina-core --test browse source_scope` check this. The filter is two temporary views, `s_tracks` and `s_albums`, in `crates/patina-core/src/library/scope.rs`. A new browsing query in `library/mod.rs` should read `self.tracks_t()` and `self.albums_t()`, not the plain tables, or it ignores the picker.
+1. Pick a server in the source picker (the All sources button, or the top of the sidebar in Classic) and check Artists, Albums, Songs, Genres, Folders and search show only its music, then Local, then All sources. With a local album and the same album on Plex, All sources should show it once, from whichever is first in Settings, Library, Source order. `cargo test -p patina-core --lib library::scope` and `cargo test -p patina-core --test browse source_scope` check this. The filter is two temporary views, `s_tracks` and `s_albums`, in `crates/patina-core/src/library/scope.rs`. A new browsing query in `library/mod.rs` should read `self.tracks_t()` and `self.albums_t()`, not the plain tables, or it ignores the picker.
 2. Android Auto: with a server picked on the phone, the car's lists should show only that server.
 3. Set a Plex server to Opus 128 and play a song. If it won't play, the note now gives the download's error. Plex picks a client profile by X-Plex-Platform; if Plex adds or renames profiles and conversions stop, that's where to look. Plex has said it never picks MP3 by itself, so the MP3 choice relies on `X-Plex-Client-Profile-Extra`.
 4. Plex songs as the original file are looked up with `/library/metadata/{id}?checkFiles=1` before each download (`Plex::part_key`). If Plex drops the `exists` and `accessible` attributes, nothing breaks, the app just stops naming files Plex can't open. A song that fails with HTTP 500 and no such note: check the Plex Media Server log on the server for "Error opening file".
@@ -162,7 +162,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 4.9.0` for `v4.9.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.0.0` for `v5.0.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
@@ -174,6 +174,15 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 2. Leave it from the strip: the window should grow to 360 by 420, the least the rest of the app fits in (`LEAST` in `crates/patina-gui/src/bridge/mini.rs`, and `min-width` and `min-height` in `app.slint`, which have to agree).
 3. Play an album with the Mini Player open. The seek bar should turn into a waveform within a second or two, and the next songs' should be there as they start. `cargo test -p patina-core --test waveforms` checks they're made for the song and the next three, kept, and sent to a controller. If they stop coming, look at `line_up` in `crates/patina-core/src/level/service.rs`.
 4. They're in the `waveforms` table in `library.db`, 256 bytes a song. Emptying that table is safe: they're made again as songs play.
+
+## 5.19. The three layouts
+
+1. In Settings, Appearance, step Layout through Library, Record Wall and Classic with a song playing. Each should come up right away, on the page you were on, with nothing left over from the one before. The choice is `Layout` in `crates/patina-core/src/config/appearance.rs`, and `look` in `app.slint` is where the window reads it.
+2. In each layout, drag the window from big to 360 by 420. Library's player goes to the bottom once the window is narrow, and the Record Wall goes down to two covers across. Nothing should be cut off or lie over something else. Do it once after a Slint update.
+3. Do the same with the Light and Kawaii themes. All three layouts have to work in all of the themes.
+4. The colors that come from a cover are made in `bridge/cover_palette.rs` (Library) and `bridge/wall_colors.rs` (an album on the wall). Text has to stay readable on every cover: `cargo test -p patina-gui wall_colors` checks the contrast on a range of colors. If a cover of yours comes out hard to read, add its color to that test first.
+5. Scroll the Record Wall quickly on a big library, on the slowest device you have. It only makes the covers near the screen, at the size they're shown (`bridge/wall.rs`). If it stutters or memory keeps growing, look at `wall_range` there.
+6. A new view or button has to be reachable in all three. Views come from the same list everywhere: the sidebar shows it in Classic, and `bridge/places.rs` sorts it into the words at the top, the "…" menu and the wall's list of places. A new kind of server also needs a line in `source_menu.slint` under Add music and in `source_add` in `bridge/source_menu.rs`.
 
 ## 6. ListenBrainz and Last.fm
 
@@ -230,4 +239,4 @@ Once in a while, after a release:
 - The AppImage's minimum glibc follows the runner. When `ubuntu-24.04` is retired, move both workflows to the next LTS and update the glibc line in the README.
 - `spake2`, which the remote control pairs with, still uses `curve25519-dalek` 4. RUSTSEC-2026-0620 is about that, but only in a build with nightly Rust, on a processor with AVX-512. Ours are built with stable. When `spake2` 0.5 is out, move to it.
 - `CHANGELOG.md`: add an entry for every update, in the format its first lines link to. An update that isn't a release gets no version.
-- The screenshots in `assets/screenshots/`. After a change to how the app looks, compare them with the app and take new ones of what's different, at twice the size, as WebP. The artists and covers in them are made up, so they can be shown anywhere. Don't use your own library for them.
+- The screenshots in `assets/screenshots/`. After a change to how the app looks, compare them with the app and take new ones of what's different, at twice the size, as WebP. There's one of each layout, and the rest are in Library. The artists and covers in them are made up, so they can be shown anywhere. Don't use your own library for them.
