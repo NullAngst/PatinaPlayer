@@ -34,6 +34,9 @@ pub fn install(
     {
         let s = st.borrow();
         ui.set_side(ModelRc::from(s.side.clone()));
+        ui.set_words(ModelRc::from(s.words.clone()));
+        ui.set_places(ModelRc::from(s.places.clone()));
+        ui.set_sources(ModelRc::from(s.source_rows.clone()));
         ui.set_rows(ModelRc::from(s.rows.clone()));
         ui.set_eq_bands(ModelRc::from(s.eq_bands.clone()));
         ui.set_amp_units(ModelRc::from(s.amp_units.clone()));
@@ -74,34 +77,21 @@ pub fn install(
         }};
     }
 
-    // A tap in the sidebar always shows the top of the view, even when the
-    // view is the one already open: that's how you get the breadcrumbs back
-    // after the page scrolled them away.
     on!(on_pick_scope, |s, u| s.pick_scope(&u));
 
-    on!(on_side_clicked, |s, u, i| {
-        match s.side_map.get(i.max(0) as usize).copied() {
-            Some(SideTarget::NowPlaying) => u.set_np_open(true),
-            Some(SideTarget::Core(j)) => {
-                // Somewhere else: Now Playing gets out of the way, even
-                // when it's the view already open underneath.
-                u.set_np_open(false);
-                s.fresh_view = true;
-                s.b.activate_sidebar(j);
-                u.invoke_scroll_top();
-            }
-            Some(SideTarget::Fold(l)) => {
-                let mut f = s.side_folded();
-                if let Some(at) = f.iter().position(|x| x == l) {
-                    f.remove(at);
-                } else {
-                    f.push(l.to_string());
-                }
-                s.b.set_sidebar_folded(f);
-            }
-            _ => {}
-        }
-    });
+    on!(on_go_tab, |s, u, i| s.go_tab(&u, i));
+    // The menu's rows are filled by the tick that follows.
+    on!(on_open_sources, |s, u| {});
+    on!(on_source_pick, |s, _u, i| s.source_pick(i.max(0) as usize));
+    on!(on_source_act, |s, u, i, a| s.source_act(
+        &u,
+        i.max(0) as usize,
+        a.as_str()
+    ));
+    on!(on_source_add, |s, u, a| s.source_add(&u, a.as_str()));
+    on!(on_place_go, |s, u, i| s.open_place(&u, i));
+    on!(on_place_act, |s, _u, i, a| s.side_act(i, a.as_str()));
+    on!(on_side_clicked, |s, u, i| s.open_place(&u, i));
     on!(on_side_fold, |s, _u, landscape, fold| s
         .b
         .set_sidebar(landscape, fold));
@@ -150,18 +140,7 @@ pub fn install(
     on!(on_info_copied, |s, _u, label| s
         .b
         .note(format!("Copied the {}", label.to_lowercase())));
-    on!(on_side_act, |s, _u, i, a| {
-        let Some(SideTarget::Core(core)) = s.side_map.get(i.max(0) as usize).copied() else {
-            return;
-        };
-        if let Some(SideEntry::Favorite { id, .. }) = s.b.sidebar.get(core).cloned() {
-            match a.as_str() {
-                "up" => s.b.favorite_move(id, -1),
-                "down" => s.b.favorite_move(id, 1),
-                _ => s.b.unfavorite(id),
-            }
-        }
-    });
+    on!(on_side_act, |s, _u, i, a| s.side_act(i, a.as_str()));
     on!(on_amp_chip, |s, u| s.go_to(&u, Section::Amp));
     on!(on_amp_knob, |s, _u, i, j, p| s
         .amp_knob(i as usize, j as usize, p as f64));

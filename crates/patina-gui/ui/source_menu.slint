@@ -1,0 +1,168 @@
+// Where the music comes from: pick what the library shows, look after the
+// servers, and add more. Opened with the button beside Search.
+
+import { IconButton } from "controls.slint";
+import { Icon, Icons, P, Tint, Ui } from "theme.slint";
+import { SourceRow } from "types.slint";
+
+// A light saying how a source is: 0 fine, 1 busy, 2 trouble, 3 plain.
+component Light inherits Rectangle {
+    in property <int> dot;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: root.dot == 0 ? P.mint : (root.dot == 1 ? P.butter : (root.dot == 2 ? P.copper : P.muted));
+}
+
+// What the library shows now, and the way to the list.
+export component SourceButton inherits Rectangle {
+    in property <string> label;
+    in property <int> dot;
+    in property <bool> icon-only;
+    callback clicked;
+    height: 44px;
+    width: root.icon-only ? 40px : min(row.preferred-width, 220px);
+    accessible-role: button;
+    accessible-label: "Source: " + root.label;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        visible: !root.icon-only;
+        spacing: 8px;
+        Rectangle { width: 8px; Light { y: (parent.height - self.height) / 2; dot: root.dot; } }
+        Text { text: root.label; font-size: 15px; color: ta.has-hover ? P.text : P.muted; vertical-alignment: center; overflow: elide; }
+        Rectangle { width: 14px; Icon { y: (parent.height - self.height) / 2; d: Icons.chevron-down; size: 14px; } }
+    }
+    if root.icon-only: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: Icons.servers;
+        size: 20px;
+        stroke: root.dot == 2 ? P.copper : P.muted;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Line inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <bool> picked;
+    in property <int> dot: -1;
+    in property <string> icon;
+    // Has a menu of its own: 0 none, 1 the folders, 2 a server that syncs,
+    // 3 one that only has a name (Icecast).
+    in property <int> menu;
+    callback clicked;
+    callback act(string);
+    height: 54px;
+    border-radius: 10px * P.round;
+    background: ta.has-hover && !Ui.touch ? P.text.with-alpha(0.08) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 14px;
+        Rectangle {
+            width: root.icon != "" ? 16px : 8px;
+            if root.icon == "": Light { y: (parent.height - self.height) / 2; dot: root.dot; }
+            if root.icon != "": Icon { y: (parent.height - self.height) / 2; d: root.icon; size: 16px; stroke: Tint.accent; stroke-width: 2.4px; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.label; overflow: elide; font-size: 15px; font-weight: 600; color: root.picked || root.icon != "" ? Tint.accent : P.text; }
+            if root.sub != "": Text { text: root.sub; overflow: elide; font-size: 12.5px; color: root.dot == 2 ? P.copper : P.muted; }
+        }
+        if root.menu > 0: Rectangle {
+            width: 40px;
+            cma := ContextMenuArea {
+                Menu {
+                    if root.menu >= 2: MenuItem { title: "Edit…"; activated => { root.act("edit"); } }
+                    if root.menu == 2: MenuItem { title: "Sync now"; activated => { root.act("sync"); } }
+                    if root.menu == 1: MenuItem { title: "Look for changes"; activated => { root.act("rescan"); } }
+                    MenuItem { title: root.menu == 1 ? "Folders in Settings" : "All its settings"; activated => { root.act("settings"); } }
+                    if root.menu >= 2: MenuSeparator {}
+                    if root.menu >= 2: MenuItem { title: "Remove…"; activated => { root.act("remove"); } }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    width: 40px;
+                    height: 40px;
+                    icon: Icons.more;
+                    filled: true;
+                    tip: root.menu == 1 ? "Your folders" : "Edit, sync or remove";
+                    clicked => { cma.show({ x: 0px, y: 42px }); }
+                }
+            }
+        }
+    }
+}
+
+export component SourceMenu inherits Rectangle {
+    in property <[SourceRow]> rows;
+    // The page with what can be added.
+    in-out property <bool> adding;
+    // Android has no iPod or typed path, so a folder is picked there.
+    in property <length> room: 600px;
+    callback pick(int);
+    callback act(int, string);
+    // "folder", "plex", "plex-hand", "server", "dlna", "icecast", "station",
+    // "podcast".
+    callback add(string);
+    property <length> want: root.adding ? add-page.preferred-height : list-page.preferred-height;
+    height: min(root.want + 20px, root.room);
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: P.border;
+    background: P.surface;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: P.shadow;
+    TouchArea {}
+    Flickable {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: parent.height - 20px;
+        content-width: self.width;
+        content-height: root.want;
+        list-page := VerticalLayout {
+            visible: !root.adding;
+            width: parent.width;
+            height: self.preferred-height;
+            for r[i] in root.rows: Line {
+                label: r.label;
+                sub: r.sub;
+                dot: r.dot;
+                picked: r.picked;
+                menu: r.menu;
+                clicked => { root.pick(i); }
+                act(a) => { root.act(i, a); }
+            }
+            Rectangle { height: 13px; Rectangle { x: 14px; y: 6px; width: parent.width - 28px; height: 1px; background: P.border; } }
+            Line { label: "Add music"; icon: Icons.plus; clicked => { root.adding = true; } }
+        }
+        add-page := VerticalLayout {
+            visible: root.adding;
+            width: parent.width;
+            height: self.preferred-height;
+            HorizontalLayout {
+                height: 46px;
+                spacing: 4px;
+                IconButton { width: 40px; height: 40px; icon: Icons.back; tip: "Back"; clicked => { root.adding = false; } }
+                Text { text: "Add music"; font-size: 16px; font-weight: 600; color: P.text; vertical-alignment: center; }
+            }
+            Line { label: "A folder"; sub: "Your own files, watched for changes"; dot: 3; clicked => { root.add("folder"); } }
+            Line { label: "Plex"; sub: "Sign in with a code"; dot: 3; clicked => { root.add("plex"); } }
+            Line { label: "Plex, by hand"; sub: "Its address and a token"; dot: 3; clicked => { root.add("plex-hand"); } }
+            Line { label: "Navidrome or Ampache"; sub: "And Gonic, Airsonic, other Subsonic servers"; dot: 3; clicked => { root.add("server"); } }
+            Line { label: "DLNA"; sub: "Jellyfin, a NAS and others on your network"; dot: 3; clicked => { root.add("dlna"); } }
+            Line { label: "Icecast"; sub: "A server's live streams"; dot: 3; clicked => { root.add("icecast"); } }
+            Line { label: "Radio station"; sub: "One stream, by its address"; dot: 3; clicked => { root.add("station"); } }
+            Line { label: "Podcast"; sub: "By its feed's address"; dot: 3; clicked => { root.add("podcast"); } }
+        }
+    }
+}

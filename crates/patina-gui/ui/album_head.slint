@@ -1,0 +1,115 @@
+// An album's page in the Library layout: its cover, its name, and what can
+// be done with all of it.
+
+import { IconButton, PeekArea } from "controls.slint";
+import { Cover, CoverMenu } from "cover.slint";
+import { PageActions, Word } from "room_words.slint";
+import { FilledIcon, Icons, P, Tint } from "theme.slint";
+import { Hero } from "types.slint";
+
+export component AlbumHead inherits HorizontalLayout {
+    in property <Hero> hero;
+    in property <length> side: 232px;
+    in property <bool> small;
+    in property <[string]> actions;
+    in property <[string]> labels;
+    in property <[string]> more;
+    in property <[string]> more-labels;
+    callback act(string);
+    callback cover(string);
+    callback rate(int);
+    callback fav;
+    spacing: root.small ? 16px : 30px;
+    padding-bottom: 18px;
+    // No taller than the cover, or the words when they need more: the
+    // name sits by the cover's foot.
+    max-height: max(root.side, words.preferred-height) + 18px;
+    VerticalLayout {
+        alignment: start;
+        Cover {
+            width: root.side;
+            height: root.side;
+            art: root.hero.art;
+            has-art: root.hero.has-art;
+            radius: 12px;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: P.shadow;
+            CoverMenu { width: parent.width; height: parent.height; act(a) => { root.cover(a); } }
+        }
+    }
+    words := VerticalLayout {
+        alignment: end;
+        spacing: 5px;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        name := Text {
+            text: root.hero.title;
+            font-family: P.serif;
+            font-weight: P.kawaii ? 900 : 700;
+            font-size: root.small ? 24px : 42px;
+            // A long name goes on to a second line before it's cut.
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: root.small ? 66px : 114px;
+            color: P.text;
+        }
+        by := Text { text: root.hero.sub; font-size: root.small ? 15px : 18px; color: P.text; overflow: elide; PeekArea { full: by.text; cut: by.preferred-width > by.width + 0.5px; } }
+        facts := Text { text: root.hero.meta; font-size: root.small ? 12.5px : 14px; color: P.muted; overflow: elide; PeekArea { full: facts.text; cut: facts.preferred-width > facts.width + 0.5px; } }
+        Rectangle { height: 3px; }
+        HorizontalLayout {
+            spacing: root.small ? 0px : 4px;
+            alignment: start;
+            // The label is there on the page's main button.
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: pr.preferred-width + 40px;
+                height: 44px;
+                border-radius: 22px;
+                background: pta.has-hover ? Tint.hover : Tint.accent;
+                accessible-role: button;
+                accessible-label: "Play";
+                accessible-action-default => { root.act("play"); }
+                pr := HorizontalLayout {
+                    x: 18px;
+                    width: self.preferred-width;
+                    spacing: 8px;
+                    Rectangle { width: 16px; FilledIcon { y: (parent.height - self.height) / 2; d: Icons.play; size: 16px; fill: Tint.on-accent; } }
+                    Text { text: "Play"; font-size: 15px; font-weight: 600; color: Tint.on-accent; vertical-alignment: center; }
+                }
+                pta := TouchArea { mouse-cursor: pointer; clicked => { root.act("play"); } }
+            }
+            Rectangle { width: root.small ? 0px : 6px; }
+            PageActions {
+                actions: root.actions;
+                labels: root.labels;
+                more: root.more;
+                more-labels: root.more-labels;
+                act(a) => { root.act(a); }
+            }
+            if root.hero.fav >= 0: IconButton {
+                y: (parent.height - self.height) / 2;
+                width: 40px;
+                height: 40px;
+                icon: Icons.star;
+                icon-size: 19px;
+                filled: root.hero.fav == 1;
+                active: root.hero.fav == 1;
+                tint: Tint.accent;
+                tip: root.hero.fav == 1 ? "In Favorites" : "Add to Favorites";
+                clicked => { root.fav(); }
+            }
+            if root.hero.rating >= 0 && !root.small: HorizontalLayout {
+                padding-left: 10px;
+                for n in [1, 2, 3, 4, 5]: Text {
+                    width: 22px;
+                    text: n <= root.hero.rating ? "★" : "☆";
+                    font-size: 18px;
+                    vertical-alignment: center;
+                    color: n <= root.hero.rating ? Tint.accent : (sta.has-hover ? P.text : P.muted);
+                    sta := TouchArea { mouse-cursor: pointer; clicked => { root.rate(n == root.hero.rating ? 0 : n); } }
+                }
+            }
+        }
+    }
+}

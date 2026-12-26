@@ -58,7 +58,12 @@ export global P {
         // OLED
         { bg: #000000, surface: #000000, raised: #121212, border: #1f1f1f, text: #f2f2f2, muted: #8a8a8a, verdigris: #6aa8ff, verdigris-dim: #1d3354, copper: #f0a868, copper-dim: #3d2a18, wave: #333333, on-accent: #000000, playing-bg: #6aa8ff1a, accent-text: #7ab2ff, hover: #0d0d0d, sel-idle: #0a0a0a, accent-hover: #85b8ff, chip-hover: #1a1a1a, accent-edge: transparent, scrim: #000000d9, shadow: #00000000, mint: #5cc4a8, butter: #e5c15a, dots: #0d0d0d },
     ];
-    property <Palette> c: theme == 6 ? system : all[theme];
+    // The theme's own colors, and the ones made from them and the cover
+    // playing, which the Library and Record Wall layouts use (from Rust).
+    out property <Palette> own: theme == 6 ? system : all[theme];
+    in property <Palette> cover;
+    in property <bool> from-cover;
+    property <Palette> c: from-cover ? cover : own;
 
     out property <color> bg: c.bg;
     out property <color> surface: c.surface;
@@ -130,6 +135,13 @@ export global Ui {
     }
     // The window's height, and what the system bars cover of it, for
     // popups that have to fit inside it.
+    // How the window is laid out: 0 Classic, 1 Library, 2 Record Wall. The
+    // rows and tiles are bigger in the two newer ones.
+    in-out property <int> look;
+    out property <bool> airy: root.look != 0;
+    out property <length> row-h: root.look == 2 ? 56px : (root.airy ? 48px : 40px);
+    // A tile's text, under its cover.
+    out property <length> tile-text: root.airy ? 60px : 44px;
     in-out property <length> win-h: 860px;
     in-out property <length> inset-top: 0px;
     in-out property <length> inset-bottom: 0px;
@@ -233,6 +245,8 @@ export global Icons {
     // An i in a circle: a song's or an album's details.
     out property <string> info: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7.5v.5";
     out property <string> star: "M12 3l2.7 5.6 6.1 .9 -4.4 4.3 1 6.1 -5.4 -2.9 -5.4 2.9 1 -6.1 -4.4 -4.3 6.1 -.9z";
+    // An arrow going round: look again.
+    out property <string> refresh: "M20 11a8 8 0 1 0 -2.3 6.3M20 5v6h-6";
     out property <string> plus: "M12 5v14M5 12h14";
     out property <string> close: "M6 6l12 12M18 6L6 18";
     // A door, and out of it.
@@ -276,6 +290,15 @@ export global Icons {
 // The cover's own color for the transport and Now Playing, when Settings
 // turns that on; the theme's accent otherwise. Rust picks it from the
 // cover playing.
+// The ground and text of what floats over the Record Wall. They stay as
+// they are while an open album turns the rest to its cover's color.
+export global WallInk {
+    in property <color> ground: #0c0d0e;
+    in property <color> text: #ffffff;
+    in property <color> muted: #a5abae;
+    in property <color> accent: #ffffff;
+}
+
 export global Tint {
     in property <bool> on;
     in property <color> c;

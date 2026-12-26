@@ -12,6 +12,10 @@ export component SeekWave inherits Rectangle {
     // Where the song is, 0 to 1.
     in property <float> value;
     in property <bool> enabled: true;
+    // On a ground of its own, the Record Wall's player has its own colors.
+    in property <color> fill: Tint.accent;
+    in property <color> rest: root.bars.length == 0 ? P.wave : P.muted.with-alpha(0.45);
+    in property <color> mark: P.text;
     callback changed(float);
     property <float> drag;
     property <bool> dragging;
@@ -24,7 +28,9 @@ export component SeekWave inherits Rectangle {
         width: parent.width;
         height: min(28px, parent.height);
         label: "Seek";
-        fill: Tint.accent;
+        fill: root.fill;
+        rest: root.rest;
+        knob-color: root.mark;
         value: root.value;
         enabled: root.enabled;
         show-knob: true;
@@ -42,14 +48,14 @@ export component SeekWave inherits Rectangle {
             height: max(2px, b * parent.height * parent.up);
             y: (parent.height - self.height) / 2;
             border-radius: self.width / 2;
-            background: (i + 0.5) / root.bars.length < root.shown ? Tint.accent : P.muted.with-alpha(0.45);
+            background: (i + 0.5) / root.bars.length < root.shown ? root.fill : root.rest;
         }
         // Where it is, over the bars.
         Rectangle {
             x: clamp(parent.width * root.shown - 1px, 0px, parent.width - 2px);
             width: 2px;
             border-radius: 1px;
-            background: P.text;
+            background: root.mark;
         }
         ta := TouchArea {
             mouse-cursor: root.enabled ? pointer : default;

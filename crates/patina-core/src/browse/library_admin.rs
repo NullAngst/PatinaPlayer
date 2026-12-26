@@ -3,6 +3,13 @@
 use super::*;
 
 impl Browser {
+    /// Each folder and server the library has songs from, and how many.
+    /// Empty for another player's, which keeps its library there.
+    pub fn source_rows(&self) -> Vec<crate::library::SourceRow> {
+        let lib = self.lib.as_ref();
+        lib.and_then(|l| l.sources().ok()).unwrap_or_default()
+    }
+
     pub fn rescan(&mut self) {
         far!(self, Rescan {});
         if let Some(svc) = &self.service {

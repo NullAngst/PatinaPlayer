@@ -10,15 +10,16 @@ impl State {
             Section::Folders | Section::Artists | Section::Albums
         ));
         let (layout, cols, acts) = self.chrome();
+        // Where an album was opened from, for the Record Wall.
+        let (was, at) = (ui.get_layout(), ui.get_selected());
         ui.set_layout(layout);
+        ui.set_here(ss(match self.b.section {
+            Section::Queue => "Up next",
+            s => s.label(),
+        }));
+        let (acts, more) = self.split_actions(acts);
         set_strings(&self.actions, acts.iter().map(|(a, _)| ss(a)));
         set_strings(&self.action_labels, acts.iter().map(|(_, l)| ss(l)));
-        // Three fit on a phone; past that, two and the "…" menu.
-        let more = if acts.len() > 3 {
-            &acts[2..]
-        } else {
-            &acts[acts.len()..]
-        };
         set_strings(&self.more_actions, more.iter().map(|(a, _)| ss(a)));
         set_strings(&self.more_labels, more.iter().map(|(_, l)| ss(l)));
         set_strings(&self.crumbs, self.b.crumbs().iter().map(ss));
@@ -34,6 +35,7 @@ impl State {
             empty.push_str("  (´・ω・`)");
         }
         ui.set_empty_text(ss(empty));
+        ui.set_no_music(self.no_music());
         ui.set_album_tracks(self.b.in_playlist().is_none());
         ui.set_hearted_open(self.b.in_playlist() == Some(HEARTED));
         self.sync_eq_panel(ui);
@@ -54,6 +56,10 @@ impl State {
         let level_changed = key != self.level_key;
         if level_changed {
             self.keep_scroll(ui);
+            // The lyrics are a page there, and this is another one.
+            if !self.classic() && !self.level_key.is_empty() {
+                self.b.lyrics_hide();
+            }
         }
         self.level_key = key;
         // Leaving a search (for one of its results, or back out of it)
@@ -208,13 +214,14 @@ impl State {
                 // The rows' whole height, for views where the page scrolls
                 // as one (the Amp and EQ panels on a phone). Matches
                 // ListRow's heights.
+                let row_h = ui.global::<Ui>().get_row_h();
                 let rows_h: f32 = rows
                     .iter()
                     .map(|r| match r.kind {
                         9 => 34.0,
                         12 => 54.0,
                         19 => 50.0,
-                        _ => 40.0,
+                        _ => row_h,
                     })
                     .sum();
                 if library_view && rows.len() >= CACHE_ROWS {
@@ -343,21 +350,27 @@ impl State {
         }));
         let mut rows = rows;
         let shown = self.row_ranges(ui, rows.len());
+        let size = self.row_art_size(ui);
         for r in &shown {
             for i in r.clone() {
                 if let Some(req) = row_art[i].clone() {
-                    match self.art.get(req.clone(), THUMB) {
+                    match self.art.get(req.clone(), size) {
                         Some(img) => {
                             rows[i].art = img;
                             rows[i].has_art = true;
                         }
-                        None => rows[i].wait = self.art.loading(&req, THUMB),
+                        None => rows[i].wait = self.art.loading(&req, size),
                     }
                 }
             }
         }
         self.row_shown = shown;
-        self.row_art = row_art;
+        let before = std::mem::replace(&mut self.row_art, row_art);
+        if level_changed && was == 1 && self.on_wall() {
+            // An album opened from the wall leaves it in sight, and its
+            // covers may still be on their way.
+            self.wall_art = before;
+        }
         ui.set_rows_height(rows_h);
         update_rows(&self.rows, rows);
         let sel_ok = items
@@ -410,7 +423,10 @@ impl State {
             }),
             _ => None,
         };
-        ui.set_hero(hero.unwrap_or_default());
+        let hero = hero.unwrap_or_default();
+        let word = hero.title.split_whitespace().map(|w| w.chars().count());
+        ui.set_hero_word(word.max().unwrap_or(0) as i32);
+        ui.set_hero(hero);
         if level_changed {
             // Back to a view seen before: where it was. Opened from the
             // sidebar, or new: the top.
@@ -426,6 +442,7 @@ impl State {
             // menu) shows where it went, rather than leaving Now Playing
             // over it.
             ui.set_np_open(false);
+            self.sync_wall_open(ui, was, at);
         }
     }
 

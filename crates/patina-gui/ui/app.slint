@@ -1,6 +1,7 @@
-// PatinaPlayer desktop UI. Layout follows the design mockup: sidebar,
-// header with back/forward and search, the open view, an optional queue
-// panel, and the bottom bar. All state and every action lives in Rust
+// PatinaPlayer's window. The Classic layout is a sidebar, a header with
+// back, forward and search, the open view, an optional queue panel, and the
+// bottom bar. The Library layout has the player down the left instead, and
+// tabs and words over the view (room_*.slint). All state and every action lives in Rust
 // (patina-core's Browser); this file only draws and forwards input.
 
 import "fonts/Inter-Regular.otf";
@@ -17,7 +18,7 @@ import "fonts/ZenMaruGothic-Black.ttf";
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
-import { SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+import { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
 import { Cover, Wash, PanelGround, CoverMenu } from "cover.slint";
 import { SpeedMenu, Bar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
@@ -27,6 +28,12 @@ import { AlbumTile } from "album_tile.slint";
 import { QueueLine, SelBar } from "queue.slint";
 import { NowPlayingPage } from "now_playing.slint";
 import { MiniPlayer } from "mini_player.slint";
+import { Word, RoomTabs, RoomTitle } from "room_words.slint";
+import { RoomBar } from "room_bar.slint";
+import { AlbumHead } from "album_head.slint";
+import { SourceButton, SourceMenu } from "source_menu.slint";
+import { PlacesMenu } from "places_menu.slint";
+import { WallBar, WallHead, WallPlaces, WallPlan, WallSpot } from "wall.slint";
 import { DriveView } from "drive.slint";
 import { AmpPanel } from "amp_panel.slint";
 import { EqPanel } from "eq_panel.slint";
@@ -38,8 +45,8 @@ import { Crossing } from "crossing.slint";
 import { VolumePopup } from "volume.slint";
 import { LyricsLines } from "lyrics.slint";
 
-export { Palette, P, Ui, Tint, Icons } from "theme.slint";
-export { SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+export { Palette, P, Ui, Tint, WallInk, Icons } from "theme.slint";
+export { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
     in property <string> app-title: "PatinaPlayer";
@@ -66,9 +73,46 @@ export component AppWindow inherits Window {
     changed width => { self.win-w = self.width; }
     changed height => { self.win-h = self.height; }
     changed win-h => { Ui.win-h = self.win-h; }
+    // How it's laid out: 0 Classic, 1 Library, 2 Record Wall.
+    in property <int> look: 0;
+    changed look => { Ui.look = self.look; self.menu = 0; }
+    property <bool> classic: root.look == 0;
+    // Library: the player beside the page, or along the bottom when the
+    // window is narrow or taller than it's wide.
+    property <bool> room: root.look == 1;
+    // Record Wall: the covers edge to edge, the player floating over them.
+    property <bool> wall: root.look == 2;
+    // An album was opened from the wall: it shows over it, in its cover's
+    // color, with the cover it came from in the strip left at the top.
+    in property <bool> wall-open;
+    property <length> strip: root.wall-open ? min(grid.cell, clamp(root.win-h * 0.22, 80px, 230px)) : 0px;
+    property <bool> wall-split: root.wall && root.hero.show && root.win-w >= 1000px;
+    // The section's name, and how long the album's longest word is, which
+    // its name has to fit.
+    in property <string> here;
+    in property <int> hero-word;
+    property <bool> wall-search: root.wall && (root.searching || root.search-text != "");
+    // Room the floating player takes at the foot of every page.
+    property <length> wall-foot: root.short-bar ? 10px : 20px;
+    property <length> wall-gap: root.wall ? wall-bar-h + root.wall-foot + 14px : 0px;
+    property <length> wall-bar-h: 88px;
+    // The wall's rows on screen, for Rust to have those covers ready.
+    out property <int> wall-top: floor(-grid.content-y / grid.cell);
+    out property <int> wall-rows: ceil(grid.height / grid.cell) + 1;
+    // How many tiles the grid has, also while an album is open over it.
+    in property <int> grid-total;
+    // Put the tile an album was opened from right over it.
+    public function wall-show(i: int) {
+        grid.content-y = min(0px, root.strip - (WallPlan.at(i, grid.cols).row + WallPlan.at(i, grid.cols).size) * grid.cell);
+    }
+    property <bool> beside: root.room && root.win-w >= 720px && root.win-w > root.win-h * 0.95;
+    property <bool> stacked: root.room && !root.beside;
+    property <length> player-w: root.beside ? clamp(root.win-w * 0.35, 290px, 500px) : 0px;
+    // The page's own width, which is what its parts have to fit.
+    property <length> page-w: root.win-w - root.player-w;
     // Size tiers, widest first.
     // compact: the bottom bar drops the format badge and output chip.
-    out property <bool> compact: win-w < 1180px;
+    out property <bool> compact: !root.classic ? root.page-w < 700px : win-w < 1180px;
     // narrow: the sidebar folds to icons, unless a setting says otherwise.
     out property <bool> narrow: win-w < 1000px;
     // The sidebar setting for each way the screen is held: 0 by width (as
@@ -78,27 +122,28 @@ export component AppWindow inherits Window {
     out property <bool> landscape: win-w >= win-h;
     property <int> side-mode: landscape ? side-land : side-port;
     // Folded to icons, by width or by choice.
-    out property <bool> side-folded: side-mode == 2 || (side-mode == 0 && narrow && !tiny);
+    out property <bool> side-folded: root.classic && (side-mode == 2 || (side-mode == 0 && narrow && !tiny));
     // A drawer behind the menu button: a tiny window, unless the sidebar
     // is set to stay folded, which keeps the icons on screen.
-    out property <bool> drawer: tiny && side-mode != 2;
+    out property <bool> drawer: root.classic && tiny && side-mode != 2;
     // The fold button: fold (true) or expand, for this way of holding it.
     callback side-fold(bool, bool);
     // tight: the bottom bar takes two rows, view buttons go under the title.
     // (The bar also goes to two rows by itself when one won't fit.)
-    out property <bool> tight: win-w < 820px;
+    out property <bool> tight: !root.classic ? root.page-w < 600px : win-w < 820px;
     // tiny: the sidebar becomes a drawer, side panels cover the view.
     out property <bool> tiny: win-w < 600px;
     // short: a smaller album header.
     property <bool> short: win-h < 700px;
     in-out property <bool> drawer-open: false;
-    property <length> side-w: drawer ? 0px : (side-folded ? 64px : 228px);
-    property <length> bar-h: bar.two-row ? 132px : 84px;
+    property <length> side-w: !root.classic ? root.player-w : drawer ? 0px : (side-folded ? 64px : 228px);
+    property <length> bar-h: root.classic ? (bar.two-row ? 132px : 84px) : (root.stacked ? (root.short-bar ? 118px : 164px) : 0px);
+    property <bool> short-bar: root.win-h < 520px;
     // The side panel: lyrics, info and the queue share one place on the
     // right, as tabs when more than one is open. The Mini Player has the
     // lyrics and the queue in tabs of its own.
-    property <bool> side-lyrics: root.lyrics-open && !root.mini-view;
-    property <bool> side-queue: root.queue-panel && !root.mini-view;
+    property <bool> side-lyrics: root.lyrics-open && !root.mini-view && root.classic;
+    property <bool> side-queue: root.queue-panel && !root.mini-view && root.classic;
     property <length> lyrics-w: tiny ? 0px : clamp(win-w * 0.3, 240px, 340px);
     property <int> side-count: (side-lyrics ? 1 : 0) + (info-open ? 1 : 0) + (side-queue ? 1 : 0);
     // The tab last picked or opened: 0 lyrics, 1 info, 2 queue.
@@ -112,6 +157,64 @@ export component AppWindow inherits Window {
     changed lyrics-open => { if self.lyrics-open { self.side-tab = 0; } }
     changed info-open => { if self.info-open { self.side-tab = 1; } }
     changed queue-panel => { if self.queue-panel { self.side-tab = 2; } }
+    // The Library layout's tabs: the lyrics and the queue are pages there.
+    property <bool> page-lyrics: !root.classic && root.lyrics-open && !root.np-open;
+    property <int> room-tab: root.page-lyrics ? 2 : (root.layout == 2 ? 1 : 0);
+    callback go-tab(int);
+    // Its menus: 0 none, 1 the sources, 2 the places behind the dots.
+    in-out property <int> menu;
+    in-out property <bool> adding;
+    in property <[Place]> words;
+    in property <[Place]> places;
+    // The open section is one of the words.
+    in property <bool> at-word;
+    // Where Back goes, by name; empty at the top.
+    in property <string> up-to;
+    in property <[SourceRow]> sources;
+    in property <int> scope-dot;
+    // The library is empty: its pages offer to add some.
+    in property <bool> no-music;
+    function add-music() {
+        self.open-sources();
+        self.menu = 1;
+        self.adding = true;
+        keys.focus();
+    }
+    property <SoundFacts> sound: {
+        eq: root.eq-lit,
+        amp: root.amp-lit,
+        output: root.output-label,
+        bp: root.bp-badge,
+        level: root.level-label,
+        limit: root.limit-label,
+        resample: root.resample-label,
+    };
+    callback open-sources;
+    callback source-pick(int);
+    callback source-act(int, string);
+    callback source-add(string);
+    callback place-go(int);
+    callback place-act(int, string);
+    function toggle-menu(m: int) {
+        self.adding = false;
+        if self.menu == m { self.menu = 0; } else { if m == 1 { self.open-sources(); } self.menu = m; }
+        keys.focus();
+    }
+    function sound-do(a: string) {
+        if a == "eq" { self.eq-chip(); }
+        else if a == "amp" { self.amp-chip(); }
+        else if a == "output" { self.output-clicked(); }
+        else if a == "bp" { self.bp-clicked(); }
+        else if a == "level" { self.level-clicked(); }
+        keys.focus();
+    }
+    // Room over the Library layout's tabs, on a window that has some.
+    property <length> head-pad: !root.room || root.tight || root.short ? 0px : 18px;
+    // The last thing done was with a key, so the tile it would act on is
+    // marked.
+    property <bool> by-key;
+    // A phone's search box is only its icon until it's tapped.
+    property <bool> searching;
     // The panel buttons: open it, or bring it to the front when it's open
     // behind another tab, or close it when it's the one showing.
     function lyrics-button() {
@@ -123,7 +226,7 @@ export component AppWindow inherits Window {
     function info-button() {
         if self.info-open && self.side-shown != 1 { self.side-tab = 1; } else { self.np-info(); }
     }
-    property <length> pad: tight ? 16px : 32px;
+    property <length> pad: root.wall ? (root.tight ? 18px : 56px) : root.room ? (root.tight ? 16px : (root.compact ? 28px : 48px)) : (tight ? 16px : 32px);
     // A panel over the list on a phone or narrow window: the whole view
     // scrolls as one page, list and all.
     property <bool> page-scroll: (amp-panel || eq-panel) && (Ui.touch || tight);
@@ -131,7 +234,7 @@ export component AppWindow inherits Window {
     // the lists still run to the bottom, under it, but their last row (or
     // the grid's end) carries this much room below it, so the last ones
     // can be scrolled out from under the bar and still be tapped.
-    property <length> sel-gap: (layout != 2 && (marked-count > 0 || marking)) || (layout == 2 && (queue-marked-count > 0 || queue-marking)) ? 80px : 0px;
+    property <length> sel-gap: (layout != 2 && (marked-count > 0 || marking)) || (layout == 2 && (queue-marked-count > 0 || queue-marking)) ? 80px + root.wall-gap : root.wall-gap;
     // Roughly the list's width, for the column header's choices.
     property <length> list-w: win-w - side-w - (side-count > 0 ? lyrics-w : 0px) - 2 * pad;
     // The sidebar's hover label while it's folded to icons.
@@ -161,7 +264,7 @@ export component AppWindow inherits Window {
     in property <[int]> scrub-rows;
     callback scrub-tick;
     property <bool> scrub-shown: root.scrub-letters.length > 0 && !root.np-open && (root.layout == 0 || root.layout == 1)
-        && !root.eq-panel && !root.amp-panel;
+        && !root.eq-panel && !root.amp-panel && !root.page-lyrics && !(root.wall && root.layout == 1);
     callback recent-search(string);
     callback clear-recent;
     property <bool> recent-shown: !root.native-text && search-input.has-focus && root.search-text == ""
@@ -234,11 +337,11 @@ export component AppWindow inherits Window {
     // Queue (as a view and as the side panel)
     in property <[QueueRow]> queue;
     // What's scrolled into view, so Rust loads covers only for those rows.
-    out property <int> list-first: floor(-list.content-y / 40px);
+    out property <int> list-first: floor(-list.content-y / Ui.row-h);
     out property <int> list-count: ceil(list.visible-height / 34px) + 1;
     out property <int> grid-cols: grid.cols;
-    out property <int> grid-first: floor(-grid.content-y / (grid.cell + 44px)) * grid.cols;
-    out property <int> grid-count: (ceil(grid.height / (grid.cell + 44px)) + 1) * grid.cols;
+    out property <int> grid-first: floor(-grid.content-y / (grid.cell + Ui.tile-text)) * grid.cols;
+    out property <int> grid-count: (ceil(grid.height / (grid.cell + Ui.tile-text)) + 1) * grid.cols;
     out property <int> qlist-first: floor(-qlist.content-y / 52px);
     out property <int> qlist-count: ceil(qlist.visible-height / 52px) + 1;
     in-out property <length> panel-scroll;
@@ -345,13 +448,13 @@ export component AppWindow inherits Window {
     in property <bool> np-has-blur;
     in property <int> backdrop: 0;
     in property <float> backdrop-strength: 0.6;
-    property <bool> wash-np: root.backdrop >= 1 && root.np-has-blur;
-    property <bool> wash-all: root.backdrop == 2 && root.np-has-blur;
+    property <bool> wash-np: (root.backdrop >= 1 || !root.classic) && root.np-has-blur;
+    property <bool> wash-all: ((root.backdrop == 2 && !root.wall) || root.room) && root.np-has-blur;
     // The Mini Player: Now Playing over the whole window, with nothing
     // around it. Picked with its button, and what a small window and a
     // phone have for Now Playing anyway.
     in-out property <bool> mini;
-    out property <bool> mini-view: root.np-open && (root.mini || root.tiny);
+    out property <bool> mini-view: root.np-open && (root.mini || root.tiny || !root.classic);
     changed np-open => { if !self.np-open { self.mini = false; } }
     public function mini-open() {
         root.np-open = true;
@@ -360,7 +463,7 @@ export component AppWindow inherits Window {
     // Out of it: to Now Playing's page, or, where that's this too, to
     // the page before it.
     public function mini-close() {
-        if !root.mini || root.tiny { root.np-open = false; }
+        if !root.mini || root.tiny || !root.classic { root.np-open = false; }
         root.mini = false;
     }
     function mini-do(a: string) {
@@ -374,6 +477,7 @@ export component AppWindow inherits Window {
         else if a == "cast" { root.cast-clicked(); }
         else if a == "info" { root.info-button(); }
         else if a == "vis" { root.vis-next(); }
+        else if a == "mini" { root.mini-open(); }
         else if a == "exit" || a == "close" { root.mini-close(); }
         keys.focus();
     }
@@ -393,7 +497,12 @@ export component AppWindow inherits Window {
     out property <int> mini-first: floor(-root.mini-scroll / root.mini-row);
     out property <int> mini-count: root.mini-listing && root.mini-tab != 2 ? ceil(root.win-h / root.mini-row) + 1 : 0;
     // The song's waveform: how many bars there's room for, and those.
-    out property <int> wave-columns: root.mini-view ? root.mini-columns : 0;
+    out property <int> wave-columns: root.mini-view ? root.mini-columns : (root.classic ? 0 : root.room-columns);
+    property <int> room-columns;
+    // The player's own words (the format, the album) are on screen.
+    // A cover the visualizer can be drawn over is on screen.
+    out property <bool> cover-shown: root.np-open || root.beside;
+    out property <bool> song-shown: root.mini-view || !root.classic;
     in property <[float]> wave-bars;
     in property <string> np-album-line;
     in property <string> np-codec;
@@ -427,7 +536,7 @@ export component AppWindow inherits Window {
     in property <bool> has-track;
     in property <float> position;
     // How wide the seek bar is, at most, whichever one shows.
-    out property <length> seek-w: root.drive ? root.width : (root.mini-view ? min(root.width, 500px) : bar.seek-w);
+    out property <length> seek-w: root.drive ? root.width : (root.song-shown ? min(root.width, 500px) : bar.seek-w);
     in property <string> elapsed;
     in property <string> remaining;
     in property <string> badge;
@@ -632,14 +741,21 @@ export component AppWindow inherits Window {
     callback key(string, bool, bool, bool) -> bool;
 
     public function focus-root() { keys.focus(); }
-    public function focus-search() { search-input.focus(); search-input.select-all(); }
+    public function focus-search() { self.searching = true; search-input.focus(); search-input.select-all(); }
     public function scroll-to(index: int) {
         if layout == 0 {
-            if index * 40px < list.content-y * -1 {
-                list.content-y = -index * 40px;
-            } else if (index + 1) * 40px > -list.content-y + list.visible-height {
-                list.content-y = -((index + 1) * 40px - list.visible-height);
+            if index * Ui.row-h < list.content-y * -1 {
+                list.content-y = -index * Ui.row-h;
+            } else if (index + 1) * Ui.row-h > -list.content-y + list.visible-height {
+                list.content-y = -((index + 1) * Ui.row-h - list.visible-height);
             }
+        }
+        if layout == 1 {
+            // A tile's top and foot, and the part of the grid on screen
+            // above the Record Wall's player.
+            grid.show(
+                root.wall ? WallPlan.at(index, grid.cols).row * grid.cell : floor(index / grid.cols) * (grid.cell + Ui.tile-text),
+                root.wall ? WallPlan.at(index, grid.cols).size * grid.cell : grid.cell + Ui.tile-text);
         }
         if layout == 2 {
             if index * 52px < qlist.content-y * -1 {
@@ -662,10 +778,10 @@ export component AppWindow inherits Window {
     // Scroll so a row is at the top, as far as the list goes.
     function jump-to-row(i: int) {
         if root.layout == 0 {
-            list.content-y = -min(i * 40px, max(0px, list.content-height - list.visible-height));
+            list.content-y = -min(i * Ui.row-h, max(0px, list.content-height - list.visible-height));
         }
         if root.layout == 1 {
-            grid.content-y = -min(floor(i / grid.cols) * (grid.cell + 44px), max(0px, grid.content-height - grid.height));
+            grid.content-y = -min(floor(i / grid.cols) * (grid.cell + Ui.tile-text), max(0px, grid.content-height - grid.height));
         }
     }
     public function scroll-top() {
@@ -690,6 +806,7 @@ export component AppWindow inherits Window {
         height: parent.height;
         art: root.np-blur;
         strength: root.backdrop-strength;
+        even: root.room;
     }
 
     // Phones draw under the status and navigation bars: keep everything
@@ -727,6 +844,10 @@ export component AppWindow inherits Window {
                 root.volume-open = false;
                 return accept;
             }
+            if (e.text == Key.Back || e.text == Key.Escape) && root.menu != 0 {
+                if root.adding { root.adding = false; } else { root.menu = 0; }
+                return accept;
+            }
             if (e.text == Key.Back || e.text == Key.Escape) && root.sheet-open {
                 root.sheet-open = false;
                 return accept;
@@ -751,9 +872,17 @@ export component AppWindow inherits Window {
                 root.np-open = false;
                 return accept;
             }
+            if (e.text == Key.Back || e.text == Key.Escape) && root.page-lyrics {
+                root.lyrics-clicked();
+                return accept;
+            }
             if e.text == Key.Back && root.tiny && root.side-shown == 0 {
                 root.lyrics-clicked();
                 return accept;
+            }
+            // Only keys that move the pick put a ring around it.
+            if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.PageUp || e.text == Key.PageDown || e.text == Key.Home || e.text == Key.End {
+                root.by-key = true;
             }
             if root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt) {
                 return accept;
@@ -774,16 +903,55 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     // Header: back, forward, search
                     Rectangle {
-                        height: 61px;
+                        height: root.classic ? 61px : (root.wall ? (root.wall-search ? 92px : 0px) : (root.tight || root.short ? 56px : 78px));
+                        clip: root.wall;
                         Rectangle {
+                            visible: root.classic;
                             y: parent.height - 1px;
                             height: 1px;
                             background: P.border;
                         }
                         HorizontalLayout {
-                            padding-left: root.tight ? 12px : 24px;
-                            padding-right: root.tight ? 12px : 24px;
-                            spacing: root.tiny ? 4px : 8px;
+                            padding-left: root.classic ? (root.tight ? 12px : 24px) : root.pad;
+                            padding-right: root.classic ? (root.tight ? 12px : 24px) : (root.tight ? 6px : root.pad - 11px);
+                            padding-top: root.head-pad;
+                            spacing: root.tiny ? 4px : (root.classic ? 8px : 14px);
+                            if root.beside: RoomTabs {
+                                height: 44px;
+                                y: (parent.height + root.head-pad - self.height) / 2;
+                                shown: root.room-tab;
+                                go(i) => { root.go-tab(i); keys.focus(); }
+                            }
+                            // On a phone the page's name goes up here, with
+                            // the way back beside it.
+                            if root.stacked && root.can-back && !root.searching: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                width: 40px;
+                                height: 40px;
+                                icon-size: 22px;
+                                icon: Icons.back;
+                                tip: "Back";
+                                clicked => { root.back(); keys.focus(); }
+                            }
+                            if root.stacked && !root.searching: Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: root.page-lyrics ? "Lyrics" : (root.layout == 2 ? "Up next" : (root.hero.show ? "" : root.view-title));
+                                font-family: P.serif;
+                                font-weight: P.kawaii ? 900 : 700;
+                                font-size: 27px;
+                                color: P.text;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                            if root.beside: Rectangle { horizontal-stretch: 1; }
+                            if root.room && !(root.stacked && root.searching): SourceButton {
+                                y: (parent.height + root.head-pad - self.height) / 2;
+                                label: root.scope-label;
+                                dot: root.scope-dot;
+                                icon-only: root.tight;
+                                clicked => { root.toggle-menu(1); }
+                            }
                             // Tiny window: the sidebar opens as a drawer.
                             if root.drawer: IconButton {
                                 y: (parent.height - self.height) / 2;
@@ -792,14 +960,14 @@ export component AppWindow inherits Window {
                                 active: root.drawer-open;
                                 clicked => { root.drawer-open = !root.drawer-open; keys.focus(); }
                             }
-                            IconButton {
+                            if root.classic: IconButton {
                                 y: (parent.height - self.height) / 2;
                                 icon: Icons.back;
                                 tip: "Back";
                                 enabled: root.can-back || root.np-open;
                                 clicked => { root.back(); keys.focus(); }
                             }
-                            IconButton {
+                            if root.classic: IconButton {
                                 y: (parent.height - self.height) / 2;
                                 icon: Icons.forward;
                                 tip: "Forward";
@@ -807,23 +975,27 @@ export component AppWindow inherits Window {
                                 clicked => { root.forward(); keys.focus(); }
                             }
                             sbox := Rectangle {
-                                horizontal-stretch: 1;
-                                min-width: 100px;
-                                preferred-width: 480px;
-                                max-width: 480px;
-                                height: 36px;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: 6px * P.round;
-                                border-width: 1px;
+                                // The Library layout has no box around it, and
+                                // on a phone only its icon until it's tapped.
+                                property <bool> shut: root.stacked && !root.searching;
+                                horizontal-stretch: root.beside || self.shut ? 0 : 1;
+                                min-width: self.shut ? 40px : 100px;
+                                preferred-width: self.shut ? 40px : (root.beside ? (root.compact ? 130px : 210px) : 480px);
+                                max-width: self.shut ? 40px : (root.classic ? 480px : (root.beside ? 210px : 4000px));
+                                height: root.classic ? 36px : (root.wall ? 60px : 40px);
+                                y: (parent.height + root.head-pad - self.height) / 2;
+                                border-radius: root.classic ? 6px * P.round : self.height / 2;
+                                border-width: root.classic ? 1px : 0px;
                                 border-color: search-input.has-focus ? P.verdigris-dim : P.border;
-                                background: P.ground;
+                                background: root.classic ? P.ground : (root.wall ? P.text.with-alpha(0.1) : search-input.has-focus && !self.shut ? P.text.with-alpha(0.09) : transparent);
                                 HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 10px;
+                                    padding-left: sbox.shut ? 10px : (root.wall ? 22px : 12px);
+                                    padding-right: sbox.shut ? 10px : 10px;
                                     spacing: 8px;
                                     Icon {
                                         y: (parent.height - self.height) / 2;
                                         d: Icons.search;
+                                        size: root.classic ? 16px : 20px;
                                     }
                                     Rectangle {
                                         horizontal-stretch: 1;
@@ -835,7 +1007,11 @@ export component AppWindow inherits Window {
                                             // Android types into its own search box (see
                                             // search-tapped), so this one only shows the text.
                                             enabled: !root.native-text;
+                                            font-size: root.classic ? 13px : (root.wall ? 22px : 15px);
                                             edited => { root.search-edited(self.text); }
+                                            changed has-focus => {
+                                                if !self.has-focus && root.search-text == "" { root.searching = false; }
+                                            }
                                             key-pressed(e) => {
                                                 if e.text == Key.Escape {
                                                     root.search-cancel();
@@ -852,16 +1028,17 @@ export component AppWindow inherits Window {
                                             x: 0;
                                             width: parent.width;
                                             overflow: elide;
-                                            text: (root.search-settings ? "Find a setting" : (root.tight || root.remote ? "Search" : "Search artists, albums, songs"))
+                                            text: (root.search-settings ? "Find a setting" : (root.tight || root.remote || root.room ? "Search" : "Search artists, albums, songs"))
                                                 + (root.remote ? " on " + root.remote-name : "");
-                                            color: P.wave;
+                                            color: root.classic ? P.wave : P.muted;
+                                            font-size: root.classic ? 13px : (root.wall ? 22px : 15px);
                                             vertical-alignment: center;
                                         }
                                         if root.native-text: TouchArea {
                                             clicked => { root.search-tapped(); }
                                         }
                                     }
-                                    if !root.tiny: Rectangle {
+                                    if root.classic && !root.tiny: Rectangle {
                                         width: 18px;
                                         height: 18px;
                                         y: (parent.height - self.height) / 2;
@@ -876,13 +1053,66 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
+                                if sbox.shut: TouchArea {
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: "Search";
+                                    clicked => { if root.native-text { root.search-tapped(); } else { root.searching = true; search-input.focus(); } }
+                                }
                             }
-                            Rectangle { horizontal-stretch: 0.001; }
-                            if P.kawaii && !root.compact: Text {
+                            if root.classic: Rectangle { horizontal-stretch: 0.001; }
+                            if root.room: IconButton {
+                                y: (parent.height + root.head-pad - self.height) / 2;
+                                width: 40px;
+                                height: 40px;
+                                icon: Icons.more;
+                                icon-size: 20px;
+                                filled: true;
+                                active: root.menu == 2;
+                                tint: Tint.accent;
+                                tip: "Listening, favorites, downloads, settings";
+                                clicked => { root.toggle-menu(2); }
+                            }
+                            if root.classic && P.kawaii && !root.compact: Text {
                                 text: P.light ? "ようこそ ♡ (｡•‿•｡)" : "おやすみ ☆ (っ˘ω˘ς )";
                                 vertical-alignment: center;
                                 font-size: 12px;
                                 color: P.muted;
+                            }
+                        }
+                    }
+
+                    // The page's name and what it can do. The Classic layout
+                    // has these inside each view.
+                    // Covers at the top of a section need no title: they
+                    // start at the window's edge, on the Record Wall.
+                    if !root.classic && !root.page-lyrics && !root.hero.show && !(root.wall && root.layout == 1 && root.up-to == ""): HorizontalLayout {
+                        padding-left: root.pad;
+                        padding-right: root.pad;
+                        padding-top: root.wall ? (root.short || root.tight ? 10px : 34px) : (root.short || root.stacked ? 0px : 10px);
+                        padding-bottom: 6px;
+                        RoomTitle {
+                            title: root.layout == 2 ? "Up next" : root.view-title;
+                            sub: root.layout == 2 ? root.queue-summary : root.view-sub;
+                            up: root.up-to;
+                            words: root.words;
+                            show-words: root.at-word && !root.wall;
+                            huge: root.wall && !root.tight;
+                            untitled: root.stacked || (root.wall-search && !root.search-settings);
+                            narrow: root.tight || root.short;
+                            remote: root.remote ? root.remote-doing : "";
+                            actions: root.actions;
+                            labels: root.action-labels;
+                            more: root.more-actions;
+                            more-labels: root.more-labels;
+                            go(i) => { root.place-go(i); keys.focus(); }
+                            back => { root.back(); keys.focus(); }
+                            act(a) => { root.view-action(a); keys.focus(); }
+                            if root.layout == 2: HorizontalLayout {
+                                spacing: 22px;
+                                for srv in root.queue-servers: Word { y: 2px; text: "From " + srv; clicked => { root.queue-load(srv); keys.focus(); } }
+                                Word { y: 2px; text: "Add to playlist"; clicked => { root.queue-save(); } }
+                                Word { y: 2px; text: "Clear"; clicked => { root.queue-clear(); } }
                             }
                         }
                     }
@@ -906,21 +1136,92 @@ export component AppWindow inherits Window {
                         // Album hero and track list. When the window is too
                         // short for the header, panels and some of the list,
                         // the whole view scrolls; the list keeps a minimum.
+                        // The Record Wall's open album: its ground, and a way
+                        // back in the strip of wall over it.
+                        if root.wall && root.hero.show && !root.page-lyrics: Rectangle {
+                            z: -1;
+                            y: root.strip;
+                            width: parent.width;
+                            height: parent.height - root.strip;
+                            background: P.bg;
+                        }
+                        if root.wall-open && !root.page-lyrics: TouchArea {
+                            height: root.strip;
+                            y: 0px;
+                            clicked => { root.back(); keys.focus(); }
+                        }
                         body := Flickable {
-                        visible: root.layout == 0 && !root.np-open;
-                        content-height: lv.height;
+                        y: root.strip;
+                        height: parent.height - root.strip;
+                        visible: root.layout == 0 && !root.np-open && !root.page-lyrics;
+                        content-height: max(lv.height, wall-head-h);
+                        property <length> wall-head-h;
                         content-width: self.width;
+                        // On a wide window the album's name stays put, and its
+                        // songs go beside it.
+                        if root.wall-split: WallHead {
+                            x: root.pad;
+                            y: 40px;
+                            width: root.win-w * 0.46 - root.pad;
+                            height: self.preferred-height;
+                            init => { body.wall-head-h = self.height + 40px + root.wall-gap; }
+                            changed height => { body.wall-head-h = self.height + 40px + root.wall-gap; }
+                            title-size: min(clamp(root.win-w * 0.062, 40px, 104px), self.width / (max(1, root.hero-word) * 0.62));
+                            show-cover: !root.wall-open;
+                            hero: root.hero;
+                            actions: root.actions;
+                            labels: root.action-labels;
+                            more: root.more-actions;
+                            more-labels: root.more-labels;
+                            act(a) => { root.view-action(a); keys.focus(); }
+                            cover(a) => { root.hero-cover(a); keys.focus(); }
+                            rate(n) => { root.hero-rate(n); keys.focus(); }
+                            fav => { root.hero-fav(); keys.focus(); }
+                            shut => { root.back(); keys.focus(); }
+                        }
                         lv := VerticalLayout {
                             width: body.width;
                             height: max(body.height, self.min-height);
-                            padding-left: root.pad;
+                            padding-left: root.wall-split ? root.win-w * 0.5 : root.pad;
                             padding-right: root.pad;
-                            padding-top: root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px);
+                            padding-top: root.wall ? (root.hero.show ? (root.tight ? 20px : 40px) : 6px) : root.room ? 6px : (root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px));
                             spacing: 0px;
 
-                            if root.remote: RemoteLine { text: root.remote-doing; }
-                            if root.remote: Rectangle { height: root.hero.show ? 12px : 2px; }
-                            if root.hero.show: Rectangle {
+                            if root.remote && (root.classic || (root.hero.show && !root.wall-open)): RemoteLine { text: root.remote-doing; }
+                            if root.remote && root.classic: Rectangle { height: root.hero.show ? 12px : 2px; }
+                            if root.hero.show && root.beside: HorizontalLayout {
+                                alignment: start;
+                                Word { text: root.up-to; icon: Icons.back; clicked => { root.back(); keys.focus(); } }
+                            }
+                            if root.hero.show && root.wall && !root.wall-split: WallHead {
+                                title-size: min(clamp(root.win-w * 0.1, 36px, 84px), (root.win-w - 2 * root.pad) / (max(1, root.hero-word) * 0.62));
+                                padding-bottom: 20px;
+                                show-cover: !root.wall-open;
+                                hero: root.hero;
+                                actions: root.actions;
+                                labels: root.action-labels;
+                                more: root.more-actions;
+                                more-labels: root.more-labels;
+                                act(a) => { root.view-action(a); keys.focus(); }
+                                cover(a) => { root.hero-cover(a); keys.focus(); }
+                                rate(n) => { root.hero-rate(n); keys.focus(); }
+                                fav => { root.hero-fav(); keys.focus(); }
+                                shut => { root.back(); keys.focus(); }
+                            }
+                            if root.hero.show && root.room: AlbumHead {
+                                hero: root.hero;
+                                small: root.tight;
+                                side: root.tight ? 124px : (root.short || root.compact ? 168px : 232px);
+                                actions: root.actions;
+                                labels: root.action-labels;
+                                more: root.more-actions;
+                                more-labels: root.more-labels;
+                                act(a) => { root.view-action(a); keys.focus(); }
+                                cover(a) => { root.hero-cover(a); keys.focus(); }
+                                rate(n) => { root.hero-rate(n); keys.focus(); }
+                                fav => { root.hero-fav(); keys.focus(); }
+                            }
+                            if root.hero.show && root.classic: Rectangle {
                                 // Kawaii: the hero is a rounded card with sparkles.
                                 property <length> pad: P.kawaii ? 18px : 0px;
                                 height: hl.preferred-height + (P.kawaii ? 22px : 0px);
@@ -1052,7 +1353,7 @@ export component AppWindow inherits Window {
                             }
 
                             // Title row for everything else.
-                            if !root.hero.show: HorizontalLayout {
+                            if !root.hero.show && root.classic: HorizontalLayout {
                                 padding-bottom: 14px;
                                 spacing: 12px;
                                 VerticalLayout {
@@ -1105,7 +1406,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             // Tight window: the buttons go under the title.
-                            if !root.hero.show && root.tight && root.actions.length > 0: HorizontalLayout {
+                            if root.classic && !root.hero.show && root.tight && root.actions.length > 0: HorizontalLayout {
                                 padding-bottom: 12px;
                                 HScroll {
                                 spacing: 6px;
@@ -1157,7 +1458,7 @@ export component AppWindow inherits Window {
                             if root.amp-panel: Rectangle { height: 12px; }
 
                             // Column header.
-                            if root.columns.length > 0: Rectangle {
+                            if root.columns.length > 0 && root.classic: Rectangle {
                                 height: 30px;
                                 Rectangle { y: parent.height - 1px; height: 1px; background: P.border; }
                                 HorizontalLayout {
@@ -1259,12 +1560,14 @@ export component AppWindow inherits Window {
 
                         // Album grid.
                         Rectangle {
-                        visible: root.layout == 1 && !root.np-open;
+                        // Under an album that's open over it.
+                        z: -2;
+                        visible: (root.layout == 1 || root.wall-open) && !root.np-open && !root.page-lyrics;
                         VerticalLayout {
-                            padding-left: root.tight ? 8px : 24px;
-                            padding-right: root.tight ? 8px : 24px;
-                            padding-top: root.short ? 12px : 20px;
-                            HorizontalLayout {
+                            padding-left: root.classic ? (root.tight ? 8px : 24px) : (root.wall ? 0px : root.pad - 10px);
+                            padding-right: root.classic ? (root.tight ? 8px : 24px) : (root.wall ? 0px : root.pad - 10px);
+                            padding-top: !root.classic ? 0px : (root.short ? 12px : 20px);
+                            if root.classic: HorizontalLayout {
                                 padding-left: 8px;
                                 padding-bottom: 12px;
                                 spacing: 12px;
@@ -1318,7 +1621,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            if root.tight && root.actions.length > 0: HorizontalLayout {
+                            if root.classic && root.tight && root.actions.length > 0: HorizontalLayout {
                                 padding-left: 8px;
                                 padding-bottom: 12px;
                                 HScroll {
@@ -1339,25 +1642,36 @@ export component AppWindow inherits Window {
                                 }
                             }
                             grid := Flickable {
+                                function show(top: length, tall: length) {
+                                    if top < -self.content-y {
+                                        self.content-y = -top;
+                                    } else if top + tall > -self.content-y + self.height - root.sel-gap {
+                                        self.content-y = -(top + tall - self.height + root.sel-gap);
+                                    }
+                                }
                                 vertical-stretch: 1;
-                                property <int> cols: max(root.tiny ? 2 : 1, floor(self.width / 188px));
+                                property <int> cols: root.wall ? max(3, floor(self.width / 236px)) : max(root.tiny ? 2 : 1, floor(self.width / (root.classic ? 188px : 204px)));
                                 property <length> cell: self.width / cols;
-                                content-height: ceil(root.rows.length / cols) * (cell + 44px) + root.sel-gap;
+                                content-height: root.wall ? WallPlan.rows(root.grid-total, cols) * cell + (root.wall-open ? self.height : root.sel-gap + 8px) : ceil(root.rows.length / cols) * (cell + Ui.tile-text) + root.sel-gap + (root.classic ? 0px : 24px);
                                 // Only the tiles near the screen exist: Rust
                                 // hands over that slice of the rows, starting
                                 // at grid-base. A grid of thousands of albums
                                 // built every tile at once and took seconds.
-                                for r[j] in root.layout == 1 ? root.grid-rows : []: AlbumTile {
+                                for r[j] in root.layout == 1 || root.wall-open ? root.grid-rows : []: AlbumTile {
                                     property <int> i: root.grid-base + j;
-                                    x: mod(i, grid.cols) * grid.cell;
-                                    y: floor(i / grid.cols) * (grid.cell + 44px);
-                                    width: grid.cell;
-                                    height: grid.cell + 44px;
+                                    property <WallSpot> spot: root.wall ? WallPlan.at(i, grid.cols) : { col: 0, row: 0, size: 1 };
+                                    x: root.wall ? self.spot.col * grid.cell : mod(i, grid.cols) * grid.cell;
+                                    y: root.wall ? self.spot.row * grid.cell : floor(i / grid.cols) * (grid.cell + Ui.tile-text);
+                                    width: grid.cell * self.spot.size;
+                                    height: root.wall ? self.width : grid.cell + Ui.tile-text;
+                                    wall: root.wall;
+                                    keyed: root.by-key && !root.classic && i == root.selected && root.layout == 1;
+                                    now: root.wall && root.has-track && r.kind == 1 && r.title == root.np-album;
                                     item: r;
-                                    selected: i == root.selected;
+                                    selected: i == root.selected && root.layout == 1;
                                     marking: root.marking;
                                     ipod: root.ipod;
-                                    select => { root.row-select(i); keys.focus(); }
+                                    select => { root.by-key = false; root.row-select(i); keys.focus(); }
                                     activate => { root.row-activate(i); }
                                     act(a) => { root.row-select(i); root.row-act(i, a); }
                                     mark(range) => { root.row-mark(i, range); keys.focus(); }
@@ -1367,14 +1681,28 @@ export component AppWindow inherits Window {
                         }
                         }
 
+                        if root.layout < 2 && !root.classic && !root.np-open && !root.page-lyrics && !root.hero.show && root.rows.length == 0 && !root.loading && (root.layout == 1 || root.no-music): VerticalLayout {
+                            // The list says it's empty by itself, higher up.
+                            y: root.layout == 1 ? 90px : 120px;
+                            x: (parent.width - self.width) / 2;
+                            width: min(parent.width - 40px, 520px);
+                            height: self.preferred-height;
+                            spacing: 18px;
+                            if root.layout == 1: Text { text: root.empty-text; font-size: 16px; color: P.muted; horizontal-alignment: center; wrap: word-wrap; }
+                            if root.no-music: HorizontalLayout {
+                                alignment: center;
+                                Chip { h: 44px; primary: true; text: "Add music"; icon: Icons.plus; clicked => { root.add-music(); } }
+                            }
+                        }
+
                         // Queue as the main view.
                         Rectangle {
-                        visible: root.layout == 2 && !root.np-open;
+                        visible: root.layout == 2 && !root.np-open && !root.page-lyrics;
                         VerticalLayout {
                             padding-left: root.pad;
                             padding-right: root.pad;
-                            padding-top: root.short ? 12px : 20px;
-                            HorizontalLayout {
+                            padding-top: !root.classic ? 0px : (root.short ? 12px : 20px);
+                            if root.classic: HorizontalLayout {
                                 padding-bottom: root.tight ? 10px : 18px;
                                 spacing: 8px;
                                 VerticalLayout {
@@ -1395,7 +1723,7 @@ export component AppWindow inherits Window {
                                     Chip { y: parent.height - self.height; text: "Clear"; danger: true; clicked => { root.queue-clear(); } }
                                 }
                             }
-                            if root.tight: HorizontalLayout {
+                            if root.classic && root.tight: HorizontalLayout {
                                 padding-bottom: 12px;
                                 spacing: 6px;
                                 alignment: start;
@@ -1437,21 +1765,44 @@ export component AppWindow inherits Window {
                         }
                         }
 
+                        // The Lyrics tab.
+                        if root.page-lyrics: VerticalLayout {
+                            padding-left: root.pad;
+                            padding-right: root.pad;
+                            padding-top: root.tight || root.short ? 6px : 22px;
+                            padding-bottom: 20px + root.wall-gap;
+                            spacing: 14px;
+                            Text {
+                                text: root.lyrics-title + (root.lyrics-note != "" ? "  ·  " + root.lyrics-note : "");
+                                wrap: word-wrap;
+                                font-size: 14px;
+                                color: root.lyrics-warn ? P.copper : P.muted;
+                            }
+                            LyricsLines {
+                                lines: root.lyrics-lines;
+                                current: root.lyrics-current;
+                                synced: root.lyrics-synced;
+                                center: root.lyrics-center;
+                                accent: Tint.accent;
+                                scale: root.tight ? 1.3 : (root.wall ? 2.2 : (root.compact ? 1.5 : 1.8));
+                            }
+                        }
+
                         // Picked rows: how many, and what to do with them,
                         // floating over the foot of the list so picking a
                         // row never moves the others under the pointer.
-                        if root.layout != 2 && (root.marked-count > 0 || root.marking): SelBar {
+                        if !root.page-lyrics && root.layout != 2 && (root.marked-count > 0 || root.marking): SelBar {
                             x: root.pad;
-                            y: parent.height - self.height;
+                            y: parent.height - self.height - root.wall-gap;
                             width: parent.width - 2 * root.pad;
                             count: root.marked-count;
                             ipod: root.ipod;
                             in-playlist: root.draggable;
                             act(a) => { root.sel-action(a); keys.focus(); }
                         }
-                        if root.layout == 2 && (root.queue-marked-count > 0 || root.queue-marking): SelBar {
+                        if !root.page-lyrics && root.layout == 2 && (root.queue-marked-count > 0 || root.queue-marking): SelBar {
                             x: root.pad;
-                            y: parent.height - self.height;
+                            y: parent.height - self.height - root.wall-gap;
                             width: parent.width - 2 * root.pad;
                             count: root.queue-marked-count;
                             queue: true;
@@ -1521,6 +1872,7 @@ export component AppWindow inherits Window {
             // whole width). Nothing in it may overlap: a row that's short of
             // room first leaves out the badges, then goes to two rows.
             bar := BottomBar {
+                visible: root.classic;
                 remote-name: root.remote-name;
                 height: root.bar-h;
                 background: P.panel;
@@ -1684,7 +2036,7 @@ export component AppWindow inherits Window {
             y: 0;
             width: root.drawer ? 228px : root.side-w;
             height: keys.height - root.bar-h;
-            visible: !root.drawer || root.drawer-open;
+            visible: root.classic && (!root.drawer || root.drawer-open);
             background: root.drawer ? P.surface : P.panel;
             drop-shadow-blur: root.drawer ? 18px : 0px;
             drop-shadow-color: P.shadow;
@@ -1718,6 +2070,213 @@ export component AppWindow inherits Window {
             drop-shadow-blur: 8px;
             drop-shadow-color: P.shadow;
             stt := Text { text: root.side-tip; font-size: 12px; color: P.text; }
+        }
+
+        // ----- The Library layout's player -----
+        if root.beside: MiniPlayer {
+            x: 0px;
+            y: 0px;
+            width: root.player-w;
+            height: keys.height;
+            docked: true;
+            chosen: true;
+            remote-name: root.remote-name;
+            song: {
+                has-track: root.has-track,
+                live: root.live,
+                title: root.np-title,
+                artist: root.np-artist,
+                album: root.np-album-line,
+                codec: root.np-codec,
+                rate: root.np-rate-text,
+                rating: root.np-rating,
+                love: root.love-state,
+                art: root.np-art,
+                has-art: root.np-has-art,
+            };
+            c: {
+                playing: root.playing,
+                shuffle: root.shuffle,
+                repeat: root.repeat,
+                cast: root.casting ? root.cast-name : "",
+                sleep: root.sleep-label,
+                speed: root.speed-label,
+                tempo: root.speed-tempo,
+                trim: root.speed-trim,
+                status: root.status-line,
+            };
+            position: root.position;
+            elapsed: root.elapsed;
+            total: root.total;
+            volume: { level: root.volume, locked: root.volume-locked, muted: root.muted };
+            own-volume: root.own-volume;
+            wave: root.wave-bars;
+            sound: root.sound;
+            sound-act(a) => { root.sound-do(a); }
+            init => { root.room-columns = self.wave-columns; }
+            changed wave-columns => { root.room-columns = self.wave-columns; }
+            minimal: root.minimal;
+            vis-style: root.vis-style;
+            vis-bars: root.vis-bars;
+            vis-wave: root.vis-wave;
+            vis-ring: root.vis-ring;
+            act(a) => { root.np-act(a); keys.focus(); }
+            do(a) => { root.mini-do(a); }
+            seek(v) => { root.seek(v); keys.focus(); }
+            set-volume(v) => { root.set-volume(v); }
+            set-own-volume(v) => { root.set-own-volume(v); }
+            toggle-own-mute => { root.toggle-own-mute(); }
+            rate(n) => { root.np-rate(n); keys.focus(); }
+            sleep(a) => { root.sleep-act(a); keys.focus(); }
+            speed-set(v) => { root.speed-set(v); }
+            trim-toggle => { root.trim-toggle(); }
+        }
+        if root.stacked: RoomBar {
+            y: keys.height - self.height;
+            width: keys.width;
+            low: root.short-bar;
+            remote-name: root.remote-name;
+            song: {
+                has-track: root.has-track,
+                live: root.live,
+                title: root.np-title,
+                artist: root.np-artist,
+                album: root.np-album-line,
+                codec: root.np-codec,
+                rate: root.np-rate-text,
+                rating: root.np-rating,
+                love: root.love-state,
+                art: root.np-art,
+                has-art: root.np-has-art,
+            };
+            c: {
+                playing: root.playing,
+                shuffle: root.shuffle,
+                repeat: root.repeat,
+                cast: root.casting ? root.cast-name : "",
+                sleep: root.sleep-label,
+                speed: root.speed-label,
+                tempo: root.speed-tempo,
+                trim: root.speed-trim,
+                status: root.status-line,
+            };
+            position: root.position;
+            wave: root.wave-bars;
+            tab: root.room-tab;
+            init => { root.room-columns = self.wave-columns; }
+            changed wave-columns => { root.room-columns = self.wave-columns; }
+            do(a) => { root.mini-do(a); }
+            seek(v) => { root.seek(v); keys.focus(); }
+            open => { root.mini-open(); keys.focus(); }
+            go(i) => { root.go-tab(i); keys.focus(); }
+        }
+
+        // ----- The Record Wall's places and player -----
+        // The sources' menu opens over it.
+        if root.wall && root.menu != 0: WallPlaces {
+            width: keys.width;
+            height: keys.height;
+            here: root.here;
+            words: root.words;
+            places: root.places;
+            actions: root.actions;
+            labels: root.action-labels;
+            more: root.more-actions;
+            more-labels: root.more-labels;
+            scope: root.scope-label;
+            dot: root.scope-dot;
+            remote: root.remote;
+            remote-name: root.remote-name;
+            foot: root.wall-gap;
+            go(i) => { root.menu = 0; root.place-go(i); keys.focus(); }
+            act(a) => { root.view-action(a); keys.focus(); }
+            place-act(i, a) => { root.place-act(i, a); }
+            sources => { root.toggle-menu(1); }
+            exit-remote => { root.menu = 0; root.exit-remote(); }
+            shut => { root.menu = 0; keys.focus(); }
+        }
+        if root.wall: WallBar {
+            x: 0px;
+            y: keys.height - self.height - root.wall-foot;
+            width: keys.width;
+            init => { root.wall-bar-h = self.height; root.room-columns = self.wave-columns; }
+            changed height => { root.wall-bar-h = self.height; }
+            changed wave-columns => { root.room-columns = self.wave-columns; }
+            low: root.short-bar;
+            place: root.here;
+            places-open: root.menu != 0;
+            searching: root.wall-search;
+            tab: root.room-tab;
+            remote-name: root.remote-name;
+            song: {
+                has-track: root.has-track,
+                live: root.live,
+                title: root.np-title,
+                artist: root.np-artist,
+                album: root.np-album-line,
+                codec: root.np-codec,
+                rate: root.np-rate-text,
+                rating: root.np-rating,
+                love: root.love-state,
+                art: root.np-art,
+                has-art: root.np-has-art,
+            };
+            c: {
+                playing: root.playing,
+                shuffle: root.shuffle,
+                repeat: root.repeat,
+                cast: root.casting ? root.cast-name : "",
+                sleep: root.sleep-label,
+                speed: root.speed-label,
+                tempo: root.speed-tempo,
+                trim: root.speed-trim,
+                status: root.status-line,
+            };
+            position: root.position;
+            wave: root.wave-bars;
+            do(a) => { root.mini-do(a); }
+            seek(v) => { root.seek(v); keys.focus(); }
+            open => { root.menu = 0; root.mini-open(); keys.focus(); }
+            go(i) => { root.menu = 0; root.go-tab(i); keys.focus(); }
+            places => { root.toggle-menu(root.menu == 0 ? 2 : root.menu); }
+            search => {
+                root.menu = 0;
+                if root.wall-search { root.searching = false; root.search-cancel(); keys.focus(); }
+                else if root.native-text { root.search-tapped(); }
+                else { root.searching = true; search-input.focus(); }
+            }
+        }
+
+        // Its menus, under their buttons. A click anywhere else shuts them.
+        if root.menu != 0 && !(root.wall && root.menu == 2): Rectangle {
+            width: keys.width;
+            height: keys.height;
+            property <length> top: root.tight || root.short ? 54px : 72px;
+            property <length> least: root.height - root.inset-top - root.inset-bottom - self.top - 12px;
+            TouchArea { clicked => { root.menu = 0; keys.focus(); } }
+            if root.menu == 1: SourceMenu {
+                x: root.wall ? (root.tight ? 8px : root.pad - 14px) : parent.width - self.width - (root.tight ? 8px : root.pad + 40px);
+                y: root.wall ? (root.win-w >= 820px ? 82px : 64px) : parent.top;
+                width: min(380px, parent.width - 16px);
+                room: parent.least;
+                rows: root.sources;
+                adding <=> root.adding;
+                pick(i) => { root.menu = 0; root.source-pick(i); keys.focus(); }
+                act(i, a) => { root.menu = 0; root.source-act(i, a); }
+                add(a) => { root.menu = 0; root.source-add(a); }
+            }
+            if root.menu == 2: PlacesMenu {
+                x: parent.width - self.width - (root.tight ? 8px : root.pad - 8px);
+                y: parent.top;
+                width: min(290px, parent.width - 16px);
+                room: parent.least;
+                places: root.places;
+                remote: root.remote;
+                remote-name: root.remote-name;
+                go(i) => { root.menu = 0; root.place-go(i); keys.focus(); }
+                act(i, a) => { root.place-act(i, a); }
+                exit-remote => { root.menu = 0; root.exit-remote(); }
+            }
         }
 
         // ----- The Mini Player -----

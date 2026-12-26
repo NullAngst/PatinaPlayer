@@ -77,7 +77,10 @@ export component Bar inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> live: false;
     in property <color> fill: P.verdigris;
+    // The part still to go.
+    in property <color> rest: root.enabled ? P.wave : P.border;
     in property <length> knob: 14px;
+    in property <color> knob-color: P.text;
     in property <string> label;
     // Show the knob all the time, not just on hover (touch screens have
     // no hover).
@@ -96,7 +99,7 @@ export component Bar inherits Rectangle {
         y: (parent.height - 6px) / 2;
         height: 6px;
         border-radius: 3px;
-        background: enabled ? P.wave : P.border;
+        background: root.rest;
         Rectangle {
             x: 0;
             width: parent.width * clamp(root.shown, 0, 1);
@@ -118,7 +121,7 @@ export component Bar inherits Rectangle {
         width: root.knob;
         height: root.knob;
         border-radius: root.knob / 2;
-        background: P.text;
+        background: root.knob-color;
     }
     ta := TouchArea {
         mouse-cursor: enabled ? pointer : default;

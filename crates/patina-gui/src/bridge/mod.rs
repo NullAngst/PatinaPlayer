@@ -33,8 +33,9 @@ use crate::art::{ArtCache, LARGE, Req, THUMB};
 use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
-    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, TagField, Tint, Ui, VolumeState,
+    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place,
+    QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui, VolumeState,
+    WallInk,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -47,6 +48,7 @@ mod chrome;
 mod controlling;
 mod cover_choice;
 mod cover_color;
+mod cover_palette;
 mod desktop_panels;
 mod dialogs;
 mod eq_panel;
@@ -61,6 +63,7 @@ mod mini_queue;
 mod notes;
 mod now_playing;
 mod other_devices;
+mod places;
 mod playback;
 mod playlist_files;
 mod prompts;
@@ -76,12 +79,15 @@ mod sheet;
 mod sidebar;
 mod sleep;
 mod smart_edit;
+mod source_menu;
 mod sources;
 mod tag_form;
 mod tick;
 mod view;
 mod visualizer;
 mod volume;
+mod wall;
+mod wall_colors;
 
 use controlling::Home;
 use cover_color::*;
@@ -89,12 +95,14 @@ use file_pickers::*;
 pub use install::install;
 use mini::Mini;
 use mini_queue::QueuePart;
+use places::*;
 use rows::*;
 use scrubber::*;
 use search::*;
 use sheet::*;
 use sidebar::*;
 use smart_edit::*;
+use source_menu::SourceAt;
 use tag_form::TagEdit;
 use visualizer::*;
 
@@ -227,6 +235,14 @@ pub struct State {
     amp_knobs: Vec<Rc<VecModel<AmpKnob>>>,
     amp_kinds: Vec<AmpKind>,
     side: Rc<VecModel<SideItem>>,
+    /// The same, sorted for the layouts without a sidebar.
+    words: Rc<VecModel<Place>>,
+    places: Rc<VecModel<Place>>,
+    /// The library section last open, for the Library tab.
+    library_section: Section,
+    /// The source menu, and what each row is.
+    source_rows: Rc<VecModel<SourceRow>>,
+    source_at: Vec<SourceAt>,
     queue: Rc<VecModel<QueueRow>>,
     /// The parts of it either side of the song playing.
     queue_before: Rc<QueuePart>,
@@ -287,6 +303,8 @@ pub struct State {
     /// plus a margin, actually get theirs, so a 5000-track queue or a
     /// 2000-album grid doesn't load (and keep reloading) every cover.
     row_art: Vec<Option<Req>>,
+    /// The wall's covers, while an album is open over it.
+    wall_art: Vec<Option<Req>>,
     queue_art: Vec<Option<Req>>,
     /// Row ranges that have art set right now.
     row_shown: Vec<Range<usize>>,
@@ -373,9 +391,11 @@ pub struct State {
     /// whether its cover had arrived. None: to be made again, whatever is
     /// playing.
     blur_key: Option<(Option<PathBuf>, bool)>,
+    /// The album open on the Record Wall, and whether its cover is in.
+    poster: Option<(String, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
     /// is on, and the theme's ground color.
-    look_flags: (bool, bool, u32, u8),
+    look_flags: (bool, bool, u32, u8, i32),
     /// Placeholder rows went up for a section still to be read.
     loading_shown: bool,
     /// The cast and player pickers, as last filled: redrawn when a search
@@ -513,6 +533,11 @@ impl State {
             amp_knobs: Vec::new(),
             amp_kinds: Vec::new(),
             side: Rc::new(VecModel::default()),
+            words: Rc::default(),
+            places: Rc::default(),
+            library_section: Section::Albums,
+            source_rows: Rc::default(),
+            source_at: Vec::new(),
             queue_before: QueuePart::new(queue.clone(), true),
             queue_after: QueuePart::new(queue.clone(), false),
             queue,
@@ -547,6 +572,7 @@ impl State {
             scroll_mem: std::collections::HashMap::new(),
             fresh_view: false,
             row_art: Vec::new(),
+            wall_art: Vec::new(),
             queue_art: Vec::new(),
             row_shown: Vec::new(),
             hero_wait: None,
@@ -587,7 +613,8 @@ impl State {
             covers_model: Rc::new(VecModel::default()),
             cover_file_pick: None,
             blur_key: None,
-            look_flags: (false, false, 0, 0),
+            poster: None,
+            look_flags: (false, false, 0, 0, 0),
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,

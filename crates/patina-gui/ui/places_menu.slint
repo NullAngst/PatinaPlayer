@@ -1,0 +1,101 @@
+// Behind the dots in the Library layout: the places that aren't a section
+// of the library. Listening, Favorites and mixes, Downloads, Settings.
+
+import { Icon, Icons, P, Tint, Ui } from "theme.slint";
+import { Place } from "types.slint";
+
+export component PlacesMenu inherits Rectangle {
+    in property <[Place]> places;
+    // This is another player's app, controlled from here.
+    in property <bool> remote;
+    in property <string> remote-name;
+    in property <length> room: 600px;
+    callback go(int);
+    // A favorite, moved or taken out: "up", "down", "remove".
+    callback act(int, string);
+    callback exit-remote;
+    height: min(col.preferred-height + 20px, root.room);
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: P.border;
+    background: P.surface;
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: P.shadow;
+    TouchArea {}
+    Flickable {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: parent.height - 20px;
+        content-width: self.width;
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            for p in root.places: Rectangle {
+                height: p.kind == 2 ? 32px : (Ui.touch ? 46px : 40px);
+                border-radius: 10px * P.round;
+                background: p.kind != 2 && ta.has-hover && !Ui.touch ? P.text.with-alpha(0.08) : transparent;
+                accessible-role: button;
+                accessible-label: p.label;
+                accessible-action-default => { if p.kind != 2 { root.go(p.at); } }
+                if p.kind == 2: Text {
+                    x: 14px;
+                    y: parent.height - self.height - 5px;
+                    text: p.label;
+                    font-size: 12.5px;
+                    color: P.muted;
+                }
+                cma := ContextMenuArea {
+                    enabled: p.kind == 4;
+                    Menu {
+                        MenuItem { title: "Move up"; activated => { root.act(p.at, "up"); } }
+                        MenuItem { title: "Move down"; activated => { root.act(p.at, "down"); } }
+                        MenuItem { title: "Remove from Favorites"; activated => { root.act(p.at, "remove"); } }
+                    }
+                    ta := TouchArea {
+                        enabled: p.kind != 2;
+                        mouse-cursor: p.kind == 2 ? default : pointer;
+                        clicked => { root.go(p.at); }
+                    }
+                }
+                if p.kind != 2: HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 14px;
+                    Rectangle {
+                        width: 18px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            d: p.icon;
+                            size: 18px;
+                            stroke: p.active ? Tint.accent : P.muted;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: p.label;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        font-size: 15px;
+                        color: p.active ? Tint.accent : P.text;
+                    }
+                    if p.count != "": Text { text: p.count; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
+                }
+            }
+            if root.remote: Rectangle {
+                height: 50px;
+                border-radius: 10px * P.round;
+                background: rta.has-hover ? P.remote.with-alpha(0.14) : transparent;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    spacing: 14px;
+                    Rectangle { width: 18px; Icon { y: (parent.height - self.height) / 2; d: Icons.exit; size: 18px; stroke: P.remote; } }
+                    Text { text: "Stop controlling " + root.remote-name; font-size: 15px; font-weight: 600; color: P.remote; vertical-alignment: center; overflow: elide; }
+                }
+                rta := TouchArea { mouse-cursor: pointer; clicked => { root.exit-remote(); } }
+            }
+        }
+    }
+}

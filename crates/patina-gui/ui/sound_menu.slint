@@ -1,0 +1,42 @@
+// The Library layout's Sound button: the equalizer, the amp and where the
+// sound goes, and what's being done to it. The Classic layout has these as
+// badges along its bottom bar.
+
+import { IconButton } from "controls.slint";
+import { Icons, P, Tint, Ui } from "theme.slint";
+import { SoundFacts } from "types.slint";
+
+export component SoundButton inherits Rectangle {
+    in property <SoundFacts> facts;
+    // Minimal UX: only what can be changed, no readouts.
+    in property <bool> minimal;
+    in property <length> icon-size: 18px;
+    // "eq", "amp", "output", "bp" and "level".
+    callback act(string);
+    // How many entries and lines the menu has, for its height. Keep in
+    // step with it.
+    property <bool> readouts: !root.minimal && (root.facts.bp != "" || root.facts.level != "" || root.facts.limit != "" || root.facts.resample != "");
+    property <int> entries: 3 + (root.readouts ? (root.facts.bp != "" ? 1 : 0) + (root.facts.level != "" ? 1 : 0) + (root.facts.limit != "" ? 1 : 0) + (root.facts.resample != "" ? 1 : 0) : 0);
+    cma := ContextMenuArea {
+        Menu {
+            MenuItem { title: root.facts.eq ? "Equalizer (on)" : "Equalizer"; activated => { root.act("eq"); } }
+            MenuItem { title: root.facts.amp ? "Amp (on)" : "Amp"; activated => { root.act("amp"); } }
+            MenuItem { title: root.facts.output != "" ? "Output: " + root.facts.output : "Output device…"; activated => { root.act("output"); } }
+            if root.readouts: MenuSeparator {}
+            if root.readouts && root.facts.bp != "": MenuItem { title: root.facts.bp; activated => { root.act("bp"); } }
+            if root.readouts && root.facts.level != "": MenuItem { title: "Leveling: " + root.facts.level; activated => { root.act("level"); } }
+            if root.readouts && root.facts.limit != "": MenuItem { title: "Limiter: " + root.facts.limit; enabled: false; }
+            if root.readouts && root.facts.resample != "": MenuItem { title: "Resampling: " + root.facts.resample; enabled: false; }
+        }
+        IconButton {
+            width: root.width;
+            height: root.height;
+            icon: Icons.eq;
+            tip: "Sound: equalizer, amp, output";
+            icon-size: root.icon-size;
+            tint: Tint.accent;
+            active: root.facts.eq || root.facts.amp;
+            clicked => { cma.show({ x: 0px, y: min(0px, Ui.menu-top(root.entries, root.readouts ? 1 : 0) - root.absolute-position.y) }); }
+        }
+    }
+}

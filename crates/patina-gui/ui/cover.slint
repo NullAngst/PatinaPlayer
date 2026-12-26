@@ -47,6 +47,9 @@ export component Wash inherits Rectangle {
     in property <image> art;
     // 0.1 to 1.
     in property <float> strength: 0.6;
+    // The same veil from top to bottom, for a window with nothing solid in
+    // it to rest the text on.
+    in property <bool> even;
     clip: true;
     Image {
         width: parent.width;
@@ -58,8 +61,8 @@ export component Wash inherits Rectangle {
     }
     Rectangle {
         background: @linear-gradient(180deg,
-            P.bg.with-alpha(max(P.wash-veil, 0.2 * (1 - root.strength))) 0%,
-            P.bg.with-alpha(max(P.wash-veil, 0.9 - 0.3 * root.strength)) 100%);
+            P.bg.with-alpha(max(P.wash-veil, root.even ? 0.5 : 0.2 * (1 - root.strength))) 0%,
+            P.bg.with-alpha(max(P.wash-veil, root.even ? 0.62 : 0.9 - 0.3 * root.strength)) 100%);
     }
 }
 

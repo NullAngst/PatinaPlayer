@@ -1,10 +1,27 @@
-//! Settings, Appearance: theme, sidebar, backdrop, visualizer and the rest.
+//! Settings, Appearance: layout, theme, sidebar, backdrop, visualizer and the rest.
 
 use super::*;
 
 pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     let Ctx { cfg, snap, .. } = *c;
     let mut push = |group: &'static str, s: Setting| v.push((Some(group), s));
+    let layout = cfg.appearance.layout;
+    push(
+        "Appearance",
+        Setting {
+            disabled: None,
+            key: Key::Layout,
+            label: "Layout".into(),
+            help: "Library: the player on the left, your music beside it. Record Wall: covers edge to edge with big buttons, for a tablet on a stand or a wall. Classic: the sidebar and the bottom bar, as before version 5. It changes right away. Window only, not the TUI.",
+            control: Control::Choice {
+                options: Layout::ALL
+                    .iter()
+                    .map(|l| (l.as_str().to_string(), l.label().to_string()))
+                    .collect(),
+                index: Layout::ALL.iter().position(|l| *l == layout).unwrap_or(0),
+            },
+        },
+    );
     push(
         "Appearance",
         Setting {
@@ -41,7 +58,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         },
     );
     let sidebar = |key: Key, label: &str, help: &'static str, now: SidebarMode| Setting {
-        disabled: None,
+        disabled: (layout != Layout::Classic).then_some("Only the Classic layout has a sidebar"),
         key,
         label: label.into(),
         help,
@@ -75,7 +92,11 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Appearance",
         Setting {
-            disabled: None,
+            disabled: match layout {
+                Layout::Classic => None,
+                Layout::Library => Some("The Library layout always shows it"),
+                Layout::RecordWall => Some("The Record Wall has it in the Mini Player"),
+            },
             key: Key::Backdrop,
             label: "Cover backdrop".into(),
             help: "The playing song's cover, blurred, washed over the theme: behind Now Playing, or behind the views too. Window only, not the TUI.",
@@ -94,7 +115,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Appearance",
         Setting {
-            disabled: (cfg.appearance.backdrop == Backdrop::Off)
+            disabled: (cfg.appearance.backdrop == Backdrop::Off && layout == Layout::Classic)
                 .then_some("Needs the cover backdrop"),
             key: Key::BackdropStrength,
             label: "Backdrop strength".into(),
@@ -113,7 +134,13 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Appearance",
         Setting {
-            disabled: None,
+            disabled: match layout {
+                Layout::Classic => None,
+                _ if cfg.appearance.theme.is_kawaii() => {
+                    Some("The Kawaii themes keep their pink in this layout")
+                }
+                _ => Some("This layout always has it"),
+            },
             key: Key::CoverAccent,
             label: "Cover accent".into(),
             help: "Color the play button, the seek bar and Now Playing's buttons with a strong color from the playing cover, in place of the theme's. A cover with no strong color keeps the theme's. Window only.",

@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use far_host::*;
 use patina_core::browse::far::Seen;
 use patina_core::browse::{Activated, Browser, Change, Control, Item, Key, Section, SideEntry};
-use patina_core::config::{AppearanceConfig, Backdrop, SidebarMode, Station, Theme, Visualizer};
+use patina_core::config::{
+    AppearanceConfig, Backdrop, Layout, SidebarMode, Station, Theme, Visualizer,
+};
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Picture, Sync};
 use patina_core::{Command, PlayState, Player};
@@ -424,6 +426,7 @@ fn an_older_player_is_told_apart() {
 fn it_looks_like_the_app_it_shows() {
     let h = Host::with(|c| {
         c.appearance = AppearanceConfig {
+            layout: Layout::RecordWall,
             theme: Theme::Oled,
             sidebar_landscape: SidebarMode::Folded,
             sidebar_portrait: SidebarMode::Expanded,
@@ -477,6 +480,35 @@ fn it_looks_like_the_app_it_shows() {
     me.on(|b| b.come_back());
     assert_eq!(me.on(|b| b.config.appearance.clone()), own);
     assert_eq!(std::fs::read_to_string(&me.config).unwrap(), kept);
+}
+
+/// The window keeps its own layout, in the settings it's shown too, and
+/// whatever the other player's is changed to.
+#[test]
+fn the_layout_stays_this_devices() {
+    let h = Host::with(|c| c.appearance.layout = Layout::Classic);
+    let mut c = h.control();
+    c.keep_layout(Layout::RecordWall);
+    open(&mut c, Section::Settings);
+    c.set_settings_groups(true);
+    let row = |b: &Browser| {
+        b.level()?.items.iter().find_map(|i| match i {
+            Item::Setting(s) if s.key == Key::Layout => match s.control {
+                Control::Choice { index, .. } => Some(Layout::ALL[index]),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    until(&mut c, "the rows", |b| row(b).is_some());
+    assert_eq!(row(&c), Some(Layout::RecordWall));
+    c.change_setting(&Key::MinimalUi, Change::Toggle);
+    until(&mut c, "the switch", |b| b.config.appearance.minimal);
+    assert_eq!(c.config.appearance.layout, Layout::RecordWall);
+    assert_eq!(row(&c), Some(Layout::RecordWall));
+    c.keep_layout(Layout::Library);
+    assert_eq!(row(&c), Some(Layout::Library));
+    assert_eq!(h.on(|b| b.config.appearance.layout), Layout::Classic);
 }
 
 /// With no answer from the other end, whoever pressed something hears so

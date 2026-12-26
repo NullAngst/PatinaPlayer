@@ -181,23 +181,7 @@ impl State {
             }
             "srv-remove" => {
                 if let SettingKey::Server(n) = key {
-                    let login = self.b.server(&n).is_some_and(|c| c.kind.logs_in());
-                    let icecast = self
-                        .b
-                        .server(&n)
-                        .is_some_and(|c| c.kind == patina_core::remote::ServerKind::Icecast);
-                    self.confirm(
-                        ui,
-                        if icecast {
-                            format!("Remove {n}? Its streams leave Radio here. Nothing changes on the server.")
-                        } else if login {
-                            format!("Remove {n}? Its songs and playlists leave the library here, and its password leaves the keyring. Nothing changes on the server.")
-                        } else {
-                            format!("Remove {n}? Its songs leave the library here. Nothing changes on the server, and Find servers can add it again.")
-                        },
-                        "Remove",
-                        Confirm::RemoveServer(n),
-                    );
+                    self.ask_remove_server(ui, n);
                 }
             }
             "edit" if key == SettingKey::AddFolder => self.folder_path_dialog(ui),
@@ -235,6 +219,12 @@ impl State {
 
     /// Change a setting, asking first if it needs a yes.
     pub(super) fn change_setting(&mut self, ui: &AppWindow, key: SettingKey, change: Change) {
+        if key == SettingKey::Layout && self.home.is_some() {
+            // The one setting that's this device's, whoever it controls.
+            self.home_mut().change_setting(&key, change);
+            let own = self.home().config.appearance.layout;
+            return self.b.keep_layout(own);
+        }
         match self.b.setting_warning(&key, &change) {
             Some(w) => {
                 let (title, yes) = match key {

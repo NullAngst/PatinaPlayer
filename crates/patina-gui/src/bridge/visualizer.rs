@@ -6,7 +6,7 @@ use super::*;
 impl State {
     fn vis_showing(&self, ui: &AppWindow) -> bool {
         self.b.config.appearance.visualizer != patina_core::config::Visualizer::Off
-            && ui.get_np_open()
+            && ui.get_cover_shown()
             && self.snap.track.is_some()
     }
 

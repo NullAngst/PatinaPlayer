@@ -2,11 +2,11 @@
 
 PatinaPlayer is a music player for Linux and Android, for people who have their own music and want one good place to play all of it.
 
-![The Albums view of PatinaPlayer, with a grid of covers and a song playing](assets/screenshots/albums.webp)
+![PatinaPlayer in its Library layout: the player on the left, a grid of albums beside it](assets/screenshots/library.webp)
 
 Maybe your music is a folder of FLACs. Maybe it's a Navidrome box in the closet, or a Plex server, or some of each. PatinaPlayer puts it all in one library and plays it from your desktop, your phone or a terminal. It's free and open source. There's no account to make, there are no ads, and it doesn't collect anything about you.
 
-[Get it](#getting-it) · [What it can do](#what-it-can-do) · [How it works, in detail](#the-technical-part) · [Limitations](#limitations)
+[Get it](#getting-it) · [Three layouts](#three-layouts) · [What it can do](#what-it-can-do) · [How it works, in detail](#the-technical-part) · [Limitations](#limitations)
 
 ## Why this one
 
@@ -23,6 +23,24 @@ Maybe your music is a folder of FLACs. Maybe it's a Navidrome box in the closet,
 **It leaves you alone.** Delete something by mistake and you press Undo, instead of answering "Are you sure?" every time. Lyrics show when you ask for them. It stays quick, too: with 85,000 songs in the library, a search takes less than a tenth of a second.
 
 What it isn't: it doesn't play from Spotify or any other streaming service, and there's no version for Windows, Mac or iPhone.
+
+## Three layouts
+
+It's the same player with the same music in three different shapes. You pick one in Settings, under Appearance, and it changes right away.
+
+**Library** is the one up top, and what you start with. The song playing has the left side: its cover, its waveform and all of the buttons. Your music is beside it, and what's up next and the lyrics are tabs over it. The colors come from the cover.
+
+**Record Wall** is your covers, edge to edge, with nothing in between. Tap an album and it opens right there on the wall in its own color. The buttons are big enough to hit from an arm away, so put it on a tablet on the kitchen wall, or on a TV.
+
+![The Record Wall layout: covers edge to edge, with the player floating over them](assets/screenshots/record-wall.webp)
+
+![An album open on the Record Wall, in the color of its cover](assets/screenshots/record-wall-album.webp)
+
+**Classic** is how PatinaPlayer looked before version 5: a sidebar with every view in it, and the player along the bottom. If that's what you're used to, it's all still where it was.
+
+![The Classic layout, with the sidebar, a grid of albums and the player along the bottom](assets/screenshots/classic.webp)
+
+From any of them, Ctrl+M opens the Mini Player, which fits whatever size you drag it to.
 
 ![The Mini Player, with the cover, the song's waveform and its lyrics](assets/screenshots/mini-player.webp)
 
@@ -43,7 +61,7 @@ What it isn't: it doesn't play from Spotify or any other streaming service, and 
 - Send your plays to [Last.fm and ListenBrainz](#lastfm-and-listenbrainz), if you want that.
 - Put music on an old [iPod](#ipod).
 
-![Three screens at phone size: albums, one album, and the player](assets/screenshots/phone.webp)
+![The three layouts at phone size: Library, Record Wall and Classic](assets/screenshots/phone.webp)
 
 ## Getting it
 
@@ -76,7 +94,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
-3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-4.9.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
+3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.0.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
 4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
@@ -110,34 +128,36 @@ To build it yourself, see [Releases_Readme.md](Releases_Readme.md).
 Both apps work the same here. They share the config and the library, though you'd only run one at a time.
 
 1. Run it once: `patinaplayer` (or `patinaplayer-tui`). That writes `~/.config/patinaplayer/config.toml`, with your Music folder (`xdg-user-dir MUSIC`) already in it if your system has one.
-2. Add other folders in Settings, under Library: Browse for one, or type its path. The scan starts right away, with progress next to the folder in the sidebar.
+2. To add another folder, open the All sources button beside the search, choose Add music, then A folder. On the Record Wall, that button is in the list of places, behind the big button at the bottom left. The scan starts right away. In the terminal app, or if you'd rather type the path, it's in Settings, under Library.
 
 From the command line, if you'd rather: `patinaplayer --add-folder /mnt/storage/music` adds one and exits, and `--remove-folder` takes one out.
 
+Servers are added from the same place. In the Classic layout and the terminal app they have pages in the sidebar instead, under Sources: Plex, Subsonic & Ampache, DLNA and Icecast. What you do there is the same.
+
 To add a Plex server:
 
-1. Open Plex in the sidebar, under Sources.
-2. Choose Sign in. A code shows up.
+1. Open the All sources button and choose Add music.
+2. Choose Plex. A code shows up.
 3. On any device, go to plex.tv/link, sign in to Plex, and enter the code. The desktop app has a button that opens the page.
-4. Pick the server. One server on the account is added straight away. The first sync starts, with progress next to it on its page.
-5. For Plex Pass features (sonic mixes, lyrics, loudness), turn on its Plex Pass features row.
+4. Pick the server. One server on the account is added straight away. The first sync starts, with its progress in the All sources list.
+5. For Plex Pass features (sonic mixes, lyrics, loudness), open the server's page from its "…" in that list, and turn on its Plex Pass features row.
 
 To add a Subsonic or Ampache server:
 
-1. Open Subsonic & Ampache in the sidebar, under Sources.
-2. Choose Add server…
-3. Give it a name for the sidebar, its address (whichever address you open its web page at, like `https://music.example.com`), your user name and your password. For an OpenSubsonic API key, leave the user name empty and put the key in the password box.
-4. Connect. If the login works it's saved and the first sync starts, with progress next to its name in the sidebar.
+1. Open the All sources button and choose Add music.
+2. Choose Navidrome or Ampache. It's for any other Subsonic server too.
+3. Give it a name, its address (whichever address you open its web page at, like `https://music.example.com`), your user name and your password. For an OpenSubsonic API key, leave the user name empty and put the key in the password box.
+4. Connect. If the login works it's saved and the first sync starts, with progress under its name.
 
 To add a DLNA server:
 
 1. Make sure it's on and on the same network as you.
-2. Open DLNA in the sidebar, under Sources, and choose Find servers… It listens for about three seconds.
+2. Open the All sources button, choose Add music, then DLNA. It listens for about three seconds.
 3. Pick the server from the list. It's added under its own name and the sync starts.
 
 If nothing answers, a firewall dropping incoming UDP is the usual cause, since the answers come back to a random port. Let replies from the server's address in through ufw, or whichever firewall you run.
 
-To add an Icecast server: open Icecast under Sources, choose Add server, and give it the address, like `radio.example.com:8000`. It needs Icecast 2.4 or newer, which has the status page the streams are read from.
+To add an Icecast server: choose Icecast under Add music, and give it the address, like `radio.example.com:8000`. It needs Icecast 2.4 or newer, which has the status page the streams are read from.
 
 To play files without the library: `patinaplayer song.flac ~/Downloads/SomeAlbum`. They go straight into the queue.
 
@@ -150,11 +170,11 @@ What's in it, view by view. If you just want to play music, skip this. You'll fi
 - **Views** for Folders, Artists, Albums, Songs, Genres, Playlists, Radio, Podcasts, the Queue and Downloads. Artists can be a grid of pictures or a list, by album artist or track artist. Albums sort by name, artist, year, recently added, recently played, most played, rating or at random. Songs sort on any of seven columns.
 - **Search** looks at everything at once, and every word has to match somewhere, so `nirv blea` finds Bleach. Accents and capitals don't matter (`bjork` finds Björk), and songs with your words in the title come first. Your last eight searches drop down under the empty box. They're kept in `recent-searches.txt` in the app's data folder, and Clear empties them.
 - **Play, Shuffle, Add to queue and Add to playlist** sit at the top of every library view, and they take the whole view. Shuffle on a folder of three hundred albums plays all of them in random order.
-- **Favorites**: star a folder, album or artist and it sits in the sidebar, one click away.
+- **Favorites**: star a folder, album or artist and it sits with your other views (in the sidebar, or behind the "…" at the top of the Library layout), so you don't have to look for it.
 - **Ratings**, 1 to 5 stars, on songs and albums.
 - **A letter scrubber** runs down the right edge of long lists in A to Z order. Press or drag on it and the list jumps to that letter. It works out which column the list is sorted by, and stays away when the list isn't alphabetical.
-- **Going back** puts you where you'd scrolled to. Opening a view from the sidebar starts at the top.
-- **Refresh** looks again: your folders get checked, and the server picked in the sidebar (or all of them) syncs. On Podcasts it fetches the feeds. On a phone it's in the "…" menu.
+- **Going back** puts you where you'd scrolled to. Opening a view from the list of views starts at the top.
+- **Refresh** looks again: your folders get checked, and the source you've picked (or all of them) syncs. On Podcasts it fetches the feeds. Where there's no button for it, it's in the "…" menu.
 - **Lists drop columns that say nothing.** A playlist of one artist's songs has no artist column, and the artist goes under its title instead. An empty page says what fills it.
 - A view opened for the first time shows placeholder rows while it's read, and covers shimmer until they're there, so a big library never looks stuck.
 
@@ -169,16 +189,16 @@ What's in it, view by view. If you just want to play music, skip this. You'll fi
 
 ### Now Playing, lyrics and the Mini Player
 
-- **Now Playing** is at the top of the sidebar, or a tap on the cover (Ctrl+N in the terminal app). It has the big cover, the song, its format, whether it's bit-perfect, the output it's going to and every stage of the sound chain that's touching it, with the lyrics beside it. It's a page like the others, so Back takes you to where you were. On a phone it's the Mini Player with bigger buttons.
-- **The Mini Player** is the button on Now Playing, or Ctrl+M. The sidebar and the bottom bar go away, and the player gets the whole window, with what's played, what's next and the lyrics in tabs. It fits whatever size you make it:
+- **Now Playing** is a page of its own in the Classic layout and the terminal app: at the top of the sidebar, or a tap on the cover (Ctrl+N in the terminal app). In Library the player is always there, so it doesn't need one, and on the Record Wall a tap on the cover opens the Mini Player. It has the big cover, the song, its format, whether it's bit-perfect, the output it's going to and every stage of the sound chain that's touching it, with the lyrics beside it. It's a page like the others, so Back takes you to where you were. On a phone it's the Mini Player with bigger buttons.
+- **The Mini Player** is the button at the end of the row under the player, or Ctrl+M. Your library goes away, and the player gets the whole window, with what's played, what's next and the lyrics in tabs. It fits whatever size you make it:
   - Wide, it's two halves, the player and the list. The list button beside Exit hides the list and centers the player.
   - Narrow and tall, it's one column with the list under the player. Shorter, the list goes and the cover shrinks with the window.
   - A strip, down to 260 by 104, is just the cover, the song, its buttons and a line for how far it is.
-  - A window under 600 wide goes to it by itself while Now Playing is open, and back when it's wide again.
+  - In Classic, a window under 600 wide goes to it by itself while Now Playing is open, and back when it's wide again.
   - To keep it above other windows on Plasma, right-click its title bar: More Actions, Keep Above Others. On Wayland an app can't ask for that itself.
 - **The waveform** in the Mini Player is the song's own shape, and you seek on it. It's worked out once per song, for the one playing and the next three, in well under a second each on a desktop, and kept. A server song gets one once it's downloaded. Radio never does.
 - **Lyrics** come from the song's tags, an `.lrc` file next to it, its server, then LRCLIB if you've turned that on. Synced ones follow the song, with the line playing in the middle, larger, and the others dimmed (Settings, Lyrics turns that off). They're only looked up while the panel is open.
-- **Lyrics, Info and the Queue** share one panel at the right. Open more than one and they become tabs, so they never squeeze the list between them.
+- **Lyrics, Info and the Queue** share one panel at the right in Classic. Open more than one and they become tabs, so they never squeeze the list between them. In Library they're the Up next and Lyrics tabs, and the Record Wall has a button for each.
 
 ### What you've listened to
 
@@ -200,13 +220,16 @@ It's all worked out on your device, from its own history. Clear the history and 
 
 ### How it looks
 
+- **Layout**: [Library, Record Wall or Classic](#three-layouts). In a window that's narrow, the Library's player goes along the bottom and opens when you tap it, and the Record Wall goes down to three covers across.
+- **Color from the cover**: Library takes its colors from the cover that's playing, and an album on the Record Wall opens in its own. They're darkened or lightened as far as it takes to keep the text easy to read. A black and white cover keeps the theme's colors, and the Kawaii themes stay pink whatever you play.
+
 ![The same view in the Light, OLED, Kawaii Light and Kawaii Dark themes](assets/screenshots/themes.webp)
 
 - **Themes**: Runout (dark verdigris and copper, the default), Light, Dark, OLED (true black), and Kawaii Light and Kawaii Dark (pastel, rounded, with Japanese section names). The terminal app follows the theme too.
-- **Cover backdrop**: the playing cover, blurred, behind Now Playing or behind everything, on any theme. Off by default, and you set how strong it is. Text that would get hard to read gets a veil behind it, as much as it needs and no more. On OLED it lights pixels that would otherwise be off.
-- **Cover accent**: the play button and the bars take a strong color from the playing cover. A black and white cover keeps the theme's. Off by default.
-- **Visualizer**: click the cover on Now Playing to step through bars, mirrored bars, an oscilloscope, a ring, and back to just the cover. It draws what's really going out, after the EQ and the rest of the chain.
-- **Minimal UX** takes the technical readouts off the bottom bar and Now Playing. Everything still works, it just isn't shown.
+- **Cover backdrop**: the playing cover, blurred. Library always has it. In Classic it's off until you turn it on, behind Now Playing or behind everything. You set how strong it is. Text that would get hard to read gets a veil behind it, as much as it needs and no more. On OLED it lights pixels that would otherwise be off.
+- **Cover accent**: the play button and the bars take a strong color from the playing cover. That's for Classic, where it's off by default.
+- **Visualizer**: click the big cover to step through bars, mirrored bars, an oscilloscope, a ring, and back to just the cover. It draws what's really going out, after the EQ and the rest of the chain.
+- **Minimal UX** takes the technical readouts off the player. Everything still works, it just isn't shown.
 - Fonts are bundled, so it looks the same everywhere.
 
 All of these are in Settings, Appearance.
@@ -227,7 +250,7 @@ All of these are in Settings, Appearance.
 ### Radio and podcasts
 
 - **Internet radio**: any stream FFmpeg can decode, Icecast and SHOUTcast included. `.pls`, `.m3u` and `.m3u8` links resolve on their own, HLS goes straight to FFmpeg, and a dropped stream reconnects, waiting a little longer each time. Test a station and it tells you what the URL turned out to be.
-- **Podcasts**: subscribe by feed URL, pick up where you left off, 0.5x to 3x speed with the pitch kept, silence trimming, and downloads for offline. While an episode plays, the speed chip on the bottom bar steps through 1x, 1.2x, 1.5x and 2x on a click, and right-click (or a long press) opens all the speeds and Skip silence. On a phone the chip sits on Now Playing beside the format.
+- **Podcasts**: subscribe by feed URL, pick up where you left off, 0.5x to 3x speed with the pitch kept, silence trimming, and downloads for offline. While an episode plays, the speed chip on the player steps through 1x, 1.2x, 1.5x and 2x on a click, and right-click (or a long press) opens all the speeds and Skip silence. On a phone the chip sits on Now Playing beside the format.
 - Stations from a snapserver (`snapcast://` addresses) show a SNAPCAST badge in Radio, so they're told apart from the rest.
 
 ### On Android
@@ -235,7 +258,7 @@ All of these are in Settings, Appearance.
 It's the same app as on the desktop, for arm64 phones and tablets on Android 9 or later. Your Music folder is in the library from the first start, and you add more with Android's folder picker.
 
 - **It plays in the background** with the screen off, with the notification, lock screen controls and Bluetooth buttons. It pauses when headphones come out or a call comes in. When the sound moves to another device on its own (a Bluetooth headset connects or goes away), the song pauses where it was, and Play carries on from there.
-- **Gestures**: swipe up on the bottom bar to open Now Playing, and down anywhere on it to close it. Swipe the cover left or right for the next or previous song. There's a light buzz on a long press, on picking rows and on each letter of the scrubber, following Android's own touch feedback setting.
+- **Gestures**: swipe up on the bar at the bottom to open the player, and down anywhere on it to close it. Swipe the cover left or right for the next or previous song. There's a light buzz on a long press, on picking rows and on each letter of the scrubber, following Android's own touch feedback setting.
 - **Android Auto** works with the app closed on the phone. Connecting the car starts the player with your last queue where you left it, and opening the app later carries on with the same player.
   - The car shows what's playing with next, previous and play/pause, plus a heart and a shuffle button. Its queue screen shows what's coming up, and tapping a song plays it.
   - Its tabs are Home (Shuffle everything, Favorites, Recently played, Recently added, Mixes), Artists, Albums, Playlists (smart playlists included) and Folders. A long list comes as one folder per letter. A car with room for only four tabs gets Home at the top of Playlists.
@@ -250,7 +273,7 @@ It's the same app as on the desktop, for arm64 phones and tablets on Android 9 o
 - **The System theme** (Android 12 and later) follows your wallpaper's Material You colors and the phone's light or dark mode.
 - **The volume** is the phone's media volume: the volume buttons, the app's slider and a player controlling the phone all move the same thing. On Now Playing, the volume button opens a tall slider that's easier to hit with a thumb.
 - **Bit-perfect** to a USB DAC on Android 14 and later, where the phone's maker offers it.
-- **Back** closes what's open first (a dialog, the sidebar, a panel, Now Playing), then goes up a level. At the top, a swipe in from the left edge pulls the sidebar out. From the right, or with the button, it leaves the app with the music playing. Telling the edges apart needs Android 14. On 13 both do what the right one does.
+- **Back** closes what's open first (a dialog, the sidebar, a panel, Now Playing), then goes up a level. At the top, it leaves the app with the music playing. In Classic, a swipe in from the left edge pulls the sidebar out there instead. Telling the edges apart needs Android 14. On 13 both do what the right one does.
 - **In a window**: on a tablet with desktop or windowed mode, the app starts right under the window's own bar, so the top of it stays in view.
 - **A mouse works too**, USB, Bluetooth or a tablet's touchpad: the wheel scrolls, right-click opens the menu, and a drag drags.
 - **Back up the library** (Settings, Library) saves your play counts, ratings, playlists, smart playlists, listening history and podcast positions to Downloads, Drive or wherever you pick. Passwords and tokens aren't in it.
@@ -260,9 +283,9 @@ It's the same app as on the desktop, for arm64 phones and tablets on Android 9 o
 
 - **Media keys**, Plasma's and GNOME's media controls and `playerctl` all work, with the cover (it speaks MPRIS2).
 - **A tray icon.** Closing the window hides it there and the music keeps going, unless you'd rather close meant quit.
-- **Any window size.** It steps down from a wide desktop to phone size without cutting anything off. The sidebar shows names when there's room and folds to icons when there isn't. The button at the bottom of it, or Settings, Appearance, keeps it expanded or folded, separately for landscape and portrait.
+- **Any window size.** It steps down from a wide desktop to phone size without cutting anything off. Classic's sidebar shows names when there's room and folds to icons when there isn't. The button at the bottom of it, or Settings, Appearance, keeps it expanded or folded, separately for landscape and portrait.
 - **Settings has a search.** With Settings open, the search box finds settings by words in their name, their help line or their group (`gapless`, `podcast speed`, `cache size`).
-- **Sidebar groups fold**: click Sources or Play on to hide or show what's under it. Once there's a library folder or a server set up, both start folded, since you don't need them every day.
+- **Sidebar groups fold** in Classic: click Sources or Play on to hide or show what's under it. Once there's a library folder or a server set up, both start folded, since you don't need them every day.
 - **Wayland or X11**: Settings, Desktop, Display server. Automatic uses Wayland when the desktop has it. X11 goes through XWayland on a Wayland desktop. It takes effect the next time the app starts. Starting it with `WAYLAND_DISPLAY=` in front does the same once.
 - The visualizer moves at about 60 frames a second whatever `buffer_ms` is, since it works out which samples are being heard at each frame.
 
@@ -286,9 +309,9 @@ From here on it's the details: how the sound is handled, how each server works, 
 - Gapless, sample-exact. The tests prove FLAC joins match the source and MP3 padding gets trimmed.
 - Crossfade from 0 to 12 seconds, never between songs that follow on from each other on an album, so live albums and DJ mixes stay gapless.
 - Sample rate set to Match (each album at its own rate) or a fixed rate, with three resampler qualities. Songs on one album that change rate are resampled to keep the join gapless.
-- PipeWire output with ALSA fallback on the desktop, AAudio on Android. Pick the output from the bottom bar and the song carries on from where it was.
+- PipeWire output with ALSA fallback on the desktop, AAudio on Android. Pick the output from the player and the song carries on from where it was.
 - Clearing the queue takes away what's coming up. The song playing finishes, then nothing plays.
-- Sleep timer: the moon in the bottom bar or on Now Playing (`Z` in the terminal app). Pick 15 minutes to an hour and a half, the end of this song, or type your own: minutes (`45`), a length (`1h30`), or a time of day (`23:30`, `11:30pm`). The volume comes down over the last 30 seconds, then it pauses, and the volume is back for the next play. It runs in the player itself, so it keeps going with the window closed or the phone's screen off. Bit-perfect gets no fade, since that would change the samples; it just pauses. The timer lasts until it runs out or you turn it off, and isn't kept when the app closes.
+- Sleep timer: the moon by the player's other buttons (`Z` in the terminal app). Pick 15 minutes to an hour and a half, the end of this song, or type your own: minutes (`45`), a length (`1h30`), or a time of day (`23:30`, `11:30pm`). The volume comes down over the last 30 seconds, then it pauses, and the volume is back for the next play. It runs in the player itself, so it keeps going with the window closed or the phone's screen off. Bit-perfect gets no fade, since that would change the samples; it just pauses. The timer lasts until it runs out or you turn it off, and isn't kept when the app closes.
 
 ### The sound chain
 
@@ -318,8 +341,8 @@ Everything in the chain glides when you change it, so nothing clicks or zippers.
 - **DLNA servers** (MiniDLNA, Gerbera, Jellyfin, Plex, Serviio, Twonky, most NAS boxes). Find DLNA servers asks the network who's there. No address to type, no login.
 - **Icecast servers**: give it the address, and every live stream on it plays like a radio station, listed on its page and in Radio, and read again every five minutes so streams that start or stop come and go.
 - **Snapcast streams**, listened to here: the Snapcast page lists the snapserver's streams, and Listen here plays one on this device as a station. See [Other devices](#other-devices).
-- Each kind has its own page in the sidebar under Sources (Plex, Subsonic & Ampache, DLNA, Icecast), where they're added, synced, edited and removed. Snapcast is where music goes, not where it comes from, so its page sits under Play on. Settings keeps the rest.
-- **One source or all of them.** The picker at the top of the sidebar (in the drawer on a phone) picks what Artists, Albums, Songs, Genres, Folders, search, smart playlists and mixes show: All sources, Local, or one server. The queue and your playlists always show everything. With All sources, an album more than one source has shows once, from the first source in Settings, Library, Source order (local first, then Plex, then the rest, unless you change it). When that source can't be reached, the album shows from the next one that has it. Mixes keep every copy and play whichever can play. Android Auto shows the same source. In the terminal app `B` steps through them and the status bar says which.
+- They're all in the list the All sources button opens, with how each one is doing. "…" beside one syncs it, edits it, removes it or opens its page. Classic and the terminal app have a page for each kind in the sidebar under Sources instead (Plex, Subsonic & Ampache, DLNA, Icecast). Snapcast is where music goes, not where it comes from, so its page sits under Play on. Settings keeps the rest.
+- **One source or all of them.** The same list (at the top of the sidebar in Classic) picks what Artists, Albums, Songs, Genres, Folders, search, smart playlists and mixes show: All sources, Local, or one server. The queue and your playlists always show everything. With All sources, an album more than one source has shows once, from the first source in Settings, Library, Source order (local first, then Plex, then the rest, unless you change it). When that source can't be reached, the album shows from the next one that has it. Mixes keep every copy and play whichever can play. Android Auto shows the same source. In the terminal app `B` steps through them and the status bar says which.
 - Server playlists, play queues (Subsonic), radio stations and podcasts come across too. Changes to a server playlist go back to the server.
 - Ratings sync both ways with Subsonic, Ampache and Plex; starred albums and artists with Subsonic and Ampache.
 - Passwords live in the desktop keyring (KWallet, GNOME Keyring) through the Secret Service API, never in the config file. With no keyring (a TTY, SSH, a phone) they go in a file only you can read, and the app says so.
@@ -350,7 +373,7 @@ Plex is a server kind like the others: its music libraries are copied into the i
 
 ### Other devices
 
-- **Play on** another device: the cast button on the bottom bar or on Now Playing, or the last entry in the output picker (Ctrl+T in the terminal app, which then shows where it's playing in the status bar). It lists Chromecasts, DLNA renderers (network speakers, AV receivers, TVs, Kodi) and Snapcast servers found on the network, and while another player is controlling this one, that player too. The sound still comes from this app's player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades all carry on. Chromecasts and DLNA renderers fetch it from the app as a live 48 kHz WAV stream; a snapserver gets it over TCP. Pick This device to come back.
+- **Play on** another device: the cast button on the player, or the last entry in the output picker (Ctrl+T in the terminal app, which then shows where it's playing in the status bar). It lists Chromecasts, DLNA renderers (network speakers, AV receivers, TVs, Kodi) and Snapcast servers found on the network, and while another player is controlling this one, that player too. The sound still comes from this app's player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades all carry on. Chromecasts and DLNA renderers fetch it from the app as a live 48 kHz WAV stream; a snapserver gets it over TCP. Pick This device to come back.
 - For Snapcast, nothing has to change on the snapserver. When you pick it, PatinaPlayer asks the snapserver over its control API (port 1705, or 1780) for a TCP source on port 4953 and adds one called "Patina" if there isn't one, then checks it can connect, and says what's wrong if it can't. Then turn rooms on from the Snapcast page (below), or set them to the Patina stream in Snapweb or the Snapcast app. A source added that way lasts until the snapserver restarts, and PatinaPlayer adds it again the next time. To keep it for good, put `source = tcp://0.0.0.0:4953?name=Patina&mode=server` in the `[stream]` section of the `snapserver.conf` the snapserver actually reads (in Docker, the one mounted into the container), and publish port 4953 if it runs in Docker. A snapserver that doesn't announce itself goes in by address, from the same list or the Snapcast page.
 - **Listening to Snapcast**: the Snapcast page also lists the snapserver's streams (all but Patina's own). Listen here plays one on this device and puts it in Radio as a station, `snapcast://host:1704/<stream>`, to come back to. PatinaPlayer connects as one more snapclient and plays what the server sends: FLAC, Ogg, PCM or Opus. It doesn't keep in step with the rooms the way a real snapclient does, so it runs about a buffer's length (a second, by default) ahead of them, and Snapweb's volume for it does nothing; the app's own volume does. It shows in Snapweb as "<your machine> (PatinaPlayer)" and never in PatinaPlayer's own room list, so it can't end up playing itself. Playing to a snapserver and listening to it at once would loop the sound, so Listen here stops playing to that one first. Icecast is the other way round from Snapcast: an Icecast server is something you listen to, so it's under Sources.
 - **Snapcast rooms**: the Snapcast page lists the snapclients the snapserver knows. Turn one on and PatinaPlayer plays in that room, with nothing else changing: a room that shares a Snapcast group with others is moved into a group of its own first, so the others keep what they were playing. Turning it off puts it back on the stream it had. If the snapserver has no stream but Patina's, PatinaPlayer adds a silent one called "Patina-idle" (a TCP source on port 4954 that nothing sends to) and parks the room there, so its own volume and mute stay as they were. Like the Patina stream, it lasts until the snapserver restarts. Each room has its own volume there too. Turning the first room on starts playing on that snapserver if PatinaPlayer isn't already. It all goes through the snapserver's control API (`Group.SetClients`, `Group.SetStream`, `Client.SetVolume`).
@@ -361,7 +384,8 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 
 - To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control another player in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
 - Control player on startup picks a remembered player to control as soon as the app starts. If it doesn't answer within 12 seconds, or you tap or press a key, the app stays on this device.
-- While it lasts, the sidebar says "remote" and every page says which player it's for. **Exit remote control**, at the bottom of the sidebar (Ctrl+X in the terminal app), brings back this device's own.
+- It comes up in the other device's theme and in your own layout, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
+- While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
 - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
 - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
 - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
@@ -377,7 +401,7 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 
 ### iPod
 
-Plug in a classic iPod, a mini, or an older nano and it shows up in the sidebar under Sources once your desktop mounts it. The iPod view lists the playlists and albums on it, with how much space is left.
+Plug in a classic iPod, a mini, or an older nano and it shows up with your other views (in the sidebar, under Sources, in Classic) once your desktop mounts it. The iPod view lists the playlists and albums on it, with how much space is left.
 
 - Send to iPod (right-click, or Ctrl+P in the terminal app) takes the selection, the picked rows, or the whole view. A playlist, smart playlist or mix arrives as a playlist of the same name on the iPod. Send Favorites puts everything you've starred on it.
 - Songs the iPod can't play (FLAC, Opus, Vorbis, anything above 48 kHz or 16 bits) are converted on the way. Settings, iPod picks what to: Apple Lossless at 16 bits (the default, with lossy songs going to AAC), AAC 256 kbps, or MP3 320 kbps. MP3, AAC and ALAC it can play go across untouched. Covers go too.
@@ -511,12 +535,13 @@ dither = true            # TPDF dither on 16 and 24-bit ALSA output
 crossfade_ms = 0         # 0 to 12000
 
 [appearance]
+layout = "library"       # library, record-wall or classic
 theme = "runout"         # runout, system, light, dark, oled, kawaii-light or kawaii-dark
 sidebar_landscape = "auto"   # auto, expanded or folded
 sidebar_portrait = "auto"
-backdrop = "off"         # off, now-playing or everywhere: the playing cover, blurred
+backdrop = "off"         # Classic: off, now-playing or everywhere: the playing cover, blurred
 backdrop_strength = 60   # 10 to 100 percent
-cover_accent = false     # color the transport from the playing cover
+cover_accent = false     # Classic: color the transport from the playing cover
 minimal = false          # leave the technical readouts off the bar and Now Playing
 minimal_driving = true   # Android: Minimal UX on its own in car mode
 visualizer = "off"       # off, bars, mirror, scope or ring; clicking the cover steps through
@@ -619,7 +644,7 @@ name = "Some Station"
 url = "https://example.com/listen.pls"
 
 [[server]]
-name = "Home"            # shown in the sidebar
+name = "Home"            # shown with your other sources
 url = "https://music.example.com"
 user = "me"
 kind = "subsonic"        # subsonic, ampache, plex, dlna or icecast; adding one sets it

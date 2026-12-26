@@ -1,6 +1,6 @@
 // A tile of the album grid.
 
-import { P, Ui, Icon, Icons, LongPress } from "theme.slint";
+import { P, Ui, Icon, Icons, LongPress, WallInk } from "theme.slint";
 import { Row } from "types.slint";
 import { Cover } from "cover.slint";
 
@@ -9,6 +9,12 @@ export component AlbumTile inherits Rectangle {
     in property <bool> selected;
     in property <bool> marking;
     in property <bool> ipod;
+    // On the Record Wall: the cover edge to edge, its name over its foot.
+    in property <bool> wall;
+    // The arrow keys have come to it.
+    in property <bool> keyed;
+    // Its album is the one playing.
+    in property <bool> now;
     callback select;
     callback activate;
     callback act(string);
@@ -19,14 +25,16 @@ export component AlbumTile inherits Rectangle {
     property <bool> mod-click;
     property <length> press-x;
     property <length> press-y;
-    border-radius: 8px * P.round;
+    border-radius: root.wall ? 0px : 8px * P.round;
     // No hover under a finger, as for list rows.
-    background: selected || item.marked ? P.raised : (ta.has-hover && !Ui.touch ? P.hover : transparent);
-    border-width: item.marked ? 2px : 0px;
+    background: (selected && !Ui.airy) || item.marked ? P.raised : (ta.has-hover && !Ui.touch ? P.hover : transparent);
+    border-width: item.marked && !root.wall ? 2px : 0px;
     border-color: P.verdigris;
+    // The wall has no room under the covers for text.
+    clip: root.wall;
     VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
+        padding: root.wall ? 0px : (Ui.airy ? 10px : 8px);
+        spacing: Ui.airy ? 4px : 6px;
         Rectangle {
             height: self.width;
             Cover {
@@ -36,9 +44,41 @@ export component AlbumTile inherits Rectangle {
                 has-art: item.has-art;
                 waiting: item.wait;
                 empty-icon: item.kind == 2 ? Icons.artists : Icons.disc;
-                radius: 6px;
+                radius: root.wall ? 0px : (Ui.airy ? 10px : 6px);
+                round: Ui.airy && !root.wall && item.kind == 2;
                 // Its server is away and none of it is kept: faded.
                 opacity: item.off ? 0.35 : 1.0;
+            }
+            // Its name, when the pointer is on it. A finger has no
+            // hover, and most covers have their name on them; the ones
+            // that can't, a picture of someone or none at all, keep it.
+            if root.wall: Rectangle {
+                y: parent.height - self.height;
+                height: min(parent.height, 110px);
+                opacity: (ta.has-hover && !Ui.touch) || item.kind != 1 || !item.has-art ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                background: @linear-gradient(180deg, #00000000 0%, #000000c0 45%, #000000e6 100%);
+                VerticalLayout {
+                    padding: 14px;
+                    alignment: end;
+                    spacing: 1px;
+                    Text { text: item.title; font-size: parent.width > 300px ? 26px : (parent.width < 180px ? 15px : 19px); font-weight: 700; overflow: elide; color: #ffffff; }
+                    if item.sub != "": Text { text: item.sub; font-size: 15px; overflow: elide; color: #d9dcde; }
+                }
+            }
+            if root.wall && root.now: Rectangle {
+                x: 12px;
+                y: 12px;
+                width: nt.preferred-width + 24px;
+                height: 30px;
+                border-radius: 15px;
+                background: WallInk.ground;
+                nt := Text { text: "Playing"; font-size: 14px; font-weight: 700; color: WallInk.accent; vertical-alignment: center; }
+            }
+            if root.keyed || (root.wall && item.marked): Rectangle {
+                border-radius: root.wall ? 0px : 10px;
+                border-width: root.wall ? 5px : 3px;
+                border-color: root.wall ? WallInk.accent : P.accent-text;
             }
             // Picked: a check in the corner.
             if item.marked: Rectangle {
@@ -75,17 +115,19 @@ export component AlbumTile inherits Rectangle {
             }
         }
         tile-title := Text {
+            visible: !root.wall;
             text: item.title;
             overflow: elide;
-            font-size: 13px;
+            font-size: Ui.airy ? 15.5px : 13px;
             font-weight: P.kawaii ? 700 : 600;
             color: item.playing ? P.accent-text : (item.off ? P.wave : P.text);
         }
         // A rated album shows its stars after the artist.
         tile-sub := Text {
+            visible: !root.wall;
             text: item.stars != "" ? item.sub + "  " + item.stars : item.sub;
             overflow: elide;
-            font-size: 12px;
+            font-size: Ui.airy ? 14px : 12px;
             color: item.off ? P.wave : P.muted;
         }
     }

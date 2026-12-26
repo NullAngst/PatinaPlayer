@@ -1,0 +1,130 @@
+// The Library layout's player on a phone or a tall tablet: along the
+// bottom, the waveform, the song and its buttons, over the tabs. Pulled up,
+// or its cover tapped, it opens into the Mini Player.
+
+import { PeekArea, RemoteLine, IconButton } from "controls.slint";
+import { Cover } from "cover.slint";
+import { FilledIcon, Icons, P, Tint, Ui } from "theme.slint";
+import { NpControls, NpSong } from "types.slint";
+import { RoomTabs } from "room_words.slint";
+import { SeekWave } from "waveform.slint";
+
+export component RoundPlay inherits Rectangle {
+    in property <bool> playing;
+    in property <length> size: 54px;
+    in property <color> ground: Tint.accent;
+    in property <color> ink: Tint.on-accent;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: ta.has-hover || ta.pressed ? root.ground.brighter(0.12) : root.ground;
+    accessible-role: button;
+    accessible-label: root.playing ? "Pause" : "Play";
+    accessible-action-default => { root.clicked(); }
+    // Two bars as rectangles: a two-shape path draws its gap filled in.
+    for x in root.playing ? [0.35, 0.545] : []: Rectangle {
+        x: parent.width * x;
+        y: parent.height * 0.33;
+        width: parent.width * 0.105;
+        height: parent.height * 0.34;
+        border-radius: 1.5px;
+        background: root.ink;
+    }
+    if !root.playing: FilledIcon {
+        x: (parent.width - self.width) / 2 + 1.5px;
+        y: (parent.height - self.height) / 2;
+        d: Icons.play;
+        size: root.size * 0.42;
+        fill: root.ink;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component RoomBar inherits Rectangle {
+    in property <NpSong> song;
+    in property <NpControls> c;
+    in property <string> remote-name;
+    in property <float> position;
+    in property <[float]> wave;
+    in property <int> tab;
+    // A phone on its side: no waveform, so the page keeps some room.
+    in property <bool> low;
+    callback do(string);
+    callback seek(float);
+    callback open;
+    callback go(int);
+    out property <int> wave-columns: root.low ? 0 : max(0, floor((self.width - 32px) / 4px));
+    height: 8px + (root.low ? 0px : 46px) + 64px + 46px;
+    background: P.bg.with-alpha(0.72);
+    TouchArea {}
+    SwipeGestureHandler {
+        y: 0;
+        height: root.height - 46px;
+        enabled: root.song.has-track;
+        handle-swipe-up: true;
+        swiped => { if self.pressed-position.y - self.current-position.y > 24px { root.open(); } }
+        VerticalLayout {
+            padding-top: 8px;
+            padding-left: 16px;
+            padding-right: 16px;
+            if !root.low && !root.song.live: SeekWave {
+                height: 46px;
+                bars: root.wave;
+                value: root.position;
+                enabled: root.song.has-track;
+                changed(v) => { root.seek(v); }
+            }
+            if !root.low && root.song.live: Text { height: 46px; text: "live"; horizontal-alignment: center; vertical-alignment: center; color: Tint.accent; }
+            HorizontalLayout {
+                height: 64px;
+                spacing: 12px;
+                Cover {
+                    y: (parent.height - self.height) / 2;
+                    width: 50px;
+                    height: 50px;
+                    radius: 8px;
+                    art: root.song.art;
+                    has-art: root.song.has-art;
+                    TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    alignment: center;
+                    spacing: 1px;
+                    name := Text {
+                        text: root.song.has-track ? root.song.title : "Nothing playing";
+                        font-family: P.serif;
+                        font-weight: 700;
+                        font-size: 17px;
+                        overflow: elide;
+                        color: root.song.has-track ? P.text : P.muted;
+                        PeekArea { full: name.text; cut: name.preferred-width > name.width + 0.5px; tapped => { root.open(); } }
+                    }
+                    if root.remote-name != "": RemoteLine { text: "on " + root.remote-name; }
+                    if root.remote-name == "" && (root.c.status != "" || root.song.artist != ""): Text {
+                        text: root.c.status != "" ? root.c.status : root.song.artist;
+                        font-size: 13.5px;
+                        overflow: elide;
+                        color: root.c.status != "" ? P.copper : P.muted;
+                    }
+                }
+                if root.width >= 560px: IconButton { y: (parent.height - self.height) / 2; width: 44px; height: 44px; icon: Icons.shuffle; tip: "Shuffle"; tint: Tint.accent; active: root.c.shuffle; clicked => { root.do("shuffle"); } }
+                if root.width >= 440px: IconButton { y: (parent.height - self.height) / 2; width: 44px; height: 44px; icon: Icons.prev; filled: true; idle: P.text; icon-size: 22px; tip: "Back"; clicked => { root.do("prev"); } }
+                RoundPlay { y: (parent.height - self.height) / 2; playing: root.c.playing; clicked => { root.do("play"); } }
+                IconButton { y: (parent.height - self.height) / 2; width: 44px; height: 44px; icon: Icons.next; filled: true; idle: P.text; icon-size: 22px; tip: "Next"; clicked => { root.do("next"); } }
+                if root.width >= 560px: IconButton { y: (parent.height - self.height) / 2; width: 44px; height: 44px; icon: Icons.repeat; tip: root.c.repeat == 0 ? "Repeat off" : (root.c.repeat == 1 ? "Repeat all" : "Repeat one"); tint: Tint.accent; active: root.c.repeat != 0; clicked => { root.do("repeat"); } }
+            }
+        }
+    }
+    RoomTabs {
+        x: 8px;
+        y: parent.height - 46px;
+        width: parent.width - 16px;
+        height: 44px;
+        spread: true;
+        shown: root.tab;
+        go(i) => { root.go(i); }
+    }
+}

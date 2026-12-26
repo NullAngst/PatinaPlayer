@@ -1,0 +1,536 @@
+// The Record Wall layout's parts: where each cover goes, the panel an album
+// opens in, the player floating over the foot of the wall, and the page
+// with every place to go.
+
+import { IconButton, PeekArea, RemoteLine, HScroll } from "controls.slint";
+import { Cover, CoverMenu } from "cover.slint";
+import { PageActions, Word } from "room_words.slint";
+import { RoundPlay } from "room_bar.slint";
+import { SourceButton } from "source_menu.slint";
+import { FilledIcon, Icon, Icons, P, Tint, Ui, WallInk } from "theme.slint";
+import { Hero, NpControls, NpSong, Place } from "types.slint";
+import { SeekWave } from "waveform.slint";
+
+export struct WallSpot { col: int, row: int, size: int }
+
+// Where covers go. The wall repeats every four rows: two that share a
+// cover four times the size, then two plain ones. `wall.rs` works out
+// which ones are near the screen, and tests that nothing overlaps.
+export global WallPlan {
+    public pure function block(cols: int) -> int {
+        return cols < 3 ? cols * 4 : cols * 4 - 3;
+    }
+    public pure function at(i: int, cols: int) -> WallSpot {
+        if cols < 3 {
+            return { col: mod(i, cols), row: floor(i / cols), size: 1 };
+        }
+        return self.placed(mod(i, self.block(cols)), floor(i / self.block(cols)), cols);
+    }
+    // The o-th cover of the k-th four rows.
+    pure function placed(o: int, k: int, cols: int) -> WallSpot {
+        if o == 0 {
+            return { col: self.big(k, cols), row: k * 4, size: 2 };
+        }
+        if o <= 2 * cols - 4 {
+            return {
+                col: mod(o - 1, cols - 2) + (mod(o - 1, cols - 2) >= self.big(k, cols) ? 2 : 0),
+                row: k * 4 + floor((o - 1) / (cols - 2)),
+                size: 1
+            };
+        }
+        return {
+            col: mod(o - 2 * cols + 3, cols),
+            row: k * 4 + 2 + floor((o - 2 * cols + 3) / cols),
+            size: 1
+        };
+    }
+    // The big one's column: left, right, then the middle.
+    pure function big(k: int, cols: int) -> int {
+        return mod(k, 3) == 0 ? 0 : (mod(k, 3) == 1 ? cols - 2 : floor((cols - 2) / 2));
+    }
+    // How many rows n covers take.
+    public pure function rows(n: int, cols: int) -> int {
+        return n <= 0 ? 0 : max(self.at(n - 1, cols).row + 1,
+            cols >= 3 && mod(n - 1, self.block(cols)) < 2 * cols - 3 ? 4 * floor((n - 1) / self.block(cols)) + 2 : 0);
+    }
+}
+
+// An album's name and buttons, in its cover's color. The songs are the
+// window's own list, beside it or under it.
+export component WallHead inherits VerticalLayout {
+    in property <Hero> hero;
+    in property <length> title-size: 88px;
+    in property <bool> show-cover;
+    in property <[string]> actions;
+    in property <[string]> labels;
+    in property <[string]> more;
+    in property <[string]> more-labels;
+    callback act(string);
+    callback cover(string);
+    callback rate(int);
+    callback fav;
+    callback shut;
+    alignment: start;
+    spacing: 8px;
+    // Its cover, when it isn't on the wall over this.
+    if root.show-cover: HorizontalLayout {
+        alignment: start;
+        padding-bottom: 14px;
+        Cover {
+            width: min(root.width * 0.6, 240px);
+            height: self.width;
+            art: root.hero.art;
+            has-art: root.hero.has-art;
+            CoverMenu { width: parent.width; height: parent.height; act(a) => { root.cover(a); } }
+        }
+    }
+    Text {
+        text: root.hero.title;
+        font-family: P.kawaii ? P.serif : P.sans;
+        font-weight: P.kawaii ? 900 : 700;
+        font-size: root.title-size;
+        letter-spacing: P.kawaii ? 0px : -root.title-size * 0.035;
+        wrap: word-wrap;
+        color: P.text;
+    }
+    by := Text { text: root.hero.sub; font-size: 24px; font-weight: 600; color: P.text; overflow: elide; PeekArea { full: by.text; cut: by.preferred-width > by.width + 0.5px; } }
+    facts := Text { text: root.hero.meta; font-size: 15px; color: P.muted; overflow: elide; PeekArea { full: facts.text; cut: facts.preferred-width > facts.width + 0.5px; } }
+    if root.hero.rating >= 0: HorizontalLayout {
+        alignment: start;
+        for n in [1, 2, 3, 4, 5]: Text {
+            width: 34px;
+            height: 40px;
+            text: n <= root.hero.rating ? "★" : "☆";
+            font-size: 26px;
+            vertical-alignment: center;
+            color: n <= root.hero.rating || sta.has-hover ? P.text : P.muted;
+            sta := TouchArea { mouse-cursor: pointer; clicked => { root.rate(n == root.hero.rating ? 0 : n); } }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: pr.preferred-width + 52px;
+            height: 56px;
+            border-radius: 28px;
+            background: pta.has-hover ? Tint.hover : Tint.accent;
+            accessible-role: button;
+            accessible-label: "Play";
+            accessible-action-default => { root.act("play"); }
+            pr := HorizontalLayout {
+                x: 22px;
+                width: self.preferred-width;
+                spacing: 10px;
+                Rectangle { width: 20px; FilledIcon { y: (parent.height - self.height) / 2; d: Icons.play; size: 20px; fill: Tint.on-accent; } }
+                Text { text: "Play"; font-size: 19px; font-weight: 700; color: Tint.on-accent; vertical-alignment: center; }
+            }
+            pta := TouchArea { mouse-cursor: pointer; clicked => { root.act("play"); } }
+        }
+        PageActions {
+            actions: root.actions;
+            labels: root.labels;
+            more: root.more;
+            more-labels: root.more-labels;
+            act(a) => { root.act(a); }
+        }
+        if root.hero.fav >= 0: IconButton {
+            y: (parent.height - self.height) / 2;
+            width: 44px;
+            height: 44px;
+            icon: Icons.star;
+            icon-size: 22px;
+            filled: root.hero.fav == 1;
+            active: root.hero.fav == 1;
+            tint: Tint.accent;
+            tip: root.hero.fav == 1 ? "In Favorites" : "Add to Favorites";
+            clicked => { root.fav(); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            width: 44px;
+            height: 44px;
+            icon: Icons.close;
+            icon-size: 24px;
+            idle: P.text;
+            tip: "Close";
+            clicked => { root.shut(); }
+        }
+    }
+}
+
+// The black the player and its neighbors sit on. A press on it isn't one
+// on the cover under it.
+component Pill inherits Rectangle {
+    border-radius: 26px;
+    background: WallInk.ground;
+    // So they can be told from a page that's black too.
+    border-width: 1px;
+    border-color: WallInk.text.with-alpha(0.1);
+    drop-shadow-blur: 30px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: #0000008c;
+    TouchArea {}
+}
+
+// As tall as the bar it's in, so the whole height takes a tap.
+component BarButton inherits Rectangle {
+    in property <bool> large;
+    in property <string> icon;
+    in property <bool> filled;
+    in property <bool> active;
+    in property <string> tip;
+    in property <length> icon-size: root.large ? 26px : 22px;
+    callback clicked;
+    width: root.large ? 52px : 46px;
+    IconButton {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        border-width: 0px;
+        icon: root.icon;
+        icon-size: root.icon-size;
+        filled: root.filled;
+        active: root.active;
+        idle: WallInk.text;
+        tint: WallInk.accent;
+        tip: root.tip;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PlaceButton inherits Rectangle {
+    in property <string> label;
+    in property <length> size: 24px;
+    in property <bool> open;
+    callback clicked;
+    width: row.preferred-width;
+    accessible-role: button;
+    accessible-label: root.label + ", all places";
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 22px;
+        spacing: 10px;
+        Text { max-width: 220px; text: root.label; font-family: P.kawaii ? P.serif : P.sans; font-size: root.size; font-weight: 700; color: ta.has-hover && !Ui.touch ? WallInk.accent : WallInk.text; vertical-alignment: center; overflow: elide; }
+        Rectangle { width: 20px; Icon { y: (parent.height - self.height) / 2; d: root.open ? Icons.close : Icons.chevron-down; size: 20px; stroke: WallInk.text; stroke-width: 2.2px; } }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component SongName inherits VerticalLayout {
+    in property <NpSong> song;
+    in property <NpControls> c;
+    in property <string> remote-name;
+    callback open;
+    alignment: center;
+    spacing: 1px;
+    name := Text {
+        text: root.song.has-track ? root.song.title : "Nothing playing";
+        font-size: 20px;
+        font-weight: 700;
+        overflow: elide;
+        color: root.song.has-track ? WallInk.text : WallInk.muted;
+        PeekArea { full: name.text; cut: name.preferred-width > name.width + 0.5px; tapped => { root.open(); } }
+    }
+    if root.remote-name != "": RemoteLine { text: "on " + root.remote-name; }
+    if root.remote-name == "" && (root.c.status != "" || root.song.artist != ""): Text {
+        text: root.c.status != "" ? root.c.status : root.song.artist;
+        font-size: 15px;
+        overflow: elide;
+        color: root.c.status != "" ? P.copper : WallInk.muted;
+    }
+}
+
+// The player over the foot of the wall: the section's name, the song, and
+// Search, big enough to hit on a tablet hung on a wall. On a phone they
+// share one card.
+export component WallBar inherits Rectangle {
+    in property <string> place;
+    in property <bool> places-open;
+    in property <NpSong> song;
+    in property <NpControls> c;
+    in property <string> remote-name;
+    in property <float> position;
+    in property <[float]> wave;
+    // 1 the queue is open, 2 the lyrics.
+    in property <int> tab;
+    in property <bool> searching;
+    in property <bool> low;
+    callback do(string);
+    callback seek(float);
+    callback open;
+    callback go(int);
+    callback places;
+    callback search;
+    // On its side a phone has no height for the card.
+    property <bool> card: root.width < 640px || (root.width < 900px && !root.low);
+    property <length> h: root.low ? 66px : 88px;
+    property <length> gap: root.low ? 8px : 12px;
+    property <bool> roomy: root.width >= 1000px;
+    out property <int> wave-columns: root.card ? floor((min(root.width - 20px, 620px) - 24px) / 4px) : max(0, floor(line.width / 4px));
+    height: root.card ? 184px : root.h;
+
+    // Beside each other, and no wider than they need to be.
+    if !root.card: Pill {
+        x: line.x - self.width - root.gap;
+        width: pb.width;
+        height: root.h;
+        pb := PlaceButton { height: parent.height; label: root.place; open: root.places-open; clicked => { root.places(); } }
+        init => { root.left-w = self.width; }
+        changed width => { root.left-w = self.width; }
+    }
+    property <length> left-w: 150px;
+    line := Rectangle {
+        // The player takes what the two beside it leave, up to a point.
+        property <length> most: root.width - 32px - root.left-w - root.h - 2 * root.gap;
+        visible: !root.card;
+        width: root.card ? 0px : min(self.most, 860px);
+        x: (root.width - (root.left-w + root.h + 2 * root.gap + self.width)) / 2 + root.left-w + root.gap;
+        height: root.h;
+        if !root.card: Pill {
+            width: parent.width;
+            height: parent.height;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 14px;
+                spacing: root.roomy ? 16px : 10px;
+                Cover {
+                    y: (parent.height - self.height) / 2;
+                    width: root.h - 24px;
+                    height: self.width;
+                    radius: 16px;
+                    art: root.song.art;
+                    has-art: root.song.has-art;
+                    TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: "Open the Mini Player"; clicked => { root.open(); } }
+                }
+                SongName {
+                    horizontal-stretch: 1;
+                    preferred-width: 190px;
+                    min-width: 80px;
+                    max-width: root.width >= 900px ? 260px : 1000px;
+                    song: root.song;
+                    c: root.c;
+                    remote-name: root.remote-name;
+                    open => { root.open(); }
+                }
+                if !root.song.live && root.width >= 900px: SeekWave {
+                    y: (parent.height - self.height) / 2;
+                    height: 48px;
+                    horizontal-stretch: 2;
+                    min-width: 60px;
+                    bars: root.wave;
+                    value: root.position;
+                    enabled: root.song.has-track;
+                    fill: WallInk.accent;
+                    rest: WallInk.muted.with-alpha(0.5);
+                    mark: WallInk.text;
+                    changed(v) => { root.seek(v); }
+                }
+                if root.song.live: Text { horizontal-stretch: 2; text: "live"; font-size: 16px; color: WallInk.accent; vertical-alignment: center; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 2px;
+                    BarButton { large: true; icon: Icons.prev; filled: true; tip: "Back"; clicked => { root.do("prev"); } }
+                    RoundPlay { y: (parent.height - self.height) / 2; size: root.low ? 50px : 62px; ground: WallInk.text; ink: WallInk.ground; playing: root.c.playing; clicked => { root.do("play"); } }
+                    BarButton { large: true; icon: Icons.next; filled: true; tip: "Next"; clicked => { root.do("next"); } }
+                    if root.roomy: BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? 0 : 1); } }
+                    if root.roomy: BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? 0 : 2); } }
+                }
+            }
+        }
+    }
+    if !root.card: Pill {
+        x: line.x + line.width + root.gap;
+        width: root.h;
+        height: root.h;
+        BarButton { x: 0px; y: 0px; width: parent.width; height: parent.height; icon-size: 28px; icon: root.searching ? Icons.close : Icons.search; tip: "Search"; clicked => { root.search(); } }
+    }
+
+    // A phone: all of it in one card.
+    if root.card: Pill {
+        width: min(root.width - 20px, 620px);
+        x: (root.width - self.width) / 2;
+        height: root.height;
+        VerticalLayout {
+            padding: 12px;
+            padding-bottom: 6px;
+            spacing: 6px;
+            HorizontalLayout {
+                height: 60px;
+                spacing: 12px;
+                Cover {
+                    width: 60px;
+                    height: 60px;
+                    radius: 15px;
+                    art: root.song.art;
+                    has-art: root.song.has-art;
+                    TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: "Open the Mini Player"; clicked => { root.open(); } }
+                }
+                SongName { horizontal-stretch: 1; min-width: 0px; song: root.song; c: root.c; remote-name: root.remote-name; open => { root.open(); } }
+                RoundPlay { y: (parent.height - self.height) / 2; size: 56px; ground: WallInk.text; ink: WallInk.ground; playing: root.c.playing; clicked => { root.do("play"); } }
+                BarButton { icon: Icons.next; filled: true; tip: "Next"; clicked => { root.do("next"); } }
+            }
+            if !root.song.live: SeekWave {
+                height: 40px;
+                bars: root.wave;
+                value: root.position;
+                enabled: root.song.has-track;
+                fill: WallInk.accent;
+                rest: WallInk.muted.with-alpha(0.5);
+                mark: WallInk.text;
+                changed(v) => { root.seek(v); }
+            }
+            if root.song.live: Text { height: 40px; text: "live"; font-size: 16px; color: WallInk.accent; vertical-alignment: center; horizontal-alignment: center; }
+            HorizontalLayout {
+                height: 48px;
+                PlaceButton { size: 20px; label: root.place; open: root.places-open; clicked => { root.places(); } }
+                Rectangle { horizontal-stretch: 1; }
+                BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? 0 : 1); } }
+                BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? 0 : 2); } }
+                BarButton { icon: root.searching ? Icons.close : Icons.search; tip: "Search"; clicked => { root.search(); } }
+            }
+        }
+    }
+}
+
+component BigPlace inherits Rectangle {
+    in property <Place> place;
+    in property <length> size;
+    callback clicked;
+    height: root.size * 1.4;
+    width: t.preferred-width;
+    accessible-role: button;
+    accessible-label: root.place.label;
+    accessible-action-default => { root.clicked(); }
+    t := Text {
+        x: 0px;
+        height: parent.height;
+        text: root.place.label;
+        font-family: P.kawaii ? P.serif : P.sans;
+        font-weight: P.kawaii ? 900 : 700;
+        font-size: root.size;
+        letter-spacing: P.kawaii ? 0px : -root.size * 0.03;
+        vertical-alignment: center;
+        color: root.place.active || (ta.has-hover && !Ui.touch) ? WallInk.accent : WallInk.text;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component SmallPlaces inherits VerticalLayout {
+    in property <[Place]> places;
+    in property <bool> remote;
+    in property <string> remote-name;
+    callback go(int);
+    callback act(int, string);
+    callback exit-remote;
+    for p in root.places: Rectangle {
+        height: p.kind == 2 ? 40px : 48px;
+        accessible-role: button;
+        accessible-label: p.label;
+        accessible-action-default => { if p.kind != 2 { root.go(p.at); } }
+        cma := ContextMenuArea {
+            enabled: p.kind == 4;
+            Menu {
+                MenuItem { title: "Move up"; activated => { root.act(p.at, "up"); } }
+                MenuItem { title: "Move down"; activated => { root.act(p.at, "down"); } }
+                MenuItem { title: "Remove from Favorites"; activated => { root.act(p.at, "remove"); } }
+            }
+            ta := TouchArea { enabled: p.kind != 2; mouse-cursor: p.kind == 2 ? default : pointer; clicked => { root.go(p.at); } }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            if p.kind != 2: Rectangle {
+                width: 22px;
+                Icon { y: (parent.height - self.height) / 2; d: p.icon; size: 22px; stroke: p.active ? WallInk.accent : WallInk.muted; }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: p.label;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: p.kind == 2 ? 14px : 20px;
+                font-weight: p.kind == 2 ? 400 : 600;
+                color: p.kind == 2 ? WallInk.muted : (p.active || (ta.has-hover && !Ui.touch) ? WallInk.accent : WallInk.text);
+            }
+            if p.count != "": Text { text: p.count; font-size: 15px; color: WallInk.muted; vertical-alignment: center; }
+        }
+    }
+    if root.remote: Rectangle {
+        height: 52px;
+        Text { x: 0px; height: parent.height; text: "Stop controlling " + root.remote-name; font-size: 20px; font-weight: 600; color: P.remote; vertical-alignment: center; }
+        TouchArea { mouse-cursor: pointer; clicked => { root.exit-remote(); } }
+    }
+}
+
+// Everywhere there is to go, over the whole wall: the library's sections
+// in big letters, the rest beside them, and what this page can do.
+export component WallPlaces inherits Rectangle {
+    in property <string> here;
+    in property <[Place]> words;
+    in property <[Place]> places;
+    in property <[string]> actions;
+    in property <[string]> labels;
+    in property <[string]> more;
+    in property <[string]> more-labels;
+    in property <string> scope;
+    in property <int> dot;
+    in property <bool> remote;
+    in property <string> remote-name;
+    // Room at the foot for the player, which stays on top.
+    in property <length> foot;
+    callback go(int);
+    callback act(string);
+    callback place-act(int, string);
+    callback sources;
+    callback exit-remote;
+    callback shut;
+    property <bool> wide: root.width >= 820px;
+    property <length> pad: root.wide ? 56px : 24px;
+    property <length> big: root.wide ? clamp((root.height - root.foot - 130px) / 1.4 / max(1, root.words.length), 26px, 58px) : 36px;
+    background: WallInk.ground;
+    TouchArea { clicked => { root.shut(); } }
+    Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height - root.foot;
+        content-width: self.width;
+        content-height: max(self.height, col.preferred-height);
+        TouchArea { clicked => { root.shut(); } }
+        col := VerticalLayout {
+            y: 0px;
+            width: parent.width;
+            height: self.preferred-height;
+            padding: root.pad;
+            padding-top: root.wide ? 32px : 14px;
+            spacing: root.wide ? 18px : 10px;
+            HorizontalLayout {
+                height: 48px;
+                spacing: 20px;
+                SourceButton { y: 2px; label: root.scope; dot: root.dot; clicked => { root.sources(); } }
+                Rectangle { horizontal-stretch: 1; }
+                PageActions { actions: root.actions; labels: root.labels; more: root.more; more-labels: root.more-labels; act(a) => { root.act(a); } }
+            }
+            HorizontalLayout {
+                spacing: 40px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    for w in root.words: HorizontalLayout {
+                        alignment: start;
+                        BigPlace { place: w; size: root.big; clicked => { root.go(w.at); } }
+                    }
+                    if !root.wide: Rectangle { height: 18px; }
+                    if !root.wide: SmallPlaces { places: root.places; remote: root.remote; remote-name: root.remote-name; go(i) => { root.go(i); } act(i, a) => { root.place-act(i, a); } exit-remote => { root.exit-remote(); } }
+                }
+                if root.wide: VerticalLayout {
+                    width: 320px;
+                    alignment: start;
+                    SmallPlaces { places: root.places; remote: root.remote; remote-name: root.remote-name; go(i) => { root.go(i); } act(i, a) => { root.place-act(i, a); } exit-remote => { root.exit-remote(); } }
+                }
+            }
+        }
+    }
+}

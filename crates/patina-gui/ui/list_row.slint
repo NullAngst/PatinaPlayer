@@ -76,7 +76,7 @@ export component ListRow inherits Rectangle {
     // Rows that can be picked for a multiple selection.
     property <bool> markable: item.selectable && (item.kind <= 8 || item.kind == 11 || item.kind == 16 || item.kind == 17);
     property <bool> has-grip: root.draggable && (item.kind == 0 || item.kind == 11);
-    height: item.kind == 9 ? 34px : (item.kind == 12 ? 54px : (item.kind == 19 ? 50px : 40px));
+    height: item.kind == 9 ? 34px : (item.kind == 12 ? 54px : (item.kind == 19 ? 50px : Ui.row-h));
     z: root.dragging ? 10 : 0;
     // The pointer is over the row. Text in a settings row has a touch area
     // of its own (for its full text when cut short), which takes the hover
@@ -236,15 +236,15 @@ export component ListRow inherits Rectangle {
                 font-family: P.mono;
                 font-size: 12px;
                 font-weight: P.kawaii ? 700 : 400;
-                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : (P.kawaii ? P.muted : P.wave);
+                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : (P.kawaii || Ui.airy ? P.muted : P.wave);
             }
         }
         if item.kind == 1 || item.kind == 3 || item.kind == 2: Rectangle {
-            width: 30px;
+            width: Ui.airy ? 38px : 30px;
             Cover {
                 y: (parent.height - self.height) / 2;
-                width: 30px;
-                height: 30px;
+                width: parent.width;
+                height: self.width;
                 radius: 4px;
                 round: item.kind == 2;
                 empty-icon: item.kind == 2 ? Icons.artists : Icons.disc;
@@ -269,7 +269,7 @@ export component ListRow inherits Rectangle {
                 text: root.title-full;
                 overflow: elide;
                 vertical-alignment: center;
-                font-size: 13px;
+                font-size: Ui.airy ? 15.5px : 13px;
                 init => { root.title-cut = self.preferred-width > self.width + 0.5px; }
                 changed width => { root.title-cut = self.preferred-width > self.width + 0.5px; }
                 changed text => { root.title-cut = self.preferred-width > self.width + 0.5px; }
@@ -290,7 +290,7 @@ export component ListRow inherits Rectangle {
             text: item.sub;
             overflow: elide;
             vertical-alignment: center;
-            font-size: 12.5px;
+            font-size: Ui.airy ? 14px : 12.5px;
             color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? P.wave : P.muted));
         }
         if !root.drop-meta && (item.meta != "" || item.kind <= 2) && (!slim || item.kind == 10): Text {
@@ -300,7 +300,7 @@ export component ListRow inherits Rectangle {
             text: item.meta;
             overflow: elide;
             vertical-alignment: center;
-            font-size: 12.5px;
+            font-size: Ui.airy ? 14px : 12.5px;
             color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? P.wave : P.muted));
         }
         Text {
@@ -309,7 +309,7 @@ export component ListRow inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
             font-family: P.mono;
-            font-size: 11.5px;
+            font-size: Ui.airy ? 13px : 11.5px;
             color: P.muted;
         }
     }

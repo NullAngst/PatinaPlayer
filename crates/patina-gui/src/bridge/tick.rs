@@ -64,6 +64,7 @@ impl State {
         self.sync_insets(ui);
         self.poll_backup();
         self.sync_window_size(ui);
+        self.sync_look(ui);
         let look = &self.b.config.appearance;
         ui.set_side_land(look.sidebar_landscape.index());
         ui.set_side_port(look.sidebar_portrait.index());
@@ -140,6 +141,7 @@ impl State {
         self.sync_playback(ui);
         self.sync_vis_timer(ui);
         self.sync_backdrop(ui);
+        self.sync_sources(ui);
         self.poll_covers(ui);
         self.notes(ui);
         // The drawer only exists on a tiny window (with the sidebar not

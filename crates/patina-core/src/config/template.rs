@@ -141,13 +141,18 @@ online = false
 center = true
 
 [appearance]
+# How the window is laid out: library (the player on the left, your music
+# beside it), record-wall (covers edge to edge, made for a tablet on a
+# stand or a wall) or classic (the sidebar and the bottom bar, as before
+# version 5). Settings switches between them too.
+layout = "library"
 # How the app looks: runout (dark verdigris and copper), light or dark
 # (plain grey with a blue accent), oled (true black, for OLED screens),
 # kawaii-light (pastel pink and cream) or kawaii-dark (pastel on lavender).
 # The TUI follows it too. On Android, system follows the phone's own
 # colors (Material You, Android 12 and later) and its light or dark mode.
 theme = "runout"
-# The GUI's sidebar, with the window wider than it's tall and taller than
+# The Classic layout's sidebar, with the window wider than it's tall and taller than
 # it's wide: auto (names when there's room, icons when not, a drawer on a
 # phone), expanded (names), or folded (icons; a phone keeps them on screen).
 # The button at the bottom of the sidebar sets the one in use.
@@ -155,7 +160,8 @@ sidebar_landscape = "auto"
 sidebar_portrait = "auto"
 # The playing song's cover, blurred, washed over the theme: off,
 # now-playing (behind Now Playing) or everywhere (behind the views too).
-# Its strength is 10 to 100 percent. Window only, not the TUI.
+# Its strength is 10 to 100 percent. The Library layout always shows it.
+# Window only, not the TUI.
 backdrop = "off"
 backdrop_strength = 60
 # Color the play button, seek bar and Now Playing's buttons with the

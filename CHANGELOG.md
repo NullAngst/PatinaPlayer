@@ -2,6 +2,20 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.25 - v5.0.0 - Three layouts, with a new one from the start
+
+* BREAKING: Remote control needs v5.0.0 on both devices. An older one can't control this one or be controlled by it.
+* Added three layouts to pick from in Settings, Appearance. It changes right away, on the desktop and on Android. The terminal app stays as it is.
+* Added Library: the song playing has the left side, with its cover, waveform and buttons, and your music is beside it. Up next and the lyrics are tabs over it. The colors come from the cover.
+* Added Record Wall: covers edge to edge, with the player floating over them and big buttons. An album opens on the wall in the color of its cover. It's meant for a tablet on a stand or a wall, and works on anything else.
+* Added one place for where your music comes from: the All sources button in Library, and in the Record Wall's list of places. Pick what to show, see how each server is doing, sync it or edit it, and add a folder, a server, a station or a podcast under Add music.
+* Added an Add music button to the empty library, in Library and Record Wall.
+* Changed what the app opens in, for everyone: it's Library now. To go back to how it was, open Settings, Appearance and set Layout to Classic. Classic is the 4.9.0 window as it was, and your settings for it are kept.
+* Changed remote control to keep the layout of the device you hold. A tablet on the wall stays a Record Wall while it runs the computer. The theme is still the other player's.
+* Fixed the arrow keys moving to a cover outside the window without scrolling to it.
+
+Why: The old window had a sidebar, a bar at the bottom and a page of its own for the song playing, and all of them wanted room. The Mini Player showed how much nicer it is when the music gets it. Library builds on that, Record Wall is for a screen you look at from across the room, and Classic is there for whoever liked it the way it was.
+
 ## 2026.12.25 - v4.9.0 - Android windows keep the top of the app in view
 
 * Fixed the top of the app hiding under the window's bar on Android, in desktop mode or any other window. The app starts right under the bar now, and moves back up when it fills the screen again.

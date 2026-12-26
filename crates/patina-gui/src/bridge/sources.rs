@@ -201,6 +201,35 @@ impl State {
         }
     }
 
+    pub(super) fn open_feed(&mut self, ui: &AppWindow) {
+        self.dlg = Dlg::Feed;
+        open_text(
+            ui,
+            "Subscribe to a podcast",
+            "Feed URL",
+            "",
+            None,
+            "Subscribe",
+        );
+    }
+
+    /// Ask before taking a server out.
+    pub(super) fn ask_remove_server(&mut self, ui: &AppWindow, n: String) {
+        let kind = self.b.server(&n).map(|c| c.kind);
+        let what = if kind == Some(patina_core::remote::ServerKind::Icecast) {
+            format!("Remove {n}? Its streams leave Radio here. Nothing changes on the server.")
+        } else if kind.is_some_and(|k| k.logs_in()) {
+            format!(
+                "Remove {n}? Its songs and playlists leave the library here, and its password leaves the keyring. Nothing changes on the server."
+            )
+        } else {
+            format!(
+                "Remove {n}? Its songs leave the library here. Nothing changes on the server, and Find servers can add it again."
+            )
+        };
+        self.confirm(ui, what, "Remove", Confirm::RemoveServer(n));
+    }
+
     pub(super) fn open_station(&mut self, ui: &AppWindow, edit: Option<usize>) {
         let (name, url) = edit
             .and_then(|i| self.b.stations.get(i))

@@ -24,34 +24,49 @@ impl State {
         }
         ui.set_backdrop(look.backdrop.index());
         ui.set_backdrop_strength(f32::from(look.backdrop_strength) / 100.0);
-        let want_blur = look.backdrop != patina_core::config::Backdrop::Off;
-        let want_accent = look.cover_accent;
-        let bg = ui.global::<P>().get_bg();
+        let layout = look.layout;
+        // The Library layout is always on the cover, and it and the Record
+        // Wall take their colors from it. Not in the pastel themes: whoever
+        // picked those wants the pink, whatever's playing.
+        let room = layout == patina_core::config::Layout::Library;
+        let own_look = layout == patina_core::config::Layout::Classic;
+        let wall = layout == patina_core::config::Layout::RecordWall;
+        let want_blur = !own_look || look.backdrop != patina_core::config::Backdrop::Off;
+        let want_accent = if own_look {
+            look.cover_accent
+        } else {
+            !look.theme.is_kawaii()
+        };
+        let own = ui.global::<P>().get_own();
+        let own = if wall { wall_colors::black(&own) } else { own };
+        let bg = own.bg;
+        // An album open on the wall turns the page its cover's color.
+        let hero = ui.get_hero();
+        let open = wall && hero.show && !ui.get_np_open();
+        let poster = open.then(|| (self.level_key.clone(), hero.has_art));
         let flags = (
             want_blur,
             want_accent,
             bg.as_argb_encoded(),
             look.backdrop_strength,
+            layout.index(),
         );
-        let everywhere = look.backdrop == patina_core::config::Backdrop::Everywhere;
+        let everywhere =
+            room || !wall && look.backdrop == patina_core::config::Backdrop::Everywhere;
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
         let key = Some((self.playing_path(), has));
-        if key == self.blur_key && flags == self.look_flags {
+        if key == self.blur_key && flags == self.look_flags && poster == self.poster {
             return;
         }
         self.blur_key = key;
         self.look_flags = flags;
+        self.poster = poster;
         let art = has.then(|| ui.get_np_art());
         let img = art.as_ref().filter(|_| want_blur).and_then(blurred);
         let veil = img.as_ref().map_or(0.0, |i| {
-            wash_veil(
-                i,
-                f32::from(look.backdrop_strength) / 100.0,
-                bg,
-                ui.global::<P>().get_muted(),
-            )
+            wash_veil(i, f32::from(look.backdrop_strength) / 100.0, bg, own.muted)
         });
         ui.global::<P>().set_wash_veil(veil);
         ui.set_np_has_blur(img.is_some());
@@ -59,6 +74,7 @@ impl State {
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let tint = ui.global::<Tint>();
+        let theme = look.theme;
         match art
             .as_ref()
             .filter(|_| want_accent)
@@ -68,8 +84,32 @@ impl State {
                 tint.set_c(c);
                 tint.set_on_c(on);
                 tint.set_on(true);
+                // The pastel themes are their colors, and true black is
+                // there to be black: only the accent changes on those.
+                let greys = !theme.is_kawaii() && theme != Theme::Oled;
+                ui.global::<P>()
+                    .set_cover(cover_palette::from_cover(&own, c, on, greys && !wall));
+                ui.global::<P>().set_from_cover(!own_look);
             }
-            None => tint.set_on(false),
+            None => {
+                tint.set_on(false);
+                ui.global::<P>().set_cover(own.clone());
+                ui.global::<P>().set_from_cover(wall);
+            }
+        }
+        if wall {
+            let ink = ui.global::<WallInk>();
+            ink.set_ground(own.bg);
+            ink.set_text(own.text);
+            ink.set_muted(own.muted);
+            ink.set_accent(tint.get_accent());
+        }
+        if open {
+            let art = hero.has_art.then_some(&hero.art);
+            let p = wall_colors::poster(&own, art);
+            tint.set_on(false);
+            ui.global::<P>().set_cover(p);
+            ui.global::<P>().set_from_cover(true);
         }
     }
 

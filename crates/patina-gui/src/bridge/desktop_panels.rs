@@ -30,6 +30,10 @@ impl State {
     }
 
     pub(super) fn toggle_queue_panel(&mut self, ui: &AppWindow) {
+        if !self.classic() {
+            let up_next = self.b.section == Section::Queue && self.b.lyrics().is_none();
+            return self.go_tab(ui, i32::from(!up_next));
+        }
         // Lyrics and Info stay open beside it, as tabs.
         ui.set_queue_panel(!ui.get_queue_panel());
     }
