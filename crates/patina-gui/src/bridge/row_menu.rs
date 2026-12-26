@@ -33,6 +33,15 @@ impl State {
                 let t = self.b.selected_info_target();
                 self.open_info(ui, t, false);
             }
+            "leave-out" => {
+                if let Some(Item::Dir { path, .. }) = item {
+                    self.b.leave_out(&path);
+                }
+            }
+            "tags" => {
+                let t = self.b.selected_info_target();
+                self.open_tags(ui, t);
+            }
             "select" => {
                 if let Some(i) = self.selected_index() {
                     self.b.toggle_mark(i);

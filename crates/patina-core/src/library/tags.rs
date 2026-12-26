@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use lofty::file::{AudioFile, FileType, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
 use lofty::tag::{Accessor, ItemKey, Tag};
 
 use crate::track::TrackInfo;
@@ -67,7 +67,11 @@ pub fn read(path: &Path) -> Option<TrackMeta> {
 }
 
 fn read_lofty(path: &Path) -> Option<TrackMeta> {
-    let file = lofty::read_from_path(path).ok()?;
+    Some(from_tagged(&lofty::read_from_path(path).ok()?))
+}
+
+/// What the index stores of a file that's been read.
+pub(crate) fn from_tagged(file: &TaggedFile) -> TrackMeta {
     let props = file.properties();
     let (codec, lossless) = match file.file_type() {
         FileType::Flac => ("FLAC", true),
@@ -182,7 +186,7 @@ fn read_lofty(path: &Path) -> Option<TrackMeta> {
         })
         .map(|f| f.round() as u32)
         .filter(|&n| n > 0 && n < 1000);
-    Some(m)
+    m
 }
 
 fn from_info(i: &TrackInfo) -> TrackMeta {

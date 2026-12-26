@@ -106,6 +106,8 @@ pub struct Source {
     frame: ffmpeg::frame::Audio,
     packet: ffmpeg::Packet,
     eof_sent: bool,
+    /// Pieces in a row that couldn't be decoded.
+    damaged: u32,
     /// The decoder has handed over its last frame (filtered path).
     eof_drained: bool,
     done: bool,
@@ -128,6 +130,10 @@ pub struct Source {
 /// Highest channel count we pass through. FFmpeg can report more, but
 /// nothing downstream knows what to do with a 24-channel file.
 pub const MAX_CHANNELS: u16 = 8;
+
+/// How many pieces in a row can be too damaged to decode before giving up:
+/// some 13 seconds of an MP3.
+const DAMAGED_MAX: u32 = 500;
 
 /// Have FFmpeg open a file. Its wrapper only takes a name that's text, and
 /// panics at any other. A file can have one that isn't (from an old disk,
@@ -264,6 +270,7 @@ impl Source {
             frame: ffmpeg::frame::Audio::empty(),
             packet: ffmpeg::Packet::empty(),
             eof_sent: false,
+            damaged: 0,
             eof_drained: false,
             done: false,
             skip_until: None,
@@ -325,6 +332,9 @@ impl Source {
             self.format = frame_format(&self.frame);
             self.info.sample_rate = self.format.rate;
             self.info.channels = self.format.channels;
+        } else if self.damaged > 0 {
+            // Nothing in it decoded.
+            return Err(ffmpeg::Error::InvalidData.into());
         }
         Ok(())
     }
@@ -579,6 +589,7 @@ impl Source {
             }
             match self.decoder.receive_frame(&mut self.frame) {
                 Ok(()) => {
+                    self.damaged = 0;
                     if self.frame.samples() > 0 {
                         return Ok(self.frame.samples());
                     }
@@ -589,7 +600,7 @@ impl Source {
                     return Ok(0);
                 }
                 Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::util::error::EAGAIN => {}
-                Err(e) => return Err(e.into()),
+                Err(e) => self.skip_damage(e)?,
             }
             if self.eof_sent {
                 self.eof_drained = true;
@@ -597,6 +608,20 @@ impl Source {
             }
             self.feed_packet()?;
         }
+    }
+
+    /// A damaged stretch (a bad sector, a broken download) is left out, and
+    /// the song goes on after it. Unless there's no end to it: then it's
+    /// not a song, or a stream gone wrong.
+    fn skip_damage(&mut self, e: ffmpeg::Error) -> Result<(), DecodeError> {
+        self.damaged += 1;
+        if self.damaged == 1 {
+            log::warn!("skipping a damaged part: {e}");
+        }
+        if self.damaged > DAMAGED_MAX {
+            return Err(e.into());
+        }
+        Ok(())
     }
 
     fn feed_packet(&mut self) -> Result<(), DecodeError> {
@@ -608,11 +633,10 @@ impl Source {
                     }
                     match self.decoder.send_packet(&self.packet) {
                         Ok(()) => return Ok(()),
-                        Err(ffmpeg::Error::InvalidData) => {
-                            log::warn!("skipping corrupt packet");
+                        Err(e) => {
+                            self.skip_damage(e)?;
                             continue;
                         }
-                        Err(e) => return Err(e.into()),
                     }
                 }
                 Err(ffmpeg::Error::Eof) => {
@@ -620,6 +644,7 @@ impl Source {
                     self.eof_sent = true;
                     return Ok(());
                 }
+                Err(e @ ffmpeg::Error::InvalidData) => self.skip_damage(e)?,
                 Err(e) => return Err(e.into()),
             }
         }
@@ -638,6 +663,7 @@ impl Source {
             }
             match self.decoder.receive_frame(&mut self.frame) {
                 Ok(()) => {
+                    self.damaged = 0;
                     let n = self.append_frame(out)?;
                     if n > 0 {
                         return Ok(n);
@@ -649,7 +675,7 @@ impl Source {
                     return Ok(0);
                 }
                 Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::util::error::EAGAIN => {}
-                Err(e) => return Err(e.into()),
+                Err(e) => self.skip_damage(e)?,
             }
 
             if self.eof_sent {

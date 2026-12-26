@@ -34,7 +34,7 @@ use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
     AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, Tint, Ui, VolumeState,
+    Row, SheetItem, SideItem, SmartRule, TagField, Tint, Ui, VolumeState,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -77,6 +77,7 @@ mod sidebar;
 mod sleep;
 mod smart_edit;
 mod sources;
+mod tag_form;
 mod tick;
 mod view;
 mod visualizer;
@@ -94,6 +95,7 @@ use search::*;
 use sheet::*;
 use sidebar::*;
 use smart_edit::*;
+use tag_form::TagEdit;
 use visualizer::*;
 
 enum Dlg {
@@ -154,6 +156,8 @@ enum Dlg {
     Covers,
     /// The smart playlist editor's rows (dialog 6).
     SmartRows,
+    /// The tags of a song or an album (dialog 8).
+    Tags(TagEdit),
     /// Where to play: this device, or one found on the network.
     Cast(Vec<CastRow>),
     /// Typing a snapserver's address.
@@ -356,6 +360,10 @@ pub struct State {
     /// while the entry hasn't changed, and what greyed out then.
     queue_rows: HashMap<patina_core::queue::EntryId, (u64, QueueRow)>,
     queue_decor: u64,
+    /// The rows there now, to leave alone while the queue is the same.
+    queue_built: Option<queue_panel::QueueBuilt>,
+    /// Drives the visualizer; only runs while there's one to draw.
+    vis_timer: Rc<Timer>,
     /// The cover picker: what it's for and what's been found.
     covers: CoverPicker,
     covers_model: Rc<VecModel<CoverPick>>,
@@ -434,6 +442,7 @@ fn jp_section(s: Section) -> &'static str {
         Section::MostListened => "いちばん",
         Section::TopAlbums => "ベスト",
         Section::TopArtists => "スター",
+        Section::ByMonth => "つきごと",
         Section::History => "さいきん",
         Section::Ipod => "アイポッド",
         Section::Plex => "プレックス",
@@ -572,6 +581,8 @@ impl State {
             rows_cache: Vec::new(),
             queue_rows: HashMap::new(),
             queue_decor: 0,
+            queue_built: None,
+            vis_timer: Rc::new(Timer::default()),
             covers: CoverPicker::default(),
             covers_model: Rc::new(VecModel::default()),
             cover_file_pick: None,
@@ -591,7 +602,7 @@ impl State {
         match item {
             Item::Track(t) => Some(Req::Track(t.path.clone())),
             Item::Album(a) => a.cover_track.clone().map(Req::Track),
-            Item::Dir { path, .. } => Some(Req::Dir(path.clone())),
+            Item::Dir { path, .. } | Item::Root { path, .. } => Some(Req::Dir(path.clone())),
             Item::Artist(a) => Some(Req::Artist(a.name.clone())),
             _ => None,
         }
@@ -637,7 +648,6 @@ fn open_text(
 /// Keeps the timer (and so the bridge) alive for the window's lifetime.
 pub struct Bridge {
     _timer: Timer,
-    _vis_timer: Timer,
     _state: Rc<RefCell<State>>,
 }
 

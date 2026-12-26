@@ -1,7 +1,7 @@
 name: Build
 
-# The three builds: the AppImage, the Android APK and the FreeBSD tarball,
-# each uploaded as an artifact of the run. Nothing here publishes anything.
+# The four builds: the AppImage, the Flatpak, the Android APK and the
+# FreeBSD tarball, each uploaded as an artifact of the run. Nothing here publishes anything.
 # Release (appimage.yml) runs this on a tag and attaches the files to that
 # tag's release; Test build (test-build.yml) runs it on any branch, to see
 # that everything builds before a release is made.
@@ -114,6 +114,99 @@ jobs:
             target/appimage/PatinaPlayer-*.AppImage
             target/appimage/PatinaPlayer-*.AppImage.zsync
             target/appimage/PatinaPlayer-*-Cargo.lock
+
+      # The Flatpak has the same two programs in it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-programs
+          path: |
+            target/appimage-build/release/patinaplayer
+            target/appimage-build/release/patinaplayer-tui
+
+  # Packs the AppImage's two programs as a Flatpak, and makes the
+  # repository installed copies update from. Release puts that on the
+  # repository's GitHub Pages.
+  flatpak:
+    needs: appimage
+    runs-on: ubuntu-24.04
+    steps:
+      # Its updates only reach people if every one is signed with the same
+      # key, so a release never ships without it. See "Making a release" in
+      # the README for making one.
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.FLATPAK_GPG_KEY_BASE64 }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/flatpak.gpg"
+            echo "FLATPAK_GPG_KEY_FILE=$RUNNER_TEMP/flatpak.gpg" >> "$GITHUB_ENV"
+          elif [ "$RELEASE" = true ]; then
+            echo "::error::The secret FLATPAK_GPG_KEY_BASE64 isn't set, so this release gets no Flatpak. 'Making a release' in the README says how to make the key. Then run this workflow again on the same tag."
+            exit 1
+          else
+            echo "::warning::FLATPAK_GPG_KEY_BASE64 isn't set; this build makes a Flatpak without a repository to update from"
+          fi
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-programs
+          path: programs
+
+      - name: Install the Flatpak tools
+        run: |
+          sudo apt-get update
+          # librsvg2-common is what reads the SVG icon, for the app's entry
+          # in software centers.
+          sudo apt-get install -y --no-install-recommends \
+            flatpak flatpak-builder elfutils dbus librsvg2-common
+          # Ubuntu keeps programs from making the sandbox Flatpak builds in.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Build the Flatpak
+        env:
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          chmod +x programs/patinaplayer programs/patinaplayer-tui
+          export BIN_DIR="$PWD/programs"
+          export FLATPAK_SITE_URL="https://${OWNER,,}.github.io/$REPO"
+          bash packaging/build-flatpak.sh
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/flatpak.gpg"
+
+      # Both apps start in it, and say the version this build was made for.
+      - name: Smoke test
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          want="${VERSION#[vV]}"
+          app=io.github.nullangst.PatinaPlayer
+          flatpak install --user -y --noninteractive target/flatpak/PatinaPlayer-*.flatpak
+          for b in patinaplayer patinaplayer-tui; do
+            out="$(dbus-run-session flatpak run --user --command="$b" "$app" --version)"
+            printf '%s\n' "$out"
+            case "$out" in
+              *" $want") ;;
+              *) printf '::error::%s reports "%s", expected version %s\n' "$b" "$out" "$want"; exit 1 ;;
+            esac
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PatinaPlayer-Flatpak
+          path: target/flatpak/PatinaPlayer-*.flatpak
+
+      - uses: actions/upload-artifact@v7
+        if: env.FLATPAK_GPG_KEY_FILE != ''
+        with:
+          name: flatpak-site
+          path: target/flatpak/site
 
   android:
     runs-on: ubuntu-24.04

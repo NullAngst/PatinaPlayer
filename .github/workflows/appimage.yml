@@ -1,7 +1,9 @@
 name: Release
 
-# Builds the AppImage, the Android APK and the FreeBSD tarball from a tag
-# and attaches them to that tag's release, which has to exist already.
+# Builds the AppImage, the Flatpak, the Android APK and the FreeBSD tarball
+# from a tag and attaches them to that tag's release, which has to exist
+# already. The Flatpak also goes in the repository on GitHub Pages that
+# installed copies update from.
 # Nothing here runs on a push: make the release and its tag on the Releases
 # page first, then run this from Actions, Run workflow, with that tag picked
 # under "Use workflow from". Pushes to main and pull requests only run CI
@@ -87,3 +89,63 @@ jobs:
             exit 1
           fi
           gh release upload "$GITHUB_REF_NAME" "$@" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Puts the Flatpak on the gh-pages branch, which GitHub Pages serves, so
+  # `flatpak update` finds it. The branch only ever holds the newest
+  # release, as one commit, so it doesn't grow with each of them.
+  flatpak-repo:
+    needs: [preflight, build, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # A run on an older tag, or on one marked as a pre-release, attaches
+      # its files but isn't what everyone should update to.
+      - name: See if this is the latest release
+        id: latest
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [ "$latest" = "$GITHUB_REF_NAME" ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The latest release is $latest, so the Flatpak repository stays at that one."
+          fi
+
+      # Missing when the Flatpak didn't build; that job says why.
+      - uses: actions/download-artifact@v8
+        if: steps.latest.outputs.yes == 'true'
+        with:
+          name: flatpak-site
+          path: site
+
+      - name: Put it on the gh-pages branch
+        if: steps.latest.outputs.yes == 'true'
+        run: |
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          # Only ever replace a branch that this made.
+          if git ls-remote --exit-code --heads "$url" gh-pages >/dev/null; then
+            if ! gh api "repos/$GITHUB_REPOSITORY/contents/PatinaPlayer.flatpakrepo?ref=gh-pages" --silent; then
+              echo "::error::The gh-pages branch holds something else than the Flatpak repository, so it was left alone."
+              exit 1
+            fi
+          fi
+          cd site
+          # Without it, Pages leaves out some files.
+          touch .nojekyll
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Flatpak repository for $GITHUB_REF_NAME"
+          git push -q --force "$url" gh-pages
+
+      - name: See if GitHub Pages is on
+        if: steps.latest.outputs.yes == 'true'
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/pages" --silent 2>/dev/null; then
+            echo "::warning::GitHub Pages is off, so nobody can reach the Flatpak repository yet. Turn it on once: Settings, Pages, Deploy from a branch, gh-pages, / (root), Save."
+          fi

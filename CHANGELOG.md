@@ -2,6 +2,36 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.25 - v4.8.0 - Tag editor, plays that follow moved files, listening by month, a Flatpak
+
+* Added Edit tags, in the menu of a song or an album (`T` in the terminal app). A song has all its fields, an album the ones its songs share, and a field you don't touch stays as it is in every file. Each file is written to a copy, read back and only then replaced, so nothing half-written is left behind. On Android the menu shows only while you control another player.
+* Added By month under Listening: every month and year you listened in, with the time and how it compares with the one before, the plays, how many songs were new to you, the busiest day, and the top songs, albums and artists. Play it, or add it to a playlist, like any view.
+* Added Folders to leave out, in Settings, Library, and Leave out of the library in a folder's menu. It takes a name, a pattern like `*demo*`, or one folder's path. The files stay where they are, and the plays and ratings come back if you let the folder in again.
+* Added a Flatpak, with a repository to add as a remote, so `flatpak update` brings new versions. It has both apps. iPod sync isn't in it, since Flatpak's runtime has no libgpod.
+* Changed what happens to a file you move or rename, in the app or outside it: its play count, rating, playlist entries, history and the date it was added go with it. It used to count as a new song.
+* Changed search to ignore accents, so `bjork` finds Björk, and to put titles first. A song that only matches by its album comes after the ones with the word in their title.
+* Changed artists and folders without a picture to show the cover of the album you've played the most there. Those grids were mostly blank.
+* Changed the window to draw again only when something you can see has moved. It drew about 20 times a second while a song played. The visualizer's timer runs only while a visualizer shows. Both are easier on a battery.
+* Changed long queues to take less work when you play, shuffle or browse, and a rating in a long list to change that row instead of reading the whole list again.
+* Changed the first scan to show songs as it reads them, and to keep them if you close the app halfway. It used to start over.
+* Changed covers in memory to stop at 128 MB. The ones not seen for the longest go first.
+* Changed the badges in the bottom bar to make way sooner, so the song's title has room beside the cover.
+* Fixed a drive that isn't mounted taking all of its songs out of the library, with their play counts, when its mount point was left behind as an empty folder. They're kept, with a note saying why. The same goes for a folder that can't be read.
+* Fixed a damaged spot in a file ending the song there. It's skipped, and the song goes on.
+* Fixed a song still playing after you took it out of the queue near the end of the one before it. Songs added, moved or shuffled at that point play in the right order too.
+* Fixed taking a paused song out of the queue starting the next one.
+* Fixed a queue with nothing left that can play staying on "Playing" forever.
+* Fixed a folder whose name isn't valid text opening empty.
+* Fixed Forward after a click on a breadcrumb skipping the levels in between.
+* Fixed a new rating not showing in views opened before it.
+* Fixed album pages getting empty Artist and Plays headings once a song played.
+* Fixed the headings of long lists and playlists sitting a little to the side of their columns, and a view's title being cut to a letter or two beside an open panel.
+* Fixed notes covering the buttons for picked songs.
+* Fixed Artists and Genres saying "1 album" for all of them together when each had one. It says "1 album each".
+* Fixed the source button being off center in the folded sidebar, the main button's lower edge being cut off in the Kawaii themes, and the headings of the Queue, Lyrics and Info panels sitting higher than what's beside them.
+
+Why: A review of the whole player found places where it lost what it knew about your music, stopped a song early or worked for nothing. The new features build on the same idea: your plays and ratings should outlast a tidied up folder, and be worth looking back at.
+
 ## 2026.12.23 - v4.7.0 - Android widget that fits the size you make it, no more blink when seeking
 
 * Added layouts to the Android widget for the size it's made. Wider than tall it's still the strip. Taller than wide it's one column with the cover as big as fits, and bigger text and buttons when it's big. Before, the cover stayed small in the middle of an empty box.

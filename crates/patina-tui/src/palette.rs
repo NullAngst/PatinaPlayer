@@ -73,6 +73,7 @@ pub const COMMANDS: &[Cmd] = &[
     c("Keep the whole view offline, or stop", "F", 'F', true),
     c("Mix from the selection", "X", 'X', true),
     c("Rate the selection", "y", 'y', true),
+    c("Edit tags", "T", 'T', true),
     c("Star (Favorites)", "*", '*', true),
     c("Pick every row, or none", "U", 'U', true),
     c("Sort", "o", 'o', true),

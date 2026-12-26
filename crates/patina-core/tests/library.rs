@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
+use patina_core::library::left_out::LeftOut;
 use patina_core::library::{
-    AlbumSort, ArtistMode, DirEntry, LibEvent, Library, LibraryService, SongSort,
+    AlbumSort, ArtistMode, DirEntry, Folders, LibEvent, Library, LibraryService, SongSort,
 };
 
 fn make(path: &Path, secs: u32, tags: &[(&str, &str)]) {
@@ -34,6 +35,14 @@ fn make(path: &Path, secs: u32, tags: &[(&str, &str)]) {
         .status()
         .expect("ffmpeg must be installed");
     assert!(st.success(), "ffmpeg failed for {}", path.display());
+}
+
+fn watching(root: &Path, watch: bool) -> Folders {
+    Folders {
+        roots: vec![root.to_path_buf()],
+        watch,
+        ..Default::default()
+    }
 }
 
 struct Fixture {
@@ -310,7 +319,7 @@ fn watcher_picks_up_new_and_deleted_files() {
     let fx = fixture();
     let dbdir = tempfile::tempdir().unwrap();
     let db = dbdir.path().join("library.db");
-    let svc = LibraryService::start(&db, vec![fx.root.clone()], true).unwrap();
+    let svc = LibraryService::start(&db, watching(&fx.root, true)).unwrap();
     wait_for(&svc, "first scan", |e| matches!(e, LibEvent::Ready));
     assert!(svc.status().watching);
 
@@ -389,4 +398,226 @@ fn a_song_whose_name_isnt_text_is_one_like_any_other() {
         assert!(Instant::now() < deadline, "{:?}", known());
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// A drive that isn't mounted can leave its mount point behind, an empty
+/// folder. That isn't every song being deleted.
+#[test]
+fn an_unmounted_drive_keeps_its_tracks() {
+    let fx = fixture();
+    let dbdir = tempfile::tempdir().unwrap();
+    let db = dbdir.path().join("library.db");
+    let start = || {
+        let svc = LibraryService::start(&db, watching(&fx.root, false)).unwrap();
+        wait_for(&svc, "scan", |e| matches!(e, LibEvent::Ready));
+        svc
+    };
+    drop(start());
+    let lib = Library::open(&db).unwrap();
+    let all = lib.track_count().unwrap();
+    assert!(all > 0);
+
+    let away = fx.root.with_extension("away");
+    std::fs::rename(&fx.root, &away).unwrap();
+    std::fs::create_dir(&fx.root).unwrap();
+    let svc = start();
+    assert_eq!(lib.track_count().unwrap(), all);
+    let said = svc.status().last_error.unwrap();
+    assert!(said.contains("may not be mounted"), "{said}");
+    drop(svc);
+
+    // Back again, with one song fewer: that one is gone.
+    std::fs::remove_dir(&fx.root).unwrap();
+    std::fs::rename(&away, &fx.root).unwrap();
+    std::fs::remove_file(fx.root.join("Nirvana/Bleach/01 Song.flac")).unwrap();
+    drop(start());
+    assert_eq!(lib.track_count().unwrap(), all - 1);
+}
+
+#[test]
+fn deleting_every_song_while_its_running_takes_them_out() {
+    let fx = fixture();
+    let dbdir = tempfile::tempdir().unwrap();
+    let db = dbdir.path().join("library.db");
+    let svc = LibraryService::start(&db, watching(&fx.root, true)).unwrap();
+    wait_for(&svc, "first scan", |e| matches!(e, LibEvent::Ready));
+    for e in std::fs::read_dir(&fx.root).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            std::fs::remove_dir_all(p).unwrap();
+        } else {
+            std::fs::remove_file(p).unwrap();
+        }
+    }
+    let lib = Library::open(&db).unwrap();
+    wait_for(&svc, "every song gone", |_| lib.track_count().unwrap() == 0);
+}
+
+/// Needs a user who can be refused, so it passes without checking as root.
+#[test]
+fn a_folder_that_cant_be_read_keeps_its_tracks() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture();
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &fx.root);
+    let all = lib.track_count().unwrap();
+    let dir = fx.root.join("Nirvana");
+    let allow = |mode| std::fs::set_permissions(&dir, PermissionsExt::from_mode(mode)).unwrap();
+    allow(0o000);
+    let refused = std::fs::read_dir(&dir).is_err();
+    let stats = scan(&mut lib, &fx.root);
+    allow(0o755);
+    if refused {
+        assert_eq!(stats.removed, 0);
+        assert_eq!(lib.track_count().unwrap(), all);
+    }
+}
+
+/// Closing the app during a long first scan keeps what was read.
+#[test]
+fn a_scan_stopped_halfway_goes_on_from_there() {
+    use patina_core::library::scan::{Step, scan_tree, sync_sources};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    make(
+        &root.join("0.flac"),
+        1,
+        &[("title", "One"), ("album", "Al")],
+    );
+    for n in 1..2000 {
+        std::fs::copy(root.join("0.flac"), root.join(format!("{n}.flac"))).unwrap();
+    }
+    let db = tempfile::tempdir().unwrap();
+    let db = db.path().join("library.db");
+    drop(Library::open(&db).unwrap());
+    let mut conn = rusqlite::Connection::open(&db).unwrap();
+    let source = sync_sources(&mut conn, std::slice::from_ref(&root)).unwrap()[0].0;
+    let cancel = AtomicBool::new(false);
+    let first = scan_tree(
+        &mut conn,
+        source,
+        &root,
+        &LeftOut::default(),
+        &|s| {
+            if let Step::Stored(st) = s {
+                assert!(st.added > 0);
+                cancel.store(true, Ordering::Relaxed);
+            }
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert!((1..2000).contains(&first.added), "{}", first.added);
+
+    let mut lib = Library::open(&db).unwrap();
+    assert_eq!(lib.track_count().unwrap() as usize, first.added);
+    let rest = scan(&mut lib, &root);
+    assert_eq!(rest.added, 2000 - first.added);
+    assert_eq!(lib.albums(AlbumSort::Name).unwrap()[0].track_count, 2000);
+}
+
+#[test]
+fn a_folder_whose_name_isnt_text_opens() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let odd = root.join(OsStr::from_bytes(b"Bj\xf6rk"));
+    make(&root.join("a.flac"), 1, &[("title", "One")]);
+    std::fs::create_dir(&odd).unwrap();
+    std::fs::rename(root.join("a.flac"), odd.join("a.flac")).unwrap();
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &root);
+    let top = lib.folder(&root).unwrap();
+    let DirEntry::Dir { path, .. } = &top[0] else {
+        panic!("expected a folder, got {top:?}");
+    };
+    assert_eq!(path, &odd);
+    assert_eq!(lib.folder(path).unwrap().len(), 1);
+}
+
+/// Typed the way most keyboards can, and the song called that is on top.
+#[test]
+fn searching_finds_accents_and_puts_titles_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    for (file, title, artist, album) in [
+        ("1", "All Blues", "Miles Davis", "Kind of Blue"),
+        ("2", "So What", "Miles Davis", "Kind of Blue"),
+        ("3", "Blue", "Joni Mitchell", "Blue"),
+        ("4", "Jóga", "Björk", "Homogenic"),
+        ("5", "Blue Train", "John Coltrane", "Blue Train"),
+    ] {
+        let tags = [("title", title), ("artist", artist), ("album", album)];
+        make(&root.join(format!("{file}.flac")), 1, &tags);
+    }
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, &root);
+    let titles = |q: &str| -> Vec<String> {
+        let found = lib.search(q, 50).unwrap().tracks;
+        found.into_iter().map(|t| t.title).collect()
+    };
+    assert_eq!(
+        titles("blue"),
+        ["Blue", "Blue Train", "All Blues", "So What"]
+    );
+    assert_eq!(titles("davis kind"), ["All Blues", "So What"]);
+    assert_eq!(titles("JOGA"), ["Jóga"]);
+    let bjork = lib.search("bjork", 50).unwrap();
+    assert_eq!(bjork.artists[0].name, "Björk");
+    assert_eq!(bjork.tracks.len(), 1);
+    let albums = lib.search("blue", 50).unwrap().albums;
+    assert_eq!(albums[0].name, "Blue");
+    assert_eq!(albums[2].name, "Kind of Blue");
+    assert_eq!(lib.search("blue", 2).unwrap().tracks.len(), 2);
+}
+
+#[test]
+fn a_folder_left_out_comes_back_with_its_plays() {
+    let fx = fixture();
+    let song = fx.root.join("Nirvana/Bleach/01 Song.flac");
+    let db = fx.root.parent().unwrap().join("library.db");
+    let mut lib = Library::open(&db).unwrap();
+    let all = scan(&mut lib, &fx.root).added;
+    lib.record_play(&song).unwrap();
+
+    lib.left_out = LeftOut::new(&["bleach".into()]);
+    assert_eq!(scan(&mut lib, &fx.root).removed, 2);
+    assert_eq!(lib.track_by_path(&song).unwrap(), None);
+    assert_eq!(scan(&mut lib, &fx.root).removed, 0);
+
+    lib.left_out = LeftOut::default();
+    assert_eq!(scan(&mut lib, &fx.root).added, 2);
+    assert_eq!(lib.track_count().unwrap() as usize, all);
+    let back = lib.track_by_path(&song).unwrap().unwrap();
+    assert_eq!(back.play_count, 1);
+}
+
+#[test]
+fn a_song_that_changes_in_a_folder_left_out_stays_out() {
+    let fx = fixture();
+    let db = fx.root.parent().unwrap().join("library.db");
+    let folders = Folders {
+        left_out: LeftOut::new(&["Nirvana/*".into()]),
+        ..watching(&fx.root, true)
+    };
+    let svc = LibraryService::start(&db, folders).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !matches!(svc.events().recv_deadline(end), Ok(LibEvent::Ready)) {
+        assert!(Instant::now() < end, "timed out");
+    }
+    let new = |to: &str| {
+        std::fs::copy(fx.root.join("Other/Thing/01.flac"), fx.root.join(to)).unwrap();
+    };
+    new("Nirvana/Bleach/03.flac");
+    new("Other/Thing/02.flac");
+    while !matches!(svc.events().recv_deadline(end), Ok(LibEvent::Changed(st)) if st.added > 0) {
+        assert!(Instant::now() < end, "timed out");
+    }
+    let lib = Library::open(&db).unwrap();
+    let known = |p: &str| lib.track_by_path(&fx.root.join(p)).unwrap().is_some();
+    assert!(known("Other/Thing/02.flac"));
+    assert!(!known("Nirvana/Bleach/03.flac"));
+    assert!(!known("Nirvana/Bleach/01 Song.flac"));
 }

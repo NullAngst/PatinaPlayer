@@ -4,16 +4,36 @@
 use super::*;
 
 impl State {
-    /// Every frame (30 a second): while Now Playing shows a visualizer,
+    fn vis_showing(&self, ui: &AppWindow) -> bool {
+        self.b.config.appearance.visualizer != patina_core::config::Visualizer::Off
+            && ui.get_np_open()
+            && self.snap.track.is_some()
+    }
+
+    /// Run the visualizer's timer while it shows. Left running, it wakes a
+    /// sleeping laptop's or phone's processor 60 times a second for nothing.
+    pub(super) fn sync_vis_timer(&mut self, ui: &AppWindow) {
+        let showing = self.vis_showing(ui);
+        if showing == self.vis_timer.running() {
+            return;
+        }
+        if showing {
+            self.vis_timer.restart();
+        } else {
+            self.vis_timer.stop();
+        }
+        // The first frame, or the renderer told to stop copying.
+        self.vis_tick(ui);
+    }
+
+    /// Every frame (60 a second): while Now Playing shows a visualizer,
     /// read what's going out and draw it. Otherwise make sure the renderer
     /// isn't copying samples for nobody.
     pub(super) fn vis_tick(&mut self, ui: &AppWindow) {
         let style = self.b.config.appearance.visualizer;
         ui.set_vis_style(style.index());
         let scope = self.b.player.scope();
-        let showing = style != patina_core::config::Visualizer::Off
-            && ui.get_np_open()
-            && self.snap.track.is_some();
+        let showing = self.vis_showing(ui);
         if scope.is_on() != showing {
             scope.set_on(showing);
         }

@@ -3,7 +3,7 @@
 //! Ampache servers keep their own. Whatever's found is kept in the image
 //! cache; an artist with no picture anywhere is remembered for a week, so
 //! a list of thousands of artists doesn't ask the servers again on every
-//! visit.
+//! visit. They show the cover of one of their albums ([`crate::stand_in`]).
 //!
 //! One can also be picked by hand, from an image file or from Deezer's
 //! artist search ([`search`]). It's saved as `artist.jpg` in the artist's
@@ -129,9 +129,14 @@ fn servers(lib: &Library, name: &str) -> Vec<String> {
     out
 }
 
-/// An artist's picture, square, `size` pixels. Slow the first time (it may
-/// ask a server); cached after.
+/// An artist's picture, square, `size` pixels, or an album cover of theirs
+/// if there's none. Slow the first time (it may ask a server); cached after.
 pub fn load(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
+    own(lib, name, size).or_else(|| crate::stand_in::artist(lib, name, size))
+}
+
+/// A picture of the artist themselves.
+fn own(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
     let cached = cache_path(name, size);
     if let Ok(img) = image::open(&cached) {
         return Some(img.to_rgba8());
@@ -305,9 +310,11 @@ pub fn parse_deezer(v: &serde_json::Value) -> Vec<crate::cover::Found> {
 pub fn cached_file(lib: &Library, name: &str, size: u32) -> Option<PathBuf> {
     let p = cache_path(name, size);
     if !p.is_file() {
-        load(lib, name, size)?;
+        own(lib, name, size);
     }
-    p.is_file().then_some(p)
+    p.is_file()
+        .then_some(p)
+        .or_else(|| crate::stand_in::artist_file(lib, name, size))
 }
 
 #[cfg(test)]

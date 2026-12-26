@@ -22,6 +22,7 @@ impl Browser {
                     | Section::Amp
                     | Section::Genres
                     | Section::Playlists
+                    | Section::ByMonth
                     | Section::Plex
                     | Section::MusicServers
                     | Section::Dlna
@@ -46,6 +47,10 @@ impl Browser {
         // One query for a folder, however many subfolders it has.
         if let Source::Folder(dir) = &level.source {
             return lib.tracks_under(dir).unwrap_or_default();
+        }
+        // All of the month, where the view has the most played songs.
+        if let Source::Period(p) = &level.source {
+            return lib.period_tracks(*p).unwrap_or_default();
         }
         let grouped = level.items.iter().any(|i| matches!(i, Item::Header(_)));
         level

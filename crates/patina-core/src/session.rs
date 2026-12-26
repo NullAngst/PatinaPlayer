@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use crate::browse::{Browser, SettingsInfo, Startup};
 use crate::config::{self, Config};
-use crate::library::{Library, LibraryService};
+use crate::library::{Folders, Library, LibraryService};
 use crate::player::{DeviceVolume, Hooks, PlayedHook, ProgressHook};
 use crate::podcast::PodcastService;
 use crate::track::{self, MediaKind};
@@ -119,8 +119,7 @@ impl Session {
         } else {
             let lib = Library::open(&db_path).map_err(lib_err)?;
             let svc =
-                LibraryService::start(&db_path, cfg.library.folders.clone(), cfg.library.watch)
-                    .map_err(lib_err)?;
+                LibraryService::start(&db_path, Folders::from(&cfg.library)).map_err(lib_err)?;
             let hook = Library::open(&db_path).map_err(lib_err)?;
             (Some(lib), Some(svc), Some(Arc::new(Mutex::new(hook))))
         };

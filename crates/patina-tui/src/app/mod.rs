@@ -35,8 +35,10 @@ mod mouse;
 mod pick;
 mod rating;
 mod settings_keys;
+mod tag_form;
 
 pub use controlling::{Crossing, PlayerRow};
+pub use tag_form::TagEdit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -187,6 +189,8 @@ pub enum Modal {
         item: Option<Box<Item>>,
         selected: usize,
     },
+    /// A song's or an album's tags, being changed.
+    Tags(TagEdit),
     /// One of a setting's choices, picked from a list: the output device
     /// from anywhere with Ctrl+O.
     PickChoice {

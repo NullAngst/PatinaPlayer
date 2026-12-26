@@ -10,10 +10,12 @@ use far_host::*;
 use patina_core::Command;
 use patina_core::browse::covers::{CoverKind, CoverTarget};
 use patina_core::browse::far::{Cursor, Seen};
+use patina_core::browse::info::InfoTarget;
 use patina_core::browse::{Browser, Note, Section, SideEntry};
 use patina_core::config::KnownPlayer;
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Cmd, Picture, Sync};
+use patina_core::tag_edit::{Change, Field};
 
 /// Everything a controller is sent, in every section, has none of what's
 /// saved to log in elsewhere.
@@ -138,13 +140,21 @@ fn a_controller_writes_no_other_files() {
     far.backup_library(Some(other.clone()));
     far.backup_library(Some(db.clone()));
     far.export_to(&list);
+    // A song the library doesn't have.
+    far.save_tags(
+        &InfoTarget::Song(other.clone()),
+        vec![Change {
+            field: Field::Title,
+            value: "yours".into(),
+        }],
+    );
     assert!(list.exists());
     for f in [other, db] {
         assert_eq!(std::fs::read_to_string(f).unwrap(), "mine");
     }
     let said = far.take_notes();
     let no = said.iter().filter(|n| matches!(n, Note::Error(_)));
-    assert_eq!(no.count(), 3, "{said:?}");
+    assert_eq!(no.count(), 4, "{said:?}");
 }
 
 fn picture(kind: CoverKind, dir: &Path) -> CoverTarget {
@@ -403,6 +413,14 @@ fn no_command_brings_it_down() {
             ],
         ),
         ("saved", vec![json!({"Folder": dir})]),
+        (
+            "changes",
+            vec![
+                json!([]),
+                json!([{"field": "Track", "value": "-1"}]),
+                json!([{"field": "Title", "value": long}, {"field": "Title", "value": "\0"}]),
+            ],
+        ),
         ("pick", vec![json!("All"), json!({"Server": "nobody"})]),
         ("path", vec![file("a"), file("a.m3u8"), json!([255, 0, 47])]),
         ("dest", vec![file("a")]),

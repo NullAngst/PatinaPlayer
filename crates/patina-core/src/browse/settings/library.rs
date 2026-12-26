@@ -39,6 +39,19 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             "Library",
             Setting {
                 disabled: None,
+                key: Key::LeaveOut,
+                label: "Folders to leave out".into(),
+                help: "Folders inside those that aren't music you want here, with ; between: Podcasts; *demo*; Classical/Rehearsals; ~/Music/Old. A name counts wherever it is, and * stands for any letters. The files stay where they are, and plays and ratings come back with the folder.",
+                control: Control::Text {
+                    value: cfg.library.leave_out.join("; "),
+                    empty: "none",
+                },
+            },
+        );
+        push(
+            "Library",
+            Setting {
+                disabled: None,
                 key: Key::Watch,
                 label: "Watch for changes".into(),
                 help: "Pick up added, changed and removed files while the player runs.",

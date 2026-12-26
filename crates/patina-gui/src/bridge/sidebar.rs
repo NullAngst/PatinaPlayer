@@ -101,6 +101,7 @@ impl State {
                         Section::MostListened => icons.get_most_listened(),
                         Section::TopAlbums => icons.get_top_albums(),
                         Section::TopArtists => icons.get_top_artists(),
+                        Section::ByMonth => icons.get_by_month(),
                         Section::History => icons.get_history(),
                         Section::Ipod => icons.get_ipod(),
                         Section::Plex => icons.get_plex(),

@@ -256,6 +256,7 @@ export component Field inherits Rectangle {
     in property <bool> secret: false;
     callback accepted;
     callback edited(string);
+    out property <bool> has-focus: ti.has-focus;
     public function focus-field() { ti.focus(); }
     // Cursor at the end, so a prefilled "~/" or value is added to, not
     // typed in front of.

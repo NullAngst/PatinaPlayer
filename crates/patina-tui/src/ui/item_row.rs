@@ -142,6 +142,20 @@ pub(super) fn item_row<'a>(
             Cell::from(""),
             Cell::from(Span::styled(format!("{tracks} track{}", s(*tracks)), muted)),
         ],
+        Item::Period(p) => vec![
+            Cell::from(" "),
+            Cell::from(""),
+            Cell::from(Span::styled(p.period.label(), text)),
+            Cell::from(Span::styled(
+                patina_core::browse::by_month::time_label(p),
+                muted,
+            )),
+            Cell::from(""),
+            Cell::from(Span::styled(
+                format!("{} play{}", p.plays, s(p.plays)),
+                muted,
+            )),
+        ],
         Item::Genre(g) => vec![
             if app.b.genre_marked(&g.norm) {
                 Cell::from(Span::styled("✓", Style::default().fg(t.verdigris)))
@@ -422,9 +436,8 @@ pub(super) fn item_row<'a>(
             Cell::from(""),
             Cell::from(""),
             Cell::from(Span::styled(label.clone(), muted)),
-            Cell::from(Span::styled(value.clone(), text)),
-            Cell::from(""),
-            Cell::from(""),
+            // Nothing else is in the row, so the text has the rest of it.
+            Cell::from(Span::styled(value.clone(), text)).column_span(3),
         ],
         Item::Setting(st) => {
             let accent = Style::default().fg(t.verdigris);

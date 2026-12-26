@@ -4,7 +4,8 @@
 //! only reads tags for files whose size or modification time changed.
 
 use crate::locks::LockExt;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use notify::{RecursiveMode, Watcher};
 
-use super::scan::{self, ScanStats};
+use super::left_out::LeftOut;
+use super::scan::{self, ScanStats, Step};
 use super::{Library, Result};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -45,8 +47,28 @@ pub struct ServiceStatus {
     pub last_error: Option<String>,
 }
 
+/// The folders to index.
+#[derive(Debug, Clone, Default)]
+pub struct Folders {
+    pub roots: Vec<PathBuf>,
+    /// The ones inside them to leave out.
+    pub left_out: LeftOut,
+    /// Look for changes while running.
+    pub watch: bool,
+}
+
+impl From<&crate::config::LibraryConfig> for Folders {
+    fn from(c: &crate::config::LibraryConfig) -> Self {
+        Self {
+            roots: c.folders.clone(),
+            left_out: LeftOut::new(&c.leave_out),
+            watch: c.watch,
+        }
+    }
+}
+
 enum Cmd {
-    SetRoots { roots: Vec<PathBuf>, watch: bool },
+    SetFolders(Folders),
     Rescan,
     Quit,
 }
@@ -63,8 +85,13 @@ pub struct LibraryService {
 /// Copying an album fires hundreds of events; this turns them into one scan.
 const DEBOUNCE: Duration = Duration::from_millis(1500);
 
+/// During a long scan, how soon what's been read shows, and how long it
+/// takes at most until the next.
+const SHOW_FIRST: Duration = Duration::from_secs(2);
+const SHOW_LAST: Duration = Duration::from_secs(60);
+
 impl LibraryService {
-    pub fn start(db_path: &Path, roots: Vec<PathBuf>, watch: bool) -> Result<Self> {
+    pub fn start(db_path: &Path, folders: Folders) -> Result<Self> {
         // Open once here so a broken database fails loudly at startup
         // instead of inside the thread.
         let lib = Library::open(db_path)?;
@@ -77,7 +104,7 @@ impl LibraryService {
             .name("patina-library".into())
             .spawn(move || Worker::new(lib, rx, ev_tx, st2, c2).run())
             .expect("spawn library thread");
-        let _ = tx.send(Cmd::SetRoots { roots, watch });
+        let _ = tx.send(Cmd::SetFolders(folders));
         Ok(Self {
             tx,
             events: ev_rx,
@@ -99,8 +126,8 @@ impl LibraryService {
         &self.db_path
     }
 
-    pub fn set_roots(&self, roots: Vec<PathBuf>, watch: bool) {
-        let _ = self.tx.send(Cmd::SetRoots { roots, watch });
+    pub fn set_folders(&self, folders: Folders) {
+        let _ = self.tx.send(Cmd::SetFolders(folders));
     }
 
     /// Check every file again (still skips unchanged ones).
@@ -123,6 +150,8 @@ struct Worker {
     status: Arc<Mutex<ServiceStatus>>,
     cancel: Arc<AtomicBool>,
     roots: Vec<PathBuf>,
+    /// The disk each root was on at its last full scan.
+    disks: HashMap<PathBuf, u64>,
     watcher: Option<notify::RecommendedWatcher>,
     fs_tx: Sender<notify::Result<notify::Event>>,
     fs_rx: Receiver<notify::Result<notify::Event>>,
@@ -146,6 +175,7 @@ impl Worker {
             status,
             cancel,
             roots: Vec::new(),
+            disks: HashMap::new(),
             watcher: None,
             fs_tx,
             fs_rx,
@@ -163,7 +193,7 @@ impl Worker {
             select! {
                 recv(self.cmds) -> cmd => match cmd {
                     Ok(Cmd::Quit) | Err(_) => return,
-                    Ok(Cmd::SetRoots { roots, watch }) => self.set_roots(roots, watch),
+                    Ok(Cmd::SetFolders(folders)) => self.set_folders(folders),
                     Ok(Cmd::Rescan) => self.full_scan(),
                 },
                 recv(self.fs_rx) -> ev => {
@@ -192,7 +222,13 @@ impl Worker {
         let _ = self.events.send(LibEvent::Changed(stats));
     }
 
-    fn set_roots(&mut self, roots: Vec<PathBuf>, watch: bool) {
+    fn set_folders(&mut self, folders: Folders) {
+        let Folders {
+            roots,
+            left_out,
+            watch,
+        } = folders;
+        self.lib.left_out = left_out;
         // Canonical paths, so a root given as ~/Music/ and one given
         // through a symlink still match what inotify reports.
         let roots: Vec<PathBuf> = roots
@@ -244,6 +280,11 @@ impl Worker {
             Ok(s) => s,
             Err(e) => return self.error(e.to_string()),
         };
+        self.disks = self
+            .roots
+            .iter()
+            .filter_map(|r| Some((r.clone(), disk(r)?)))
+            .collect();
         let mut total = ScanStats::default();
         // Servers sync on their own threads; this is for folders.
         for s in sources
@@ -253,11 +294,20 @@ impl Worker {
             if self.cancel.load(Ordering::Relaxed) {
                 return;
             }
+            // A disconnected drive shouldn't wipe its part of the library.
+            // Keep the rows; they'll match again on remount.
             if !s.root.exists() {
-                // A disconnected drive shouldn't wipe its part of the
-                // library. Keep the rows; they'll match again on remount.
                 self.error(format!(
                     "{} isn't there right now, keeping its tracks",
+                    s.root.display()
+                ));
+                continue;
+            }
+            // Its mount point stays behind, empty.
+            if s.tracks > 0 && !scan::has_music(&s.root) {
+                self.error(format!(
+                    "There's no music in {} right now, so its drive may not be mounted. \
+                     Keeping its tracks; take the folder out in Settings if they're gone for good",
                     s.root.display()
                 ));
                 continue;
@@ -282,7 +332,23 @@ impl Worker {
         let status = self.status.clone();
         let events = self.events.clone();
         let root_buf = root.to_path_buf();
-        let progress = move |done: usize, total: usize| {
+        let shown = std::cell::Cell::new((Instant::now(), SHOW_FIRST));
+        let on = move |step: Step| {
+            let (done, total) = match step {
+                Step::Read(done, total) => (done, total),
+                Step::Stored(stats) => {
+                    // Show what's in so far. Views are read again for it,
+                    // which takes longer as the library grows, so less and
+                    // less often.
+                    let (at, wait) = shown.get();
+                    if stats.changed() && at.elapsed() >= wait {
+                        shown.set((Instant::now(), (wait * 2).min(SHOW_LAST)));
+                        status.locked().version += 1;
+                        let _ = events.send(LibEvent::Changed(stats));
+                    }
+                    return;
+                }
+            };
             let s = ScanStatus {
                 root: root_buf.clone(),
                 done,
@@ -301,7 +367,8 @@ impl Worker {
             &mut self.lib.conn,
             source_id,
             under,
-            &progress,
+            &self.lib.left_out,
+            &on,
             &self.cancel,
         )?;
         if stats.unreadable > 0 {
@@ -337,6 +404,16 @@ impl Worker {
         self.last_fs_event = Some(Instant::now());
     }
 
+    /// True when the root containing `p` still exists, on the disk it was
+    /// on: a drive that's gone can leave its mount point, an empty folder.
+    fn source_root_present(&self, p: &Path) -> bool {
+        self.roots
+            .iter()
+            .filter(|r| p.starts_with(r))
+            .max_by_key(|r| r.as_os_str().len())
+            .is_some_and(|r| r.is_dir() && self.disks.get(r).is_none_or(|d| disk(r) == Some(*d)))
+    }
+
     fn scan_pending(&mut self) {
         let pending = std::mem::take(&mut self.pending);
         // Drop paths already covered by an ancestor in the same batch.
@@ -348,7 +425,7 @@ impl Worker {
         }
         let mut total = ScanStats::default();
         for p in paths {
-            if !source_root_present(&self.roots, &p) {
+            if !self.source_root_present(&p) {
                 // The drive under this path is gone. Same rule as startup:
                 // keep the tracks until it comes back.
                 continue;
@@ -381,11 +458,7 @@ impl Worker {
     }
 }
 
-/// True when the root containing `p` still exists.
-fn source_root_present(roots: &[PathBuf], p: &Path) -> bool {
-    roots
-        .iter()
-        .filter(|r| p.starts_with(r))
-        .max_by_key(|r| r.as_os_str().len())
-        .is_some_and(|r| r.is_dir())
+/// The disk `p` is on.
+fn disk(p: &Path) -> Option<u64> {
+    std::fs::metadata(p).ok().map(|m| m.dev())
 }

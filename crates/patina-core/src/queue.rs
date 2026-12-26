@@ -7,7 +7,7 @@
 //! decoder can be halfway through the next track while you drag things
 //! around and nothing gets confused.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::track::{MediaKind, TrackInfo};
@@ -242,18 +242,6 @@ impl Queue {
         id
     }
 
-    /// Where new entries go in play order when shuffle is on: somewhere
-    /// after the current track, so they're still coming up.
-    fn shuffled_slot(&mut self) -> usize {
-        let cur = self
-            .current
-            .and_then(|c| self.position(c))
-            .map(|p| p + 1)
-            .unwrap_or(0);
-        let span = self.order.len() - cur + 1;
-        cur + (self.rand() as usize % span)
-    }
-
     /// Append files that haven't been probed. Returns (id, path) pairs for
     /// the tag prober.
     pub fn append(&mut self, paths: Vec<PathBuf>) -> Vec<(EntryId, PathBuf)> {
@@ -261,9 +249,9 @@ impl Queue {
         let mut added = Vec::with_capacity(paths.len());
         for p in paths {
             let id = self.push_entry(TrackInfo::unprobed(&p), false);
-            self.place(id);
             added.push((id, p));
         }
+        self.place(added.iter().map(|(id, _)| *id).collect());
         self.touch();
         added
     }
@@ -273,22 +261,43 @@ impl Queue {
         self.ending = None;
         let ids: Vec<EntryId> = tracks
             .into_iter()
-            .map(|t| {
-                let id = self.push_entry(t, true);
-                self.place(id);
-                id
-            })
+            .map(|t| self.push_entry(t, true))
             .collect();
+        self.place(ids.clone());
         self.touch();
         ids
     }
 
-    fn place(&mut self, id: EntryId) {
-        if self.shuffle {
-            let at = self.shuffled_slot();
-            self.order.insert(at, id);
-        } else {
-            self.order.push(id);
+    /// Put new entries in play order: at the end, or with shuffle on,
+    /// anywhere after the current track, so they're still coming up. All
+    /// at once, since putting a whole library in one by one moves
+    /// everything behind each of them.
+    fn place(&mut self, mut new: Vec<EntryId>) {
+        if !self.shuffle {
+            self.order.append(&mut new);
+            return;
+        }
+        self.mix_up(&mut new);
+        let from = self
+            .current
+            .and_then(|c| self.position(c))
+            .map_or(0, |p| p + 1);
+        let mut old = self.order.split_off(from).into_iter().peekable();
+        let mut new = new.into_iter().peekable();
+        while new.peek().is_some() || old.peek().is_some() {
+            // Each place is as likely as any other for each of them.
+            let left = (new.len() + old.len()) as u64;
+            let take_new = self.rand() % left < new.len() as u64;
+            let next = if take_new { new.next() } else { old.next() };
+            self.order.extend(next);
+        }
+    }
+
+    /// Fisher-Yates.
+    fn mix_up(&mut self, ids: &mut [EntryId]) {
+        for i in (1..ids.len()).rev() {
+            let j = (self.rand() % (i as u64 + 1)) as usize;
+            ids.swap(i, j);
         }
     }
 
@@ -297,31 +306,23 @@ impl Queue {
         self.ending = None;
         let cur_base = self.current.and_then(|c| self.index.get(&c).copied());
         let cur_play = self.current.and_then(|c| self.position(c));
-        let mut ids = Vec::with_capacity(tracks.len());
-        for (k, t) in tracks.into_iter().enumerate() {
-            let id = self.next_id;
-            self.next_id += 1;
-            let at = cur_base
-                .map(|i| i + 1 + k)
-                .unwrap_or(k)
-                .min(self.entries.len());
-            self.entries.insert(
-                at,
-                Entry {
-                    id,
-                    info: t,
-                    probed: true,
-                    failed: false,
-                    rev: 0,
-                },
-            );
-            let pat = cur_play
-                .map(|i| i + 1 + k)
-                .unwrap_or(k)
-                .min(self.order.len());
-            self.order.insert(pat, id);
-            ids.push(id);
-        }
+        let first = self.next_id;
+        let new: Vec<Entry> = (first..)
+            .zip(tracks)
+            .map(|(id, info)| Entry {
+                id,
+                info,
+                probed: true,
+                failed: false,
+                rev: 0,
+            })
+            .collect();
+        let ids: Vec<EntryId> = new.iter().map(|e| e.id).collect();
+        self.next_id += ids.len() as u64;
+        let at = cur_base.map_or(0, |i| i + 1);
+        self.entries.splice(at..at, new);
+        let at = cur_play.map_or(0, |i| i + 1);
+        self.order.splice(at..at, ids.iter().copied());
         self.reindex();
         self.touch();
         ids
@@ -337,6 +338,20 @@ impl Queue {
                 self.touch();
                 self.entries[i].rev = self.version;
             }
+        }
+    }
+
+    /// Songs whose tags were changed, wherever they are in the queue.
+    pub fn new_tags(&mut self, songs: &[TrackInfo]) {
+        let by_path: HashMap<&std::path::Path, &TrackInfo> =
+            songs.iter().map(|t| (t.path.as_path(), t)).collect();
+        let hit: Vec<(EntryId, TrackInfo)> = self
+            .entries
+            .iter()
+            .filter_map(|e| Some((e.id, (*by_path.get(e.info.path.as_path())?).clone())))
+            .collect();
+        for (id, info) in hit {
+            self.set_info(id, info);
         }
     }
 
@@ -437,20 +452,34 @@ impl Queue {
     }
 
     pub fn remove(&mut self, id: EntryId) -> bool {
-        let Some(&i) = self.index.get(&id) else {
+        self.remove_all(&HashSet::from([id]))
+    }
+
+    /// Take these out, in one go. False if none of them was there.
+    pub fn remove_all(&mut self, ids: &HashSet<EntryId>) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| !ids.contains(&e.id));
+        if self.entries.len() == before {
             return false;
-        };
-        self.entries.remove(i);
-        self.order.retain(|&x| x != id);
-        if self.current == Some(id) {
-            self.current = None;
         }
-        if self.ending == Some(id) {
-            self.ending = None;
-        }
+        self.order.retain(|id| !ids.contains(id));
+        self.current = self.current.filter(|id| !ids.contains(id));
+        self.ending = self.ending.filter(|id| !ids.contains(id));
         self.reindex();
         self.touch();
         true
+    }
+
+    /// The first entry after `id` that passes, in play order, once round
+    /// with Repeat All. Never `id` itself.
+    pub fn next_where(&self, id: EntryId, ok: impl Fn(&Entry) -> bool) -> Option<EntryId> {
+        let at = self.position(id)?;
+        let round = if self.repeat == Repeat::All { at } else { 0 };
+        self.order[at + 1..]
+            .iter()
+            .chain(&self.order[..round])
+            .copied()
+            .find(|&n| self.get(n).is_some_and(&ok))
     }
 
     /// Turn shuffle on or off. The current track stays put and becomes the
@@ -462,11 +491,7 @@ impl Queue {
         self.shuffle = on;
         let mut order: Vec<EntryId> = self.entries.iter().map(|e| e.id).collect();
         if on {
-            // Fisher-Yates.
-            for i in (1..order.len()).rev() {
-                let j = (self.rand() % (i as u64 + 1)) as usize;
-                order.swap(i, j);
-            }
+            self.mix_up(&mut order);
             if let Some(cur) = self.current
                 && let Some(p) = order.iter().position(|&i| i == cur)
             {
@@ -630,6 +655,48 @@ mod tests {
         assert_eq!(q.ahead(10), vec![ids[3], ids[0], ids[1]]);
         q.repeat = Repeat::One;
         assert_eq!(q.ahead(10), vec![ids[2]]);
+    }
+
+    #[test]
+    fn shuffled_additions_come_up_later_and_keep_the_rest_in_order() {
+        let (mut q, _) = q(20);
+        q.set_shuffle(true);
+        let cur = q.play_order()[5];
+        q.set_current(Some(cur));
+        let before = q.play_order().to_vec();
+        let track = || TrackInfo::unprobed(std::path::Path::new("x.flac"));
+        let new = q.append_tracks((0..20).map(|_| track()).collect());
+        assert_eq!(q.play_order().len(), 40);
+        assert_eq!(q.play_order()[..6], before[..6], "what's played stays");
+        let kept = q.play_order().iter().copied();
+        let old: Vec<_> = kept.filter(|id| !new.contains(id)).collect();
+        assert_eq!(old, before);
+        let placed: Vec<_> = q
+            .play_order()
+            .iter()
+            .filter(|id| new.contains(id))
+            .collect();
+        assert_ne!(placed, new.iter().collect::<Vec<_>>(), "in no order");
+    }
+
+    #[test]
+    fn taking_out_several_at_once() {
+        let (mut q, ids) = q(6);
+        q.set_current(Some(ids[2]));
+        let gone = HashSet::from([ids[2], ids[3], ids[5]]);
+        let left = |e: &Entry| !gone.contains(&e.id);
+        assert_eq!(q.next_where(ids[2], left), Some(ids[4]));
+        assert_eq!(q.next_where(ids[4], left), None);
+        q.repeat = Repeat::All;
+        assert_eq!(q.next_where(ids[4], left), Some(ids[0]));
+        assert!(q.remove_all(&gone));
+        assert_eq!(q.play_order(), &[ids[0], ids[1], ids[4]]);
+        assert_eq!(q.current(), None);
+        assert_eq!(q.path(ids[4]).unwrap(), PathBuf::from("4.flac"));
+        assert!(!q.remove_all(&gone), "they're gone already");
+        q.remove(ids[0]);
+        q.remove(ids[1]);
+        assert_eq!(q.next_where(ids[4], |_| true), None, "never itself");
     }
 
     #[test]

@@ -6,18 +6,22 @@
 //! scanner writes. [`service::LibraryService`] owns scanning and watching.
 
 pub mod history;
+pub mod left_out;
 pub mod loudness;
 pub mod marks;
 pub mod mixes;
+mod moved;
 pub mod playlist_io;
 pub mod podcasts;
 pub mod scan;
 mod schema;
 pub mod scope;
 pub mod scrobbles;
+pub mod search;
 pub mod service;
 pub mod smart;
 pub mod smart_io;
+pub mod summary;
 pub mod tags;
 pub mod waveforms;
 
@@ -30,7 +34,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::track::{TrackInfo, natural_cmp};
 
 pub use scrobbles::{HEARTED, HEARTED_NAME};
-pub use service::{LibEvent, LibraryService, ScanStatus};
+pub use search::SearchResults;
+pub use service::{Folders, LibEvent, LibraryService, ScanStatus};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LibError {
@@ -508,15 +513,10 @@ impl SongSort {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SearchResults {
-    pub artists: Vec<ArtistRow>,
-    pub albums: Vec<AlbumRow>,
-    pub tracks: Vec<TrackRow>,
-}
-
 pub struct Library {
     pub(crate) conn: Connection,
+    /// Folders that a scan through this connection leaves out.
+    pub left_out: left_out::LeftOut,
     /// Whether this connection's browsing is scoped, and to what.
     scope_own: std::sync::Mutex<ScopeMode>,
     /// What the albums in scope were last worked out from: the scope's
@@ -583,6 +583,7 @@ impl Library {
     fn with(conn: Connection) -> Self {
         Self {
             conn,
+            left_out: Default::default(),
             scope_own: std::sync::Mutex::new(ScopeMode::Off),
             scope_seen: std::sync::Mutex::new(None),
         }
@@ -719,7 +720,8 @@ impl Library {
                     &mut self.conn,
                     id,
                     &root,
-                    &|_, _| {},
+                    &self.left_out,
+                    &|_| {},
                     &cancel,
                 )?);
             }
@@ -910,22 +912,23 @@ impl Library {
         let dirs: Vec<Vec<u8>> = st
             .query_map(params![lo, hi], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut children: Vec<String> = Vec::new();
+        // A name that isn't text shows as near as it gets, and opens as it is.
+        let mut children: Vec<(String, PathBuf)> = Vec::new();
         let mut seen: std::collections::HashSet<&[u8]> = std::collections::HashSet::new();
         for d in &dirs {
             let rest = &d[lo.len()..];
             let first = rest.split(|&b| b == b'/').next().unwrap_or(rest);
             if !first.is_empty() && seen.insert(first) {
-                children.push(String::from_utf8_lossy(first).into_owned());
+                children.push((
+                    String::from_utf8_lossy(first).into_owned(),
+                    dir.join(std::ffi::OsStr::from_bytes(first)),
+                ));
             }
         }
-        children.sort_by(|a, b| natural_cmp(a, b));
+        children.sort_by(|a, b| natural_cmp(&a.0, &b.0));
         let mut out: Vec<DirEntry> = children
             .into_iter()
-            .map(|name| DirEntry::Dir {
-                path: dir.join(&name),
-                name,
-            })
+            .map(|(name, path)| DirEntry::Dir { path, name })
             .collect();
         let mut tracks = self.scoped_where("WHERE dir = ?1", [path_bytes(dir)])?;
         tracks.sort_by(|a, b| {
@@ -947,6 +950,21 @@ impl Library {
         )?;
         t.sort_by(|a, b| natural_cmp(&a.path.to_string_lossy(), &b.path.to_string_lossy()));
         Ok(t)
+    }
+
+    /// A song of each album at or under `dir`, to look for a cover in: the
+    /// most played albums first, `limit` of them.
+    pub fn album_covers_under(&self, dir: &Path, limit: usize) -> Result<Vec<PathBuf>> {
+        let (lo, hi) = subtree_range(dir);
+        let mut st = self.conn.prepare_cached(&format!(
+            "SELECT MIN(path) FROM {} WHERE dir = ?1 OR (dir >= ?2 AND dir < ?3) \
+             GROUP BY album_key ORDER BY SUM(play_count) DESC, MIN(path) LIMIT ?4",
+            self.tracks_t()
+        ))?;
+        let rows = st.query_map(params![path_bytes(dir), lo, hi, limit as i64], |r| {
+            Ok(bytes_path(r.get(0)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // ----- Artists -----
@@ -1105,75 +1123,6 @@ impl Library {
                 .then(album_order(a, b))
         });
         Ok(t)
-    }
-
-    // ----- Search -----
-
-    /// Type-ahead search over the local index. Every word has to match
-    /// somewhere, so "nirv bleach" finds the album.
-    pub fn search(&self, query: &str, limit: usize) -> Result<SearchResults> {
-        let words: Vec<String> = query
-            .split_whitespace()
-            .map(|w| {
-                let esc = w
-                    .replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_");
-                format!("%{esc}%")
-            })
-            .collect();
-        if words.is_empty() {
-            return Ok(SearchResults::default());
-        }
-        let build = |fields: &[&str]| {
-            words
-                .iter()
-                .enumerate()
-                .map(|(i, _)| {
-                    let any: Vec<String> = fields
-                        .iter()
-                        .map(|f| format!("{f} LIKE ?{} ESCAPE '\\'", i + 1))
-                        .collect();
-                    format!("({})", any.join(" OR "))
-                })
-                .collect::<Vec<_>>()
-                .join(" AND ")
-        };
-        let args = rusqlite::params_from_iter(words.iter());
-        let albums_t = self.albums_t();
-
-        let artist_sql = format!(
-            "SELECT artist, COUNT(*), SUM(track_count), SUM(play_count) FROM {albums_t} WHERE {} \
-             GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE LIMIT {limit}",
-            build(&["artist"])
-        );
-        let mut st = self.conn.prepare(&artist_sql)?;
-        let artists = st
-            .query_map(args, ArtistRow::from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-
-        let album_sql = format!(
-            "SELECT {} FROM {albums_t} WHERE {} ORDER BY name COLLATE NOCASE LIMIT {limit}",
-            AlbumRow::COLS,
-            build(&["name", "artist"])
-        );
-        let mut st = self.conn.prepare(&album_sql)?;
-        let albums = st
-            .query_map(rusqlite::params_from_iter(words.iter()), AlbumRow::from_row)?
-            .collect::<rusqlite::Result<_>>()?;
-
-        let tracks = self.scoped_where(
-            &format!(
-                "WHERE {} ORDER BY COALESCE(title, filename) COLLATE NOCASE LIMIT {limit}",
-                build(&["title", "filename", "artist", "album"])
-            ),
-            rusqlite::params_from_iter(words.iter()),
-        )?;
-        Ok(SearchResults {
-            artists,
-            albums,
-            tracks,
-        })
     }
 
     // ----- Play counts -----

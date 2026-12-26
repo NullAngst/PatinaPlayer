@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const VERSION: i64 = 12;
+pub const VERSION: i64 = 13;
 
 /// Paths and dirs are stored as BLOBs of their raw bytes, since Linux
 /// filenames don't have to be UTF-8 and a lossy copy can't be opened.
@@ -349,6 +349,34 @@ CREATE TABLE waveforms (
 );
 "#;
 
+/// Songs whose files went away, with what was known about them, so a file
+/// that was moved or renamed is recognized when it turns up again. And which
+/// file on its disk each song is, which finds one that was renamed and had
+/// its tags changed in one go.
+const V13: &str = r#"
+ALTER TABLE tracks ADD COLUMN file_id TEXT;
+CREATE INDEX tracks_size ON tracks(size);
+CREATE INDEX tracks_file_id ON tracks(file_id);
+CREATE TABLE gone (
+    path          BLOB PRIMARY KEY,
+    filename      TEXT NOT NULL,
+    size          INTEGER NOT NULL,
+    file_id       TEXT,
+    duration_ms   INTEGER,
+    title         TEXT,
+    artist        TEXT,
+    album         TEXT,
+    track_no      INTEGER,
+    album_key     TEXT NOT NULL,
+    added_at      INTEGER NOT NULL,
+    play_count    INTEGER NOT NULL,
+    last_played   INTEGER,
+    gone_at       INTEGER NOT NULL
+);
+CREATE INDEX gone_size ON gone(size);
+CREATE INDEX gone_file_id ON gone(file_id);
+"#;
+
 pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
     // First: switching to WAL (even when it already is) needs a lock, and
     // with several threads opening the database at start one of them
@@ -407,6 +435,9 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     if current < 12 {
         tx.execute_batch(V12)?;
+    }
+    if current < 13 {
+        tx.execute_batch(V13)?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()

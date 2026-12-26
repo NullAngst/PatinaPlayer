@@ -232,16 +232,15 @@ impl Browser {
         true
     }
 
+    fn crumb_depth(&self) -> usize {
+        self.stacks.get(&self.section).map_or(0, |s| s.len())
+    }
+
     /// Back up to a breadcrumb.
     pub fn pop_to(&mut self, depth: usize) {
         far!(self, PopTo { depth });
-        if let Some(stack) = self.stacks.get_mut(&self.section)
-            && depth >= 1
-        {
-            stack.truncate(depth);
-            log::info!("nav: back to depth {}", stack.len());
-            self.touch();
-        }
+        // One at a time, so Forward goes through all of them again.
+        while depth >= 1 && self.crumb_depth() > depth && self.pop() {}
     }
 
     /// Re-run the query behind one level, keeping the selection on the

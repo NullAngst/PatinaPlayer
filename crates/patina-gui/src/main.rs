@@ -137,7 +137,7 @@ fn main() -> Result<()> {
     // taskbar and the window switcher; without it they show a generic
     // icon. Has to match the desktop file's name and its StartupWMClass,
     // and has to be set before the window is first shown.
-    if let Err(e) = slint::set_xdg_app_id("patinaplayer") {
+    if let Err(e) = slint::set_xdg_app_id(patina_core::desktop_id::desktop_id()) {
         log::info!("couldn't set the app id: {e}");
     }
     // Closing the window either quits, or hides it to the tray while the

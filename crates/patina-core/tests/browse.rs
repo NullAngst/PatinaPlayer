@@ -8,7 +8,7 @@ use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
 use patina_core::browse::{
-    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, Startup,
+    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, Source, Startup,
 };
 use patina_core::config::Config;
 use patina_core::library::Library;
@@ -194,6 +194,18 @@ fn drill_down_back_and_forward() {
         Some("Bleach · Nirvana")
     );
     assert!(!b.go_forward());
+
+    // A breadcrumb goes back more than one: Forward goes through them all.
+    b.push(Source::ArtistAlbums("Nirvana".into()));
+    let open = b.crumbs();
+    assert_eq!(open.len(), 3);
+    b.pop_to(1);
+    assert_eq!(b.depth(), 1);
+    assert!(b.go_forward());
+    assert_eq!(b.crumbs(), open[..2]);
+    assert!(b.go_forward());
+    assert_eq!(b.crumbs(), open);
+    b.pop();
 
     // Switching away and back keeps the drill-down.
     b.switch(Section::Songs);
@@ -670,7 +682,6 @@ fn folders_are_added_and_removed_from_the_app() {
 
 #[test]
 fn a_song_goes_to_its_album_and_its_artist() {
-    use patina_core::browse::Source;
     let fx = fixture();
     let mut b = browser(&fx);
     b.switch(Section::Songs);
@@ -799,4 +810,54 @@ fn the_library_backs_up_to_a_working_copy() {
     // Again over the top of it.
     patina_core::library::backup(&db, &dest).unwrap();
     drop(lib);
+}
+
+#[test]
+fn a_month_opens_with_what_was_played_in_it() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.switch(Section::ByMonth);
+    assert!(items(&b).is_empty(), "nothing played yet");
+
+    let lib = b.lib.as_ref().unwrap();
+    for song in ["Nirvana/Bleach/02.flac", "Other/Thing/01.flac"] {
+        lib.record_play(&fx.root.join(song)).unwrap();
+    }
+    lib.record_play(&fx.root.join("Other/Thing/01.flac"))
+        .unwrap();
+    b.refresh_all();
+    // This year, then this month.
+    assert_eq!(items(&b).len(), 2);
+    assert!(!b.can_play_view(), "the same songs twice");
+    let Item::Period(month) = items(&b)[1].clone() else {
+        panic!("{:?}", items(&b));
+    };
+    assert_eq!(month.plays, 3);
+
+    b.level_mut().unwrap().selected = 1;
+    b.activate();
+    assert_eq!(b.level().unwrap().title, month.period.label());
+    let heard: Vec<(String, i64)> = b
+        .view_tracks()
+        .into_iter()
+        .map(|t| (t.title, t.play_count))
+        .collect();
+    let want = [("Other Thing", 2), ("Bleach Song 2", 1)];
+    assert_eq!(heard, want.map(|(t, n)| (t.to_string(), n)));
+}
+
+#[test]
+fn folders_to_leave_out_are_kept_in_the_config() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.switch(Section::Settings);
+    b.change_setting(
+        &Key::LeaveOut,
+        Change::Set(" Demos ;; *live*; Demos".into()),
+    );
+    assert_eq!(b.config.library.leave_out, ["Demos", "*live*"]);
+    b.leave_out(&fx.root.join("Other"));
+    let kept = Config::load_from(&b.config_path).unwrap().library.leave_out;
+    assert_eq!(kept.len(), 3);
+    assert!(kept[2].ends_with("Other"), "{kept:?}");
 }

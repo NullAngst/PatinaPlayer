@@ -7,8 +7,9 @@ import { Chip, PeekArea, Switch, Tip } from "controls.slint";
 import { Cover } from "cover.slint";
 import { Field, Pick, SmallField } from "fields.slint";
 import { RuleRow } from "smart_rules.slint";
+import { TagForm } from "tag_form.slint";
 import { Icon, Icons, P, Ui } from "theme.slint";
-import { CoverPick, SmartRule } from "types.slint";
+import { CoverPick, SmartRule, TagField } from "types.slint";
 
 export component DialogBox inherits Rectangle {
     callback cover-file();
@@ -78,13 +79,15 @@ export component DialogBox inherits Rectangle {
     callback smart-unit(int, int);
     callback smart-value(int, string);
     callback smart-value2(int, string);
+    callback tag-edited(int, string);
+    in property <[TagField]> tag-fields;
     in property <length> scope-height;
     in property <length> scope-width;
 
     in property <length> kb-top;
     TouchArea { clicked => { root.dlg-cancel(); } }
     Rectangle {
-        width: min(root.dialog == 6 ? 760px : (root.dialog == 4 || root.dialog == 5 ? 620px : 460px), root.scope-width - 24px);
+        width: min(root.dialog == 6 ? 760px : (root.dialog == 4 || root.dialog == 5 || root.dialog == 8 ? 620px : 460px), root.scope-width - 24px);
         height: min(dlg.preferred-height, parent.kb-top - 24px);
         y: (parent.kb-top - self.height) / 2;
         clip: true;
@@ -232,6 +235,17 @@ export component DialogBox inherits Rectangle {
                     font-size: 12px;
                     color: root.dlg-note-warn ? P.copper : P.muted;
                 }
+            }
+
+            if root.dialog == 8: TagForm {
+                fields: root.tag-fields;
+                note: root.dlg-note;
+                note-warn: root.dlg-note-warn;
+                narrow: root.scope-width < 560px;
+                // What the title, the note and the buttons leave.
+                room: root.kb-top - 220px;
+                edited(i, t) => { root.tag-edited(i, t); }
+                accepted => { root.dlg-accept(); }
             }
 
             if root.dialog == 1 && root.dlg-note != "": Text {
@@ -435,7 +449,7 @@ export component DialogBox inherits Rectangle {
                     h: 36px;
                     clicked => { root.dlg-alt-clicked(); }
                 }
-                if root.dialog == 6: Chip {
+                if root.dialog == 6 || root.dialog == 8: Chip {
                     text: root.dlg-ok;
                     h: 36px;
                     primary: true;

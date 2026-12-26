@@ -279,6 +279,7 @@ impl State {
         // The rows draw again with it.
         self.row_shown.clear();
         self.queue_shown.clear();
+        self.queue_built = None;
     }
 
     /// A cover or an artist's picture is saved: say so, and be done.

@@ -49,6 +49,7 @@ impl State {
         ui.set_mini_scroll(0.0);
         // The queue's covers were for what was in view before.
         self.last_queue_ver = u64::MAX;
+        self.queue_built = None;
     }
 
     /// Lyrics are looked up when they're asked for, and the tab being open

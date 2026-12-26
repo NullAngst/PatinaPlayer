@@ -60,12 +60,42 @@ impl Browser {
         self.sync_settings();
     }
 
+    /// Whether a row is a folder on this device that can be left out.
+    pub fn can_leave_out(&self, item: &Item) -> bool {
+        matches!(item, Item::Dir { path, .. } if !crate::remote::is_remote(path))
+    }
+
+    /// Leave one folder out of the library, and what's in it. The files
+    /// stay where they are.
+    pub fn leave_out(&mut self, dir: &std::path::Path) {
+        far!(self, LeaveOut { dir: dir.into() });
+        let mut lines = self.config.library.leave_out.clone();
+        lines.push(crate::library::left_out::line_for(dir));
+        match self.set_left_out(lines) {
+            Ok(()) => self.note(format!(
+                "Left out {}. Settings, Folders to leave out has the list",
+                dir.file_name().unwrap_or(dir.as_os_str()).display()
+            )),
+            Err(e) => self.error(format!("couldn't save: {e}")),
+        }
+        self.sync_settings();
+    }
+
+    pub(super) fn set_left_out(&mut self, lines: Vec<String>) -> Result<(), config::ConfigError> {
+        config::set_value(
+            &self.config_path,
+            "library",
+            "leave_out",
+            lines.iter().collect::<toml_edit::Array>(),
+        )?;
+        self.config.library.leave_out = lines;
+        self.apply_folders();
+        Ok(())
+    }
+
     pub(super) fn apply_folders(&mut self) {
         if let Some(svc) = &self.service {
-            svc.set_roots(
-                self.config.library.folders.clone(),
-                self.config.library.watch,
-            );
+            svc.set_folders((&self.config.library).into());
         } else if !self.settings_info.no_library {
             self.note("The library starts with the next launch");
         }

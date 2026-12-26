@@ -312,7 +312,13 @@ impl Browser {
             self.push_marks(&s);
         }
         self.playing_rating = None;
-        self.after_rating();
+        self.after_rating(|i| match i {
+            Item::Track(t) if t.path == path => {
+                t.rating = stars;
+                true
+            }
+            _ => false,
+        });
     }
 
     fn rate_album_key(&mut self, key: &str, stars: u8) {
@@ -330,15 +336,31 @@ impl Browser {
         if let Some(s) = server {
             self.push_marks(&s);
         }
-        self.after_rating();
+        self.after_rating(|i| match i {
+            Item::Album(a) if a.key == key => {
+                a.rating = stars;
+                true
+            }
+            _ => false,
+        });
     }
 
-    fn after_rating(&mut self) {
-        self.refresh_current();
-        for s in [Section::Albums, Section::Songs] {
-            if s != self.section {
-                self.refresh_section(s);
+    /// Show a new rating. `set` changes a row it's for, and says so. As
+    /// with a play count, a big list has the row changed in place rather
+    /// than being read again.
+    fn after_rating(&mut self, set: impl Fn(&mut Item) -> bool) {
+        for s in Section::STATS.into_iter().chain(Section::LISTS) {
+            if s != self.section && self.stacks.contains_key(&s) {
+                self.stale.insert(s);
             }
+        }
+        if self
+            .level()
+            .is_some_and(|l| l.items.len() > super::BIG_LIST)
+        {
+            self.change_rows(set);
+        } else {
+            self.refresh_current();
         }
         self.touch();
     }

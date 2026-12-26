@@ -17,7 +17,7 @@ import "fonts/ZenMaruGothic-Black.ttf";
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
-import { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+import { SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
 import { Cover, Wash, PanelGround, CoverMenu } from "cover.slint";
 import { SpeedMenu, Bar, ScrollingInput, Field, Pick, SmallField } from "fields.slint";
@@ -39,7 +39,7 @@ import { VolumePopup } from "volume.slint";
 import { LyricsLines } from "lyrics.slint";
 
 export { Palette, P, Ui, Tint, Icons } from "theme.slint";
-export { SideItem, Row, SmartRule, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
+export { SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
     in property <string> app-title: "PatinaPlayer";
@@ -426,6 +426,8 @@ export component AppWindow inherits Window {
     in property <bool> live;
     in property <bool> has-track;
     in property <float> position;
+    // How wide the seek bar is, at most, whichever one shows.
+    out property <length> seek-w: root.drive ? root.width : (root.mini-view ? min(root.width, 500px) : bar.seek-w);
     in property <string> elapsed;
     in property <string> remaining;
     in property <string> badge;
@@ -473,6 +475,9 @@ export component AppWindow inherits Window {
     // The smart playlist editor (dialog 6).
     in property <string> smart-name;
     in property <[string]> smart-fields;
+    // The tag form (dialog 8).
+    in property <[TagField]> tag-fields;
+    callback tag-edited(int, string);
     in property <[SmartRule]> smart-rules;
     in property <[string]> smart-age-units;
     in property <[string]> smart-limit-units;
@@ -1023,7 +1028,6 @@ export component AppWindow inherits Window {
                                         }
                                         HorizontalLayout {
                                             padding-top: root.short ? 6px : 12px;
-                                            padding-bottom: P.kawaii ? 3px : 0px;
                                             HScroll {
                                             spacing: root.tight ? 6px : 8px;
                                             // On a phone, the first two and a "…" menu.
@@ -1053,7 +1057,8 @@ export component AppWindow inherits Window {
                                 spacing: 12px;
                                 VerticalLayout {
                                     spacing: 2px;
-                                    min-width: 0px;
+                                    // Read before the buttons, which scroll.
+                                    min-width: root.tight ? 0px : min(vt1.preferred-width, 240px);
                                     horizontal-stretch: 1;
                                     if root.crumbs.length > 1: HorizontalLayout {
                                         spacing: 6px;
@@ -1075,7 +1080,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                     }
-                                    Text {
+                                    vt1 := Text {
                                         text: root.view-title;
                                         font-family: P.serif;
                                         font-weight: P.kawaii ? 900 : 700;
@@ -1157,7 +1162,8 @@ export component AppWindow inherits Window {
                                 Rectangle { y: parent.height - 1px; height: 1px; background: P.border; }
                                 HorizontalLayout {
                                     padding-left: 8px;
-                                    padding-right: 12px;
+                                    // As the rows have it.
+                                    padding-right: root.draggable ? 40px : (root.scrub-shown ? 30px : 12px);
                                     spacing: 12px;
                                     Text { width: 32px; text: root.columns[0]; horizontal-alignment: right; vertical-alignment: center; font-size: 11.5px; color: P.muted; }
                                     if root.covers: Rectangle { width: 30px; }
@@ -1165,7 +1171,6 @@ export component AppWindow inherits Window {
                                     if root.columns[2] != "": Text { horizontal-stretch: 2.5; preferred-width: 0px; min-width: 40px; text: root.columns[2]; vertical-alignment: center; font-size: 11.5px; color: P.muted; }
                                     if root.columns[3] != "" && root.list-w >= 560px: Text { horizontal-stretch: 2.5; preferred-width: 0px; min-width: 60px; text: root.columns[3]; vertical-alignment: center; font-size: 11.5px; color: P.muted; }
                                     Text { min-width: root.list-w < 400px ? 44px : 64px; text: root.columns[4]; horizontal-alignment: right; vertical-alignment: center; font-size: 11.5px; color: P.muted; }
-                                    if root.scrub-shown: Rectangle { width: 18px; }
                                 }
                             }
 
@@ -1265,7 +1270,8 @@ export component AppWindow inherits Window {
                                 spacing: 12px;
                                 VerticalLayout {
                                     spacing: 2px;
-                                    min-width: 0px;
+                                    // Read before the buttons, which scroll.
+                                    min-width: root.tight ? 0px : min(vt2.preferred-width, 240px);
                                     horizontal-stretch: 1;
                                     if root.remote: RemoteLine { text: root.remote-doing; }
                                     if root.crumbs.length > 1: HorizontalLayout {
@@ -1288,7 +1294,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                     }
-                                    Text {
+                                    vt2 := Text {
                                         text: root.view-title;
                                         font-family: P.serif;
                                         font-weight: P.kawaii ? 900 : 700;
@@ -1857,7 +1863,7 @@ export component AppWindow inherits Window {
                 padding-bottom: 12px;
                 spacing: 6px;
                 HorizontalLayout {
-                    Text { text: "Lyrics"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 17px; color: P.text; }
+                    Text { text: "Lyrics"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 17px; color: P.text; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                     IconButton { icon: Icons.close; tip: "Close (Ctrl+L)"; clicked => { root.lyrics-clicked(); keys.focus(); } }
                 }
@@ -1900,7 +1906,7 @@ export component AppWindow inherits Window {
                 padding-bottom: 12px;
                 spacing: 4px;
                 HorizontalLayout {
-                    Text { text: "Info"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 17px; color: P.text; }
+                    Text { text: "Info"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 17px; color: P.text; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                     IconButton { icon: Icons.close; tip: "Close"; clicked => { root.info-close(); keys.focus(); } }
                 }
@@ -1977,7 +1983,7 @@ export component AppWindow inherits Window {
                     padding-left: 16px;
                     padding-right: 16px;
                     padding-bottom: 10px;
-                    Text { text: "Queue"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 17px; color: P.text; }
+                    Text { text: "Queue"; font-family: P.serif; font-weight: P.kawaii ? 900 : 700; font-size: 17px; color: P.text; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                     Text { text: root.queue-summary; font-size: 11.5px; color: P.muted; vertical-alignment: center; }
                     IconButton { icon: Icons.close; tip: "Close"; clicked => { root.toggle-queue(); keys.focus(); } }
@@ -2064,7 +2070,9 @@ export component AppWindow inherits Window {
         if root.toast != "": Rectangle {
             property <length> undo-w: root.toast-undo ? 76px : 0px;
             x: parent.width - self.width - 24px;
-            y: root.mini-view ? max(4px, parent.height - self.height - 16px) : parent.height - root.bar-h - self.height - 16px;
+            // Over the bar for picked rows, not on its buttons.
+            y: root.mini-view ? max(4px, parent.height - self.height - 16px)
+                : parent.height - root.bar-h - self.height - (root.sel-gap > 0px && !root.np-open ? root.sel-gap - 12px : 16px);
             width: min(tt.preferred-width + 36px + self.undo-w, 560px, keys.width - 48px);
             height: max(tt.preferred-height + 20px, root.toast-undo ? 44px : 0px);
             border-radius: 8px * P.round;
@@ -2219,6 +2227,8 @@ export component AppWindow inherits Window {
             smart-unit(a0, a1) => { root.smart-unit(a0, a1); }
             smart-value(a0, a1) => { root.smart-value(a0, a1); }
             smart-value2(a0, a1) => { root.smart-value2(a0, a1); }
+            tag-edited(a0, a1) => { root.tag-edited(a0, a1); }
+            tag-fields: root.tag-fields;
             kb-top: root.virtual-keyboard-size.height > 0 ? clamp(root.virtual-keyboard-position.y - keys.y, 120px, keys.height) : keys.height;
             scope-height: keys.height;
             scope-width: keys.width;

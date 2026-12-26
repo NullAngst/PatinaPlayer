@@ -22,6 +22,7 @@ use std::path::PathBuf;
 
 use super::{Browser, Item, ViewPrefs, tracks_of};
 use crate::library::marks::FavKind;
+use crate::library::search::plain;
 use crate::library::{AlbumSort, ArtistMode, ArtistRow, Library, TrackRow};
 
 /// A list gets at most this many rows in the car.
@@ -646,10 +647,11 @@ fn search(lib: &Library, q: &str) -> AutoPlay {
     let Ok(r) = lib.search(q, MAX) else {
         return AutoPlay::Nothing;
     };
-    let tracks = if let Some(a) = r.artists.iter().find(|a| a.name.eq_ignore_ascii_case(q)) {
+    let named = |name: &str| plain(name) == plain(q);
+    let tracks = if let Some(a) = r.artists.iter().find(|a| named(&a.name)) {
         lib.artist_tracks(&a.name, ArtistMode::AlbumArtist)
             .unwrap_or_default()
-    } else if let Some(a) = r.albums.iter().find(|a| a.name.eq_ignore_ascii_case(q)) {
+    } else if let Some(a) = r.albums.iter().find(|a| named(&a.name)) {
         lib.album_tracks(&a.key).unwrap_or_default()
     } else if !r.tracks.is_empty() {
         r.tracks

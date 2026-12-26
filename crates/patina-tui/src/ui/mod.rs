@@ -24,6 +24,7 @@ mod now_playing;
 mod popups;
 mod queue;
 mod sidebar;
+mod tag_form;
 mod text;
 
 use bar::*;
@@ -37,6 +38,7 @@ use now_playing::*;
 use popups::*;
 use queue::*;
 use sidebar::*;
+use tag_form::*;
 use text::*;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
@@ -290,6 +292,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 .collect();
             draw_pick(f, app, area, title, &opts, *selected, false)
         }
+        Modal::Tags(e) => draw_tag_form(f, app, area, e),
         Modal::Confirm { msg, .. } => draw_confirm(f, app, area, msg),
         _ => {}
     }

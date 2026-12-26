@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centers show about the Flatpak. build-flatpak.sh fills in
+     the version and the date. -->
+<component type="desktop-application">
+  <id>io.github.nullangst.PatinaPlayer</id>
+  <name>PatinaPlayer</name>
+  <summary>Play your music folders, internet radio and podcasts</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.nullangst">
+    <name>NullAngst</name>
+  </developer>
+  <description>
+    <p>
+      A music player for the music you keep yourself. It plays local folders,
+      Plex, Subsonic, Ampache and DLNA servers, internet radio and podcasts,
+      without gaps between songs and bit-perfect if you want.
+    </p>
+    <ul>
+      <li>Playlists, smart playlists, ratings and mixes</li>
+      <li>An EQ for each output, a virtual amp stack and volume leveling</li>
+      <li>Playing to Chromecast, DLNA and Snapcast, and control from another device</li>
+      <li>A second app for the terminal, on the same library</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.nullangst.PatinaPlayer.desktop</launchable>
+  <provides>
+    <binary>patinaplayer</binary>
+    <binary>patinaplayer-tui</binary>
+  </provides>
+  <url type="homepage">https://github.com/NullAngst/PatinaPlayer</url>
+  <url type="bugtracker">https://github.com/NullAngst/PatinaPlayer/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <url>https://github.com/NullAngst/PatinaPlayer/releases</url>
+    </release>
+  </releases>
+</component>

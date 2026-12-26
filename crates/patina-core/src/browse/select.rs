@@ -240,10 +240,8 @@ impl Browser {
     pub fn toggle_queue_mark(&mut self, pos: usize) {
         let id = self.player.queue().at(pos).map(|e| e.id);
         let Some(id) = id else { return };
-        if let Some(i) = self.queue_marks.iter().position(|&x| x == id) {
-            self.queue_marks.remove(i);
-        } else {
-            self.queue_marks.push(id);
+        if !self.queue_marks.remove(&id) {
+            self.queue_marks.insert(id);
         }
         self.queue_anchor = Some(pos);
         self.touch();
@@ -260,11 +258,7 @@ impl Browser {
             let q = self.player.queue();
             (a..=b).filter_map(|i| q.at(i).map(|e| e.id)).collect()
         };
-        for id in ids {
-            if !self.queue_marks.contains(&id) {
-                self.queue_marks.push(id);
-            }
-        }
+        self.queue_marks.extend(ids);
         self.touch();
     }
 
@@ -312,7 +306,7 @@ impl Browser {
     pub fn remove_queue_selection(&mut self, pos: usize) {
         if self.far.is_some() {
             let id = self.player.queue().at(pos).map(|e| e.id);
-            let marks = std::mem::take(&mut self.queue_marks);
+            let marks: Vec<u64> = std::mem::take(&mut self.queue_marks).into_iter().collect();
             self.queue_anchor = None;
             if let Some(id) = id.or(marks.first().copied()) {
                 self.ask::<()>(far::Cmd::RemoveFromQueue { id, marks });
@@ -326,9 +320,7 @@ impl Browser {
             .collect();
         let n = ids.len();
         let infos = self.queue_infos(&ids);
-        for id in ids {
-            self.player.send(Command::RemoveEntry(id));
-        }
+        self.player.send(Command::RemoveEntries(ids));
         self.clear_queue_marks();
         if n > 0 {
             self.offer_undo(
@@ -376,12 +368,13 @@ impl Browser {
         let Some(lib) = &self.lib else { return };
         match lib.clear_history() {
             Ok(n) => self.note(format!(
-                "Cleared {n} play{} from the history. Play counts stay.",
+                "Cleared {n} play{} from the history and By month. Play counts stay.",
                 if n == 1 { "" } else { "s" }
             )),
             Err(e) => self.error(e.to_string()),
         }
         self.refresh_section(Section::History);
+        self.refresh_section(Section::ByMonth);
     }
 
     // ----- Smart playlists -----
