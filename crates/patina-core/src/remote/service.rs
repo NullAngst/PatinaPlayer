@@ -22,6 +22,9 @@ use super::{
 use crate::library::Library;
 use crate::secrets::{SecretError, Secrets, Stored};
 
+mod playlist_jobs;
+use playlist_jobs::{OnTheWay, Ticket, Unsent};
+
 /// How often a connected server is synced again on its own.
 const RESYNC: Duration = Duration::from_secs(30 * 60);
 /// A streams-only server (Icecast) is read more often: mounts come and go.
@@ -120,10 +123,12 @@ pub enum Job {
         name: String,
         songs: Vec<String>,
     },
-    /// Set a playlist's songs to exactly these.
+    /// Set a playlist's songs to exactly these. `was` is what they were
+    /// before the change, so somebody else's change there isn't undone.
     ReplacePlaylist {
         id: String,
         songs: Vec<String>,
+        was: Vec<String>,
     },
     /// Put these at a playlist's end.
     AddToPlaylist {
@@ -151,6 +156,19 @@ pub enum Job {
     PushMarks,
 }
 
+impl Job {
+    fn changes_playlists(&self) -> bool {
+        matches!(
+            self,
+            Job::CreatePlaylist { .. }
+                | Job::ReplacePlaylist { .. }
+                | Job::AddToPlaylist { .. }
+                | Job::RenamePlaylist { .. }
+                | Job::DeletePlaylist { .. }
+        )
+    }
+}
+
 /// The password for a server being added or changed.
 #[derive(Debug, Clone)]
 pub enum Password {
@@ -173,7 +191,7 @@ enum Cmd {
         password: Password,
         replaces: Option<String>,
     },
-    Job(String, Job),
+    Job(String, Job, Option<Ticket>),
     /// Check now that a server still answers.
     Check(String),
     Quit,
@@ -182,7 +200,7 @@ enum Cmd {
 enum WCmd {
     /// Sync now. `true` reads every album again.
     Sync(bool),
-    Job(Job),
+    Job(Job, Option<Ticket>),
     Check,
     Stop,
 }
@@ -194,10 +212,13 @@ pub struct RemoteService {
     order: Arc<Mutex<Vec<String>>>,
     secrets: Arc<Secrets>,
     events_tx: Sender<RemoteEvent>,
+    db: PathBuf,
+    on_the_way: Arc<OnTheWay>,
 }
 
 struct Ctx {
     db: PathBuf,
+    on_the_way: Arc<OnTheWay>,
     secrets: Arc<Secrets>,
     events: Sender<RemoteEvent>,
     status: Arc<Mutex<HashMap<String, ServerStatus>>>,
@@ -225,8 +246,10 @@ impl RemoteService {
         let (ev_tx, ev_rx) = unbounded();
         let status = Arc::new(Mutex::new(HashMap::new()));
         let order = Arc::new(Mutex::new(Vec::new()));
+        let on_the_way = Arc::<OnTheWay>::default();
         let ctx = Arc::new(Ctx {
             db: db.to_path_buf(),
+            on_the_way: on_the_way.clone(),
             secrets: secrets.clone(),
             events: ev_tx.clone(),
             status: status.clone(),
@@ -244,7 +267,14 @@ impl RemoteService {
             order,
             secrets,
             events_tx: ev_tx,
+            db: db.to_path_buf(),
+            on_the_way,
         }
+    }
+
+    /// The library it keeps the servers' songs in.
+    pub fn db(&self) -> &Path {
+        &self.db
     }
 
     pub fn events(&self) -> &Receiver<RemoteEvent> {
@@ -306,7 +336,10 @@ impl RemoteService {
     }
 
     pub fn job(&self, server: &str, job: Job) {
-        let _ = self.tx.send(Cmd::Job(server.to_string(), job));
+        let ticket = job
+            .changes_playlists()
+            .then(|| self.on_the_way.ticket(server));
+        let _ = self.tx.send(Cmd::Job(server.to_string(), job, ticket));
     }
 
     /// Something failed talking to `server` (a download, say): check now
@@ -414,9 +447,9 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
                     let _ = w.tx.send(WCmd::Check);
                 }
             }
-            Cmd::Job(name, job) => match workers.get(&name) {
+            Cmd::Job(name, job, ticket) => match workers.get(&name) {
                 Some(w) => {
-                    let _ = w.tx.send(WCmd::Job(job));
+                    let _ = w.tx.send(WCmd::Job(job, ticket));
                 }
                 None => {
                     let _ = ctx
@@ -562,8 +595,11 @@ struct Worker {
     /// Told to stop. Another thread may look after the server by now, so
     /// this one keeps what it finds to itself.
     cancel: Arc<AtomicBool>,
-    /// Playlists whose songs couldn't be sent, by id, to send again.
-    unsent: HashMap<String, Vec<String>>,
+    /// Playlist changes that couldn't be sent, by the playlist's id.
+    unsent: HashMap<String, Unsent>,
+    /// It said no to keeping the play queue, so it isn't asked again until
+    /// the next connection.
+    no_queue: bool,
     /// The next sync reads every album, not only changed ones.
     full: bool,
 }
@@ -590,6 +626,7 @@ fn worker(cfg: ServerConfig, rx: Receiver<WCmd>, ctx: Arc<Ctx>, cancel: Arc<Atom
         tries: 0,
         cancel,
         unsent: HashMap::new(),
+        no_queue: false,
         full: false,
     };
     w.set_state(|s| s.state = ServerState::Connecting);
@@ -612,7 +649,10 @@ fn worker(cfg: ServerConfig, rx: Receiver<WCmd>, ctx: Arc<Ctx>, cancel: Arc<Atom
                     w.tries = 0;
                 }
             }
-            Ok(WCmd::Job(job)) => w.job(job),
+            Ok(WCmd::Job(job, ticket)) => {
+                drop(ticket);
+                w.job(job);
+            }
             Ok(WCmd::Check) => {
                 if w.client.is_some() {
                     w.next_ping = Instant::now();
@@ -691,6 +731,7 @@ impl Worker {
                 registry().set_client(&self.cfg.name, Some(c.clone()));
                 let info = c.info().clone();
                 self.client = Some(c);
+                self.no_queue = false;
                 self.next_sync = Instant::now();
                 self.set_state(|s| {
                     s.state = ServerState::Ready;
@@ -829,7 +870,7 @@ impl Worker {
         // stop the others.
         self.send_again(client.as_ref());
         if self.unsent.is_empty() {
-            match sync::sync_playlists(&mut self.lib, &name, kind, client.as_ref()) {
+            match self.read_playlists(client.as_ref()) {
                 Ok(true) => {
                     let _ = self.ctx.events.send(RemoteEvent::Changed);
                 }
@@ -848,6 +889,7 @@ impl Worker {
         if let Err(e) = sync::push_marks(&self.lib, &name, kind, client.as_ref()) {
             log::info!("{name} ratings and stars: {e}");
         }
+        super::tell::tell_what_waited(&self.lib, &name, client.as_ref());
         match sync::pull_starred(&mut self.lib, &name, kind, client.as_ref()) {
             Ok(true) => {
                 let _ = self.ctx.events.send(RemoteEvent::Changed);
@@ -878,117 +920,61 @@ impl Worker {
         self.next_sync = Instant::now() + next;
     }
 
-    /// Playlists that were cut off halfway, whole. Until they're through,
-    /// what the server has of them isn't read back: it could be half.
-    fn send_again(&mut self, c: &dyn Client) {
-        let name = self.cfg.name.clone();
-        self.unsent
-            .retain(|id, songs| match c.replace_playlist(id, songs) {
-                Ok(()) => false,
-                Err(e) => {
-                    log::info!("{name}: playlist {id} still can't be sent: {e}");
-                    matches!(e, RemoteError::Http(_))
-                }
-            });
-    }
-
-    /// Set a playlist's songs. Some servers can only empty it and fill it
-    /// again, so when that breaks off, it's kept to do over.
-    fn replace_playlist(
-        &mut self,
-        c: &dyn Client,
-        id: String,
-        songs: Vec<String>,
-    ) -> Result<(), RemoteError> {
-        let r = c.replace_playlist(&id, &songs);
-        if matches!(r, Err(RemoteError::Http(_))) {
-            self.unsent.insert(id, songs);
-            self.next_sync = Instant::now() + SEND_AGAIN;
-        } else {
-            self.unsent.remove(&id);
-        }
-        r
+    fn say(&self, ev: RemoteEvent) {
+        let _ = self.ctx.events.send(ev);
     }
 
     fn job(&mut self, job: Job) {
-        let Some(c) = self.client.clone() else {
-            let _ = self.ctx.events.send(RemoteEvent::Error(format!(
-                "{} isn't connected right now",
-                self.name()
-            )));
+        match job {
+            Job::SaveQueue { ids, current, pos } => {
+                self.on_its_own("the play queue", |c| {
+                    c.save_queue(&ids, current.as_deref(), pos)
+                });
+            }
+            Job::Bookmark { id, pos } => {
+                self.on_its_own("a bookmark", |c| c.bookmark(&id, pos));
+            }
+            Job::PushMarks => {
+                let Some(c) = self.client.clone() else { return };
+                // They wait for the next sync; no need to shout.
+                if let Err(e) = sync::push_marks(&self.lib, self.name(), self.cfg.kind, c.as_ref())
+                {
+                    log::info!("{}: ratings and stars wait: {e}", self.name());
+                }
+            }
+            Job::LoadQueue => self.load_queue(),
+            job => self.playlist_job(job),
+        }
+    }
+
+    /// Saved every so often without anybody asking, so nobody hears about
+    /// it when it doesn't work.
+    fn on_its_own(&mut self, what: &str, save: impl FnOnce(&dyn Client) -> super::Result<()>) {
+        let Some(c) = self.client.clone().filter(|_| !self.no_queue) else {
             return;
         };
-        let name = self.cfg.name.clone();
-        let playlists_changed = matches!(
-            job,
-            Job::CreatePlaylist { .. }
-                | Job::ReplacePlaylist { .. }
-                | Job::AddToPlaylist { .. }
-                | Job::RenamePlaylist { .. }
-                | Job::DeletePlaylist { .. }
-        );
-        let res: Result<Option<RemoteEvent>, RemoteError> = match job {
-            Job::CreatePlaylist { name: list, songs } => c
-                .create_playlist(&list, &songs)
-                .map(|_| Some(RemoteEvent::Done(format!("Made \"{list}\" on {name}")))),
-            Job::ReplacePlaylist { id, songs } => {
-                self.replace_playlist(c.as_ref(), id, songs).map(|_| None)
-            }
-            Job::AddToPlaylist { id, songs } => match self.unsent.remove(&id) {
-                Some(mut all) => {
-                    all.extend(songs);
-                    self.replace_playlist(c.as_ref(), id, all).map(|_| None)
-                }
-                None => c.add_to_playlist(&id, &songs).map(|_| None),
-            },
-            Job::RenamePlaylist { id, name: n } => c.rename_playlist(&id, &n).map(|_| None),
-            Job::DeletePlaylist { id } => {
-                self.unsent.remove(&id);
-                c.delete_playlist(&id).map(|_| None)
-            }
-            Job::SaveQueue { ids, current, pos } => {
-                c.save_queue(&ids, current.as_deref(), pos).map(|_| None)
-            }
-            Job::LoadQueue => c.load_queue().map(|q| match q {
-                Some(queue) => Some(RemoteEvent::QueueLoaded {
-                    server: name.clone(),
-                    queue,
-                }),
-                None => Some(RemoteEvent::Done(format!("{name} has no saved queue"))),
-            }),
-            Job::Bookmark { id, pos } => c.bookmark(&id, pos).map(|_| None),
-            Job::PushMarks => {
-                match sync::push_marks(&self.lib, &name, self.cfg.kind, c.as_ref()) {
-                    Ok(_) => Ok(None),
-                    // Waits for the next sync; no need to shout.
-                    Err(e) => {
-                        log::info!("{name}: ratings and stars wait: {e}");
-                        Ok(None)
-                    }
-                }
-            }
+        let Err(e) = save(c.as_ref()) else { return };
+        log::info!("{}: couldn't save {what}: {e}", self.name());
+        self.no_queue = match e {
+            RemoteError::Server { code, .. } => !(500..600).contains(&code),
+            RemoteError::Unsupported(_) => true,
+            _ => false,
         };
-        match res {
-            Ok(ev) => {
-                if let Some(ev) = ev {
-                    let _ = self.ctx.events.send(ev);
-                }
-            }
-            Err(e) => {
-                let _ = self
-                    .ctx
-                    .events
-                    .send(RemoteEvent::Error(format!("{name}: {e}")));
-            }
-        }
-        if playlists_changed && self.unsent.is_empty() {
-            // Read them back, so the copy here matches the server.
-            match sync::sync_playlists(&mut self.lib, &name, self.cfg.kind, c.as_ref()) {
-                Ok(_) => {
-                    let _ = self.ctx.events.send(RemoteEvent::Changed);
-                }
-                Err(e) => log::warn!("{name} playlists: {e}"),
-            }
-        }
+    }
+
+    fn load_queue(&self) {
+        let name = self.name().to_string();
+        let res = match &self.client {
+            Some(c) => c.load_queue(),
+            None => Err(RemoteError::NotConnected(name.clone())),
+        };
+        self.say(match res {
+            Ok(Some(queue)) => RemoteEvent::QueueLoaded {
+                server: name,
+                queue,
+            },
+            Ok(None) => RemoteEvent::Done(format!("{name} has no saved queue")),
+            Err(e) => RemoteEvent::Error(format!("{name}: {e}")),
+        });
     }
 }

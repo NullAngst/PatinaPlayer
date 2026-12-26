@@ -48,6 +48,10 @@ pub fn rename_source(lib: &mut Library, old: &str, new: &str) -> Result<(), LibE
         "UPDATE favorites SET server = ?2 WHERE server = ?1",
         params![old, new],
     )?;
+    tx.execute(
+        "UPDATE server_waiting SET server = ?2 WHERE server = ?1",
+        params![old, new],
+    )?;
     tx.commit()?;
     Ok(())
 }

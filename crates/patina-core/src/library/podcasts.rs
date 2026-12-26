@@ -303,6 +303,42 @@ impl Library {
         Ok(())
     }
 
+    /// Episodes that came out at the same moment as this one, this one left
+    /// out.
+    pub fn episodes_out_with(&self, ep: &EpisodeRow) -> Result<Vec<EpisodeRow>> {
+        let sql = format!(
+            "SELECT {} FROM episodes e JOIN podcasts p ON p.id = e.podcast_id \
+             WHERE e.published IS ?1 AND e.id <> ?2",
+            EpisodeRow::COLS
+        );
+        let mut st = self.conn.prepare_cached(&sql)?;
+        let rows = st.query_map(params![ep.published, ep.id], EpisodeRow::from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Episodes still to download, in the order they were asked for.
+    pub fn queued_episodes(&self) -> Result<Vec<i64>> {
+        let mut st = self
+            .conn
+            .prepare_cached("SELECT episode_id FROM episode_queue ORDER BY id")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn queue_episode(&self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO episode_queue (episode_id) VALUES (?1)",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    pub fn unqueue_episode(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM episode_queue WHERE episode_id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn set_episode_download(&self, id: i64, path: Option<&std::path::Path>) -> Result<()> {
         self.conn.execute(
             "UPDATE episodes SET download_path = ?2 WHERE id = ?1",

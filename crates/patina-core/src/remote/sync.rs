@@ -88,7 +88,19 @@ pub fn drop_source(lib: &mut Library, server: &str) -> Result<()> {
             format!("{}#", root.display()).len() as i64
         ],
     )?;
+    tx.execute("DELETE FROM server_waiting WHERE server = ?1", [server])?;
     tx.commit()?;
+    Ok(())
+}
+
+/// Read a playlist again at the next sync, even if the server says it's
+/// the one we have.
+pub fn playlist_unsure(lib: &Library, server: &str, id: &str) -> Result<()> {
+    lib.conn.execute(
+        "UPDATE playlists SET remote_sig = NULL WHERE remote_id = ?2 \
+         AND source_id IN (SELECT id FROM sources WHERE root = ?1)",
+        params![path_bytes(&super::root(server)), id],
+    )?;
     Ok(())
 }
 
@@ -598,6 +610,18 @@ pub fn sync_playlists(
     kind: ServerKind,
     client: &dyn Client,
 ) -> Result<bool> {
+    sync_playlists_unless(lib, server, kind, client, &|| false)
+}
+
+/// The same, stopping as soon as `changing` says that a list was changed
+/// here meanwhile: what the server sent is from before that.
+pub fn sync_playlists_unless(
+    lib: &mut Library,
+    server: &str,
+    kind: ServerKind,
+    client: &dyn Client,
+    changing: &dyn Fn() -> bool,
+) -> Result<bool> {
     let source_id = ensure_source(lib, server, kind)?;
     let lists = client.playlists()?;
     let known: HashMap<String, (i64, Option<String>)> = {
@@ -608,6 +632,9 @@ pub fn sync_playlists(
             .collect::<rusqlite::Result<_>>()?
     };
     let mut changed = false;
+    if changing() {
+        return Ok(false);
+    }
     // One playlist that won't load doesn't hold up the rest; the first
     // such error is reported once they're done.
     let mut failed: Option<(String, RemoteError)> = None;
@@ -633,6 +660,9 @@ pub fn sync_playlists(
                 continue;
             }
         };
+        if changing() {
+            return Ok(changed);
+        }
         let uris: Vec<Vec<u8>> = songs.iter().map(|s| song_uri(server, &s.id)).collect();
         let now = now_secs();
         let id = match local {
@@ -730,6 +760,12 @@ pub fn sync_podcasts(lib: &mut Library, server: &str, client: &dyn Client) -> Re
         })?
         .collect::<rusqlite::Result<_>>()?
     };
+    if pods.is_empty() && !stale.is_empty() {
+        // More likely in trouble than without any, and what you've heard
+        // of them would go too. They can be taken out by hand.
+        log::info!("{server} lists no podcasts, so the ones here are kept");
+        return Ok(false);
+    }
     for (id, url) in stale {
         if !keep.contains(&url) {
             lib.conn

@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const VERSION: i64 = 14;
+pub const VERSION: i64 = 15;
 
 /// Paths and dirs are stored as BLOBs of their raw bytes, since Linux
 /// filenames don't have to be UTF-8 and a lossy copy can't be opened.
@@ -384,6 +384,23 @@ CREATE INDEX gone_size ON gone(size);
 CREATE INDEX gone_file_id ON gone(file_id);
 "#;
 
+/// What a server couldn't be told yet, episodes still to download, and
+/// songs looked up by their file's name (a playlist from another computer).
+const V15: &str = r#"
+CREATE TABLE server_waiting (
+    id      INTEGER PRIMARY KEY,
+    server  TEXT NOT NULL,
+    song    TEXT NOT NULL,              -- the server's id for it
+    what    TEXT NOT NULL,              -- 'play', 'star' or 'unstar'
+    at      INTEGER NOT NULL            -- when it played
+);
+CREATE TABLE episode_queue (
+    id          INTEGER PRIMARY KEY,    -- in the order they were asked for
+    episode_id  INTEGER NOT NULL UNIQUE REFERENCES episodes(id) ON DELETE CASCADE
+);
+CREATE INDEX tracks_filename ON tracks(filename);
+"#;
+
 pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
     // First: switching to WAL (even when it already is) needs a lock, and
     // with several threads opening the database at start one of them
@@ -455,6 +472,9 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     if current < 14 {
         tx.execute_batch(V14)?;
+    }
+    if current < 15 {
+        tx.execute_batch(V15)?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()

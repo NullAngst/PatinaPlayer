@@ -235,6 +235,10 @@ pub fn strip_html(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// How long a file name's piece may be, in bytes: 255 is what file systems
+/// take, and a date, an id, an ending and ".part" go around it.
+const MAX_NAME: usize = 180;
+
 /// Safe file name piece: letters, digits, spaces and a few marks.
 fn slug(s: &str) -> String {
     let t: String = s
@@ -248,7 +252,9 @@ fn slug(s: &str) -> String {
         })
         .collect();
     let t = t.trim().trim_matches('.').to_string();
-    let t: String = t.chars().take(80).collect();
+    // A file system counts bytes, and a Chinese or Thai letter is three.
+    let end = t.floor_char_boundary(MAX_NAME);
+    let t: String = t[..end].chars().take(80).collect();
     if t.is_empty() { "episode".into() } else { t }
 }
 
@@ -300,6 +306,30 @@ pub fn download_path(
         slug(&ep.title),
         extension(&ep.audio_url, ep.mime.as_deref())
     ))
+}
+
+/// Where to keep this episode. Two of one day can come to the same name,
+/// and then its number goes in as well, or one would write over the other.
+pub fn place_for(
+    lib: &Library,
+    root: &Path,
+    ep: &crate::library::podcasts::EpisodeRow,
+) -> Result<PathBuf, PodcastError> {
+    let path = download_path(root, &ep.podcast_title, ep);
+    let taken = lib
+        .episodes_out_with(ep)?
+        .iter()
+        .any(|o| download_path(root, &o.podcast_title, o) == path);
+    if !taken {
+        return Ok(path);
+    }
+    let name = |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().into_owned();
+    Ok(path.with_file_name(format!(
+        "{} [{}].{}",
+        name(path.file_stem()),
+        ep.id,
+        name(path.extension())
+    )))
 }
 
 #[derive(Debug, Clone)]
@@ -436,6 +466,22 @@ pub fn delete_download(lib: &Library, id: i64) -> Result<(), PodcastError> {
     Ok(())
 }
 
+/// The downloads of a podcast that's leaving: nothing would list them any
+/// more. How many there were.
+pub fn delete_downloads_of(lib: &Library, feed: &str) -> Result<usize, PodcastError> {
+    let Some(p) = lib.podcasts()?.into_iter().find(|p| p.feed_url == feed) else {
+        return Ok(0);
+    };
+    let mut n = 0;
+    for ep in lib.episodes(p.id)? {
+        if ep.download.is_some() {
+            delete_download(lib, ep.id)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +578,6 @@ mod tests {
         assert_eq!(extension("https://x/a.M4A?y", None), "m4a");
         assert_eq!(extension("https://x/stream", Some("audio/ogg")), "ogg");
         assert_eq!(slug("a/b: c?"), "a_b_ c_");
+        assert!(slug(&"ข่าว".repeat(60)).len() <= MAX_NAME);
     }
 }

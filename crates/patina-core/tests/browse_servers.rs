@@ -247,6 +247,40 @@ fn a_server_is_added_synced_used_and_removed() {
         let st = srv.state.lock().unwrap();
         st.playlists[0].songs == ["11", "12", "13", "21", "22"]
     });
+    // Taking one out can be undone, until something else changes the list.
+    b.switch(Section::Playlists);
+    let at = names(&b).iter().position(|n| n == "Road").unwrap();
+    b.select(at);
+    b.activate();
+    b.select(0);
+    b.edit_playlist(true, 0);
+    let there = |want: &[&str]| srv.state.lock().unwrap().playlists[0].songs == want;
+    wait(&mut b, "one less", |_| there(&["12", "13", "21", "22"]));
+    assert!(b.undo_offer().is_some());
+    b.undo();
+    wait(&mut b, "it back", |_| {
+        there(&["11", "12", "13", "21", "22"])
+    });
+    b.select(0);
+    b.edit_playlist(true, 0);
+    b.move_playlist_item(0, 1);
+    assert_eq!(b.undo_offer(), None);
+    wait(&mut b, "the move", |_| there(&["13", "12", "21", "22"]));
+    // Changed by another window: this one looks again first.
+    let mut lib = Library::open(&_dir.path().join("lib.db")).unwrap();
+    let items = lib.playlist_items(road.id).unwrap();
+    let mut uris: Vec<Vec<u8>> = items.into_iter().map(|(u, _)| u).collect();
+    uris.pop();
+    lib.set_playlist_items(road.id, &uris).unwrap();
+    b.take_notes();
+    b.edit_playlist(true, 0);
+    assert_eq!(names(&b).len(), 3, "as it is now, with nothing taken out");
+    assert!(
+        b.take_notes()
+            .iter()
+            .any(|n| matches!(n, Note::Info(m) if m.contains("changed in the meantime")))
+    );
+    b.switch(Section::Albums);
     // Local files can't go in a server playlist.
     b.add_to_playlist(
         road.id,

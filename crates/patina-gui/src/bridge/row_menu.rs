@@ -124,7 +124,7 @@ impl State {
                 if let Some(Item::Podcast(p)) = item {
                     self.confirm(
                         ui,
-                        format!("Unsubscribe from \"{}\"? Its episodes and your place in them are forgotten.", p.title),
+                        format!("Unsubscribe from \"{}\"? Its episodes and your place in them are forgotten, and the ones you downloaded are deleted.", p.title),
                         "Unsubscribe",
                         Confirm::Unsubscribe(p.feed_url),
                     );

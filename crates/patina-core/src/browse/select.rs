@@ -208,16 +208,9 @@ impl Browser {
                 "That playlist is someone else's on the server; it can't be changed from here",
             );
         }
-        let Some(level) = self.level() else { return };
-        let mut uris: Vec<Vec<u8>> = level
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Track(t) => Some(t.uri()),
-                Item::Missing { uri } => Some(uri.clone()),
-                _ => None,
-            })
-            .collect();
+        let Some(mut uris) = self.open_playlist_uris(id) else {
+            return;
+        };
         if from >= uris.len() || from == to {
             return;
         }

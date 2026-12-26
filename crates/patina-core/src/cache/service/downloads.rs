@@ -194,7 +194,8 @@ impl Worker {
             .episode(id)
             .map_err(|e| StartError::Local(e.to_string()))?
             .ok_or_else(|| StartError::Local("that episode is gone".into()))?;
-        let dest = crate::podcast::download_path(&self.roots.podcasts, &ep.podcast_title, &ep);
+        let dest = crate::podcast::place_for(&self.lib, &self.roots.podcasts, &ep)
+            .map_err(|e| StartError::Local(e.to_string()))?;
         let url = match crate::remote::parse_episode_uri(&ep.audio_url) {
             Some(r) => {
                 registry()
@@ -314,7 +315,7 @@ impl Worker {
                 match &key {
                     JobKey::Song(s) => self.record(s, &a),
                     JobKey::Episode(id) => {
-                        self.episodes.retain(|e| e != id);
+                        self.drop_episode(*id);
                         match self.lib.set_episode_download(*id, Some(&a.dest)) {
                             Ok(()) => self.emit(CacheEvent::EpisodeDone(*id)),
                             Err(e) => self.emit(CacheEvent::Error(e.to_string())),

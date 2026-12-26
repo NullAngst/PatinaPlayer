@@ -15,6 +15,7 @@ use super::settings::{Control, Key};
 use crate::Event;
 use crate::config::{self, ScrobbleMode};
 use crate::lastfm::{self, Play, split_stream_title};
+use crate::library::server_waiting::Told;
 use crate::scrobble::{LastFmSetup, ScrobbleEvent};
 use crate::track::{MediaKind, TrackInfo};
 
@@ -141,16 +142,22 @@ impl Browser {
         lastfm || lb
     }
 
-    fn report_to_server(&self, info: &TrackInfo, at: i64, submission: bool) {
+    /// Tell the song's server it's playing now. Nobody needs that later.
+    fn playing_on_server(&self, info: &TrackInfo, at: i64) {
         let Some(r) = info.remote.clone() else { return };
         std::thread::spawn(move || {
             let res = crate::remote::registry()
                 .client(&r.server)
-                .and_then(|c| c.report_play(&r.id, at, submission));
+                .and_then(|c| c.report_play(&r.id, at, false));
             if let Err(e) = res {
-                log::info!("couldn't report a play to {}: {e}", r.server);
+                log::info!("couldn't tell {} what's playing: {e}", r.server);
             }
         });
+    }
+
+    fn tell_server(&self, song: crate::remote::RemoteRef, told: Told) {
+        let db = self.remote.as_ref().map(|r| r.db().to_path_buf());
+        crate::remote::tell::tell(db, song, told);
     }
 
     /// The player's events that matter here.
@@ -181,8 +188,10 @@ impl Browser {
                     {
                         lb.listen(p);
                     }
-                    if self.server_reports(info) {
-                        self.report_to_server(info, *started, true);
+                    if self.server_reports(info)
+                        && let Some(r) = info.remote.clone()
+                    {
+                        self.tell_server(r, Told::Played(*started));
                     }
                 }
                 Event::NowPlaying(title) => self.radio_title(title),
@@ -211,7 +220,7 @@ impl Browser {
             lb.now_playing(p);
         }
         if self.server_reports(info) {
-            self.report_to_server(info, now, false);
+            self.playing_on_server(info, now);
         }
         self.loved_now = match (&info.artist, &info.title, &self.lib) {
             (Some(a), Some(t), Some(lib)) => {
@@ -420,14 +429,7 @@ impl Browser {
         if self.config.lastfm.love_stars
             && let Some(r) = remote
         {
-            std::thread::spawn(move || {
-                let res = crate::remote::registry()
-                    .client(&r.server)
-                    .and_then(|c| c.star(&r.id, on));
-                if let Err(e) = res {
-                    log::info!("couldn't star on {}: {e}", r.server);
-                }
-            });
+            self.tell_server(r, Told::Hearted(on));
         }
         self.refresh_section(super::Section::Playlists);
         self.touch();

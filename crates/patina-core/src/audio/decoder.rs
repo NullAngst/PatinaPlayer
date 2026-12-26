@@ -313,6 +313,14 @@ impl Source {
         self.opts.live
     }
 
+    /// The file doesn't say how long it is, and FFmpeg worked it out from
+    /// its size and its first seconds. That can be minutes off.
+    pub fn length_guessed(&self) -> bool {
+        // SAFETY: a plain field read on the open input.
+        let how = unsafe { (*self.input.as_ptr()).duration_estimation_method };
+        how == ffmpeg::ffi::AVDurationEstimationMethod::AVFMT_DURATION_FROM_BITRATE
+    }
+
     /// Sample depth of the source, for the bit-perfect output.
     pub fn depth(&self) -> Depth {
         self.depth

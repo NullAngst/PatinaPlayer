@@ -477,6 +477,9 @@ impl Browser {
         {
             log::warn!("{} is read again from the start: {e}", cfg.name);
         }
+        if let Some(old) = replaces.as_ref().filter(|o| **o != cfg.name) {
+            self.player.queue().rename_server(old, &cfg.name);
+        }
         if let Some(c) = &self.cache {
             // Kept songs and pins follow a renamed server, before the old
             // name is forgotten.
@@ -653,17 +656,25 @@ impl Browser {
         true
     }
 
-    /// After a local edit of a server playlist, send its new song list.
-    pub(super) fn push_server_playlist(&mut self, id: i64, uris: &[Vec<u8>]) {
+    /// After a local edit of a server playlist, send its new song list,
+    /// and what it was before.
+    pub(super) fn push_server_playlist(&mut self, id: i64, uris: &[Vec<u8>], was: &[Vec<u8>]) {
         let Some(p) = self.playlist_row(id) else {
             return;
         };
         let (Some(server), Some(rid)) = (p.server, p.remote_id) else {
             return;
         };
-        let songs = ids_in(uris, &server);
+        let (songs, was) = (ids_in(uris, &server), ids_in(was, &server));
         if let Some(r) = &self.remote {
-            r.job(&server, Job::ReplacePlaylist { id: rid, songs });
+            r.job(
+                &server,
+                Job::ReplacePlaylist {
+                    id: rid,
+                    songs,
+                    was,
+                },
+            );
         }
     }
 
@@ -701,6 +712,7 @@ impl Browser {
             .iter()
             .map(|i| crate::library::song_uri(&server, i))
             .collect();
+        self.drop_undo_of(p.id);
         let Some(lib) = self.lib.as_mut() else { return };
         let added = match lib.append_uris(p.id, &uris) {
             Ok(n) => n,

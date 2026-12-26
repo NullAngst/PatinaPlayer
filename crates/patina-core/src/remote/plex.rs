@@ -47,6 +47,9 @@ use super::{
 pub const API_VERSION: &str = "1.1.1";
 /// Items per page when listing.
 const PAGE: usize = 500;
+/// How long Plex has to say where a song's file is, when the sync has an
+/// answer already.
+const PART_WAIT: Duration = Duration::from_secs(8);
 /// Ids per `/library/metadata/{ids}` request.
 const IDS_PER_CALL: usize = 50;
 /// Ids per playlist add, to keep the URL a sane length.
@@ -495,6 +498,7 @@ impl Plex {
                 path,
                 q,
                 page,
+                None,
             )
         };
         // A dropped connection (a phone between networks, a socket the
@@ -525,6 +529,22 @@ impl Plex {
 
     fn get(&self, path: &str, q: &[(&str, String)]) -> Result<Value> {
         self.call(Method::GET, path, q, None)
+    }
+
+    /// One try, and an answer in this time or none.
+    fn get_once(&self, path: &str, q: &[(&str, String)], within: Duration) -> Result<Value> {
+        let token = self.token.read_locked().clone();
+        send(
+            &self.http,
+            Method::GET,
+            &self.base(),
+            &self.client_id(),
+            &token,
+            path,
+            q,
+            None,
+            Some(within),
+        )
     }
 
     /// Every item under `path`, a page at a time.
@@ -716,22 +736,25 @@ impl Plex {
     /// download with 500. The key from the sync is the fallback when the
     /// question itself fails.
     fn part_key(&self, id: &str) -> Result<String> {
-        let v = match self.get(
-            &format!("/library/metadata/{id}"),
-            &[("checkFiles", "1".into())],
-        ) {
-            Ok(v) => v,
-            Err(e) => {
-                return match self.parts.locked().get(id) {
-                    Some(k) => {
-                        log::info!(
-                            "Plex didn't say where song {id}'s file is ({e}); using the synced one"
-                        );
-                        Ok(k.clone())
-                    }
-                    None => Err(e),
-                };
+        let path = format!("/library/metadata/{id}");
+        let q = [("checkFiles", "1".into())];
+        let synced = self.parts.locked().get(id).cloned();
+        let answer = match &synced {
+            // The songs of other servers wait for this one's answer, so
+            // one that takes its time does without it.
+            Some(_) => match self.get_once(&path, &q, PART_WAIT) {
+                Err(RemoteError::Auth) => self.get(&path, &q),
+                r => r,
+            },
+            None => self.get(&path, &q),
+        };
+        let v = match (answer, synced) {
+            (Ok(v), _) => v,
+            (Err(e), Some(k)) => {
+                log::info!("Plex didn't say where song {id}'s file is ({e}); using the synced one");
+                return Ok(k);
             }
+            (Err(e), None) => return Err(e),
         };
         let part = items(&v)
             .into_iter()
@@ -900,6 +923,7 @@ fn send(
     path: &str,
     q: &[(&str, String)],
     page: Option<(usize, usize)>,
+    within: Option<Duration>,
 ) -> Result<Value> {
     let mut rb = http.request(method, format!("{base}{path}")).query(q);
     for (k, v) in plex_tv::headers(client) {
@@ -913,6 +937,9 @@ fn send(
         rb = rb
             .header("X-Plex-Container-Start", start.to_string())
             .header("X-Plex-Container-Size", size.to_string());
+    }
+    if let Some(t) = within {
+        rb = rb.timeout(t);
     }
     let resp = rb.send().map_err(http::http_err)?;
     let status = resp.status();
@@ -960,7 +987,7 @@ fn get_json(
     q: &[(&str, String)],
     page: Option<(usize, usize)>,
 ) -> Result<Value> {
-    send(http, Method::GET, base, client, token, path, q, page)
+    send(http, Method::GET, base, client, token, path, q, page, None)
 }
 
 /// A fresh id for a playback or transcode session.

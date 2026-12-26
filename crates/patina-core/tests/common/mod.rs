@@ -224,6 +224,8 @@ pub struct State {
     pub calls: Vec<String>,
     /// Plays reported (song id, submission), and stars (id, on).
     pub reports: Vec<(String, bool)>,
+    /// It has no podcasts.
+    pub no_podcasts: bool,
     pub stars: Vec<(String, bool)>,
     pub next_id: u32,
     pub tick: u64,
@@ -375,6 +377,7 @@ pub fn library(gonic: bool) -> State {
         bookmarks: HashMap::new(),
         calls: Vec::new(),
         reports: Vec::new(),
+        no_podcasts: false,
         stars: Vec::new(),
         next_id: 100,
         tick: 0,
@@ -788,6 +791,7 @@ fn subsonic(
                 json!({"id": "r1", "name": "Server FM", "streamUrl": "http://127.0.0.1:9/fm"})
             ])}}),
         ),
+        "getPodcasts" if s.no_podcasts => ok(flavor, json!({"podcasts": {}})),
         "getPodcasts" => ok(
             flavor,
             json!({"podcasts": {"channel": many(flavor, vec![json!({

@@ -25,6 +25,7 @@ use crate::library::{LibError, Library};
 use crate::remote::{RemoteError, StreamFormat, registry};
 
 mod downloads;
+mod episode_queue;
 mod holds;
 mod pins;
 mod planning;

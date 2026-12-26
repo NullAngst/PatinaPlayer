@@ -554,6 +554,62 @@ fn podcast_episodes_download_through_the_same_queue() {
     assert_eq!(std::fs::read(&path).unwrap(), body);
 }
 
+/// Two episodes of one day with one title keep a file each. And one that
+/// was still to come when the app quit comes at the next start.
+#[test]
+fn episodes_dont_share_a_file_and_arent_forgotten() {
+    use patina_core::library::podcasts::{EpisodeData, FeedData};
+    let _t = turn();
+    let mut r = rig("CacheEp", CacheConfig::default(), None);
+    let url = common::serve(Arc::new(|req: &common::Request| {
+        common::Response::bytes("audio/mpeg", req.path.clone().into_bytes())
+    }));
+    let episode = |n: &str| EpisodeData {
+        guid: n.into(),
+        title: "Extra".into(),
+        published: Some(1_760_000_000),
+        audio_url: format!("{url}/{n}.mp3"),
+        ..Default::default()
+    };
+    let mut lib = r.lib();
+    let feed = FeedData {
+        title: Some("Show".into()),
+        episodes: vec![episode("a"), episode("b")],
+        ..Default::default()
+    };
+    let pid = lib.store_feed("https://example.com/feed", &feed).unwrap();
+    // Asked for, and the app quits before anything comes.
+    r.cache.pause(None, true);
+    for e in lib.episodes(pid).unwrap() {
+        r.cache.download_episode(e.id);
+    }
+    assert!(wait_for(5, || lib.queued_episodes().unwrap().len() == 2));
+    r.cache = CacheService::start_at(
+        &r.db,
+        CacheConfig::default(),
+        vec!["CacheEp".into()],
+        r.roots.clone(),
+    )
+    .unwrap();
+    let files = || -> Vec<String> {
+        let eps = lib.episodes(pid).unwrap();
+        let kept = eps.iter().filter_map(|e| e.download.as_ref());
+        let mut said: Vec<String> = kept.map(|f| std::fs::read_to_string(f).unwrap()).collect();
+        said.sort();
+        said
+    };
+    assert!(
+        wait_for(10, || files() == ["/a.mp3", "/b.mp3"]),
+        "{:?}",
+        files()
+    );
+    assert!(lib.queued_episodes().unwrap().is_empty());
+    // Unsubscribed from: they go.
+    let n = patina_core::podcast::delete_downloads_of(&lib, "https://example.com/feed");
+    assert_eq!(n.unwrap(), 2);
+    assert!(files_under(&r.roots.podcasts).is_empty());
+}
+
 #[test]
 fn a_song_decodes_the_same_while_it_downloads() {
     // Three seconds of noise as FLAC: nothing compresses away.

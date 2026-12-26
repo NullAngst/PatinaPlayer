@@ -6,7 +6,10 @@
 //! non-HLS .m3u8) is a list of mirrors to try in order. An HLS playlist
 //! (.m3u8 with segments) goes straight to FFmpeg, which handles it itself.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+use crossbeam_channel::RecvTimeoutError;
 
 use crate::audio::decoder::{OpenOptions, Source};
 
@@ -75,6 +78,24 @@ fn client() -> Result<reqwest::blocking::Client, RadioError> {
 pub fn resolve(url: &str) -> Result<Resolved, RadioError> {
     let c = client()?;
     resolve_depth(&c, url, 0, &mut MAX_REQUESTS.clone())
+}
+
+/// The same, given up on as soon as `abort` is set: a station that never
+/// answers shouldn't hold up whatever is played next.
+pub fn resolve_until(url: &str, abort: &AtomicBool) -> Option<Result<Resolved, RadioError>> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let url = url.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(resolve(&url));
+    });
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(r) => return Some(r),
+            Err(_) if abort.load(Ordering::Relaxed) => return None,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
 }
 
 fn resolve_depth(
