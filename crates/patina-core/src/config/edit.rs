@@ -32,13 +32,16 @@ pub(super) fn edit(
         msg,
     })?;
     if changed {
+        // Through a symlink: with the config kept in a folder of dotfiles,
+        // it's the file there that changes.
+        let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let access = if codes::has_codes(&doc) {
             Access::Private
         } else {
             Access::Keep
         };
         let text = doc.to_string();
-        write_with(path, access, |f| f.write_all(text.as_bytes())).map_err(|source| {
+        write_with(&file, access, |f| f.write_all(text.as_bytes())).map_err(|source| {
             ConfigError::Io {
                 path: path.to_path_buf(),
                 source,

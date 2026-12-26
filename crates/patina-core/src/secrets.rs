@@ -2,9 +2,9 @@
 //!
 //! They go in the desktop keyring through the freedesktop Secret Service
 //! API, which KWallet speaks on Plasma 6 and GNOME Keyring speaks
-//! everywhere else. With no keyring (a TTY, the TUI over SSH), they go in
-//! `~/.config/patinaplayer/secrets.toml`, readable only by you, and the
-//! caller is told so it can say where they went.
+//! everywhere else. With no keyring that works (a TTY, the TUI over SSH),
+//! they go in `~/.config/patinaplayer/secrets.toml`, readable only by you,
+//! and the caller is told so it can say where they went.
 //!
 //! The Secret Service session is the "plain" algorithm: the secret crosses
 //! the session bus unencrypted. That bus is private to your login, and it's
@@ -49,7 +49,7 @@ pub type Result<T> = std::result::Result<T, SecretError>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored {
     Keyring,
-    /// No keyring answered, so it's in this file.
+    /// No keyring took it, so it's in this file.
     File(PathBuf),
     /// Nothing to keep: the server has no login.
     NotNeeded,
@@ -165,30 +165,50 @@ impl Secrets {
         &self.file
     }
 
-    /// The secret for this server and user, if one was saved. The keyring
-    /// first, then the file, so a password saved while the keyring was
-    /// away still works.
+    /// The secret for this server and user, if one was saved. The file
+    /// first: one saved while the keyring was away or didn't work is newer
+    /// than what the keyring has, since saving there takes it out of here.
     pub fn get(&self, server: &str, user: &str) -> Result<Option<String>> {
-        if let Some(c) = &self.keyring
-            && let Some(s) = keyring_get(c, server, user)?
-        {
-            return Ok(Some(s));
+        let in_file = read_file(&self.file).map(|f| {
+            let mut all = f.secret.into_iter();
+            let own = all.find(|e| e.server == server && e.user == user);
+            own.map(|e| e.secret)
+        });
+        match (&self.keyring, in_file) {
+            (_, Ok(Some(s))) => Ok(Some(s)),
+            (None, r) => r,
+            // A file that can't be read is no reason not to ask the keyring.
+            (Some(c), r) => match keyring_get(c, server, user)? {
+                Some(s) => Ok(Some(s)),
+                None => r,
+            },
         }
-        Ok(read_file(&self.file)?
-            .secret
-            .into_iter()
-            .find(|e| e.server == server && e.user == user)
-            .map(|e| e.secret))
     }
 
     /// Save a secret, replacing any older one for the same server and user.
     pub fn set(&self, server: &str, user: &str, secret: &str) -> Result<Stored> {
-        if let Some(c) = &self.keyring {
-            keyring_set(c, server, user, secret)?;
-            // A copy left in the file from a keyring-less day would win
-            // nothing and leak something; take it out.
-            remove_from_file(&self.file, server, user)?;
-            return Ok(Stored::Keyring);
+        match self
+            .keyring
+            .as_ref()
+            .map(|c| keyring_set(c, server, user, secret))
+        {
+            Some(Ok(())) => {
+                // A copy left in the file from a keyring-less day would win
+                // over this one, and leak something; take it out.
+                remove_from_file(&self.file, server, user)?;
+                return Ok(Stored::Keyring);
+            }
+            // It's there but doesn't work: over SSH, say, where nobody can
+            // unlock it.
+            Some(Err(SecretError::Keyring(e))) => {
+                log::warn!(
+                    "the keyring doesn't work, using {}: {e}",
+                    self.file.display()
+                );
+            }
+            // Somebody was asked, and would rather not.
+            Some(Err(e)) => return Err(e),
+            None => {}
         }
         let mut f = read_file(&self.file)?;
         f.secret.retain(|e| !(e.server == server && e.user == user));
@@ -203,10 +223,12 @@ impl Secrets {
 
     /// Forget a secret, wherever it was.
     pub fn delete(&self, server: &str, user: &str) -> Result<()> {
+        // Out of both, whichever of them works.
+        let from_file = remove_from_file(&self.file, server, user);
         if let Some(c) = &self.keyring {
             keyring_delete(c, server, user)?;
         }
-        remove_from_file(&self.file, server, user)
+        from_file
     }
 }
 
@@ -384,7 +406,7 @@ fn write_file(path: &Path, f: &SecretsFile) -> Result<()> {
     })?;
     let text = format!(
         "# Server passwords and API keys PatinaPlayer saved here because no\n\
-         # keyring was running. Only you can read this file. Delete an entry\n\
+         # keyring took them. Only you can read this file. Delete an entry\n\
          # and the app asks for that password again.\n\n{body}"
     );
     // 0600 from the moment it exists, so it's never readable by anyone

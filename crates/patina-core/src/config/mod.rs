@@ -416,4 +416,17 @@ mod tests {
         let c = Config::load_from(&p).unwrap();
         assert!(c.library.folders.is_empty());
     }
+
+    /// Dotfiles kept somewhere else, with a link here.
+    #[test]
+    fn a_linked_config_stays_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("dots.toml"), dir.path().join("config.toml"));
+        std::fs::write(&real, "# mine\n").unwrap();
+        std::os::unix::fs::symlink("dots.toml", &link).unwrap();
+        set_value(&link, "playback", "volume", 50i64).unwrap();
+        assert!(link.is_symlink());
+        let text = std::fs::read_to_string(&real).unwrap();
+        assert!(text.contains("# mine") && text.contains("50"), "{text}");
+    }
 }

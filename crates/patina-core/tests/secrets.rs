@@ -314,3 +314,51 @@ fn no_keyring_on_the_bus_means_the_file() {
     assert_eq!(s.set("https://a", "me", "pw").unwrap(), Stored::File(file));
     assert_eq!(s.get("https://a", "me").unwrap().as_deref(), Some("pw"));
 }
+
+/// It's on the bus, but does nothing, like one over SSH that nobody can
+/// unlock.
+#[test]
+fn a_keyring_that_doesnt_work_means_the_file() {
+    let Some(bus) = private_bus() else {
+        return;
+    };
+    let broken = connect(&bus);
+    // Something has to be served, or it doesn't even answer with an error.
+    let elsewhere = FakeCollection(Default::default());
+    broken.object_server().at("/other", elsewhere).unwrap();
+    broken.request_name("org.freedesktop.secrets").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("secrets.toml");
+    let s = Secrets::with(Some(connect(&bus)), file.clone());
+    assert!(s.has_keyring());
+    assert_eq!(s.set("https://a", "me", "pw").unwrap(), Stored::File(file));
+    assert_eq!(s.get("https://a", "me").unwrap().as_deref(), Some("pw"));
+    let _ = s.delete("https://a", "me");
+    assert_ne!(
+        s.get("https://a", "me").ok().flatten().as_deref(),
+        Some("pw")
+    );
+}
+
+/// Saved in the keyring, changed while it was away, and it's back.
+#[test]
+fn the_newer_password_is_the_one_in_the_file() {
+    let Some(bus) = private_bus() else {
+        return;
+    };
+    let store = Arc::new(Mutex::new(Store::default()));
+    let _svc = fake_keyring(&bus, store.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("secrets.toml");
+    let with = Secrets::with(Some(connect(&bus)), file.clone());
+    with.set("https://a", "me", "old").unwrap();
+    let without = Secrets::with(None, file.clone());
+    without.set("https://a", "me", "new").unwrap();
+    assert_eq!(with.get("https://a", "me").unwrap().as_deref(), Some("new"));
+    with.set("https://a", "me", "newest").unwrap();
+    assert_eq!(without.get("https://a", "me").unwrap(), None);
+    assert_eq!(
+        with.get("https://a", "me").unwrap().as_deref(),
+        Some("newest")
+    );
+}
