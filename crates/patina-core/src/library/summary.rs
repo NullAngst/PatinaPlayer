@@ -62,19 +62,18 @@ impl Period {
 
     /// From its first second to the next one's, in local time.
     fn span(self) -> (i64, i64) {
-        let start = |p: Self| {
-            p.first_day()
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-                // Where clocks change at midnight, the day starts at one.
-                .and_then(|t| {
-                    let hour = chrono::Duration::hours(1);
-                    let local = |t| Local.from_local_datetime(&t).earliest();
-                    local(t).or_else(|| local(t + hour))
-                })
-                .map_or(0, |t| t.timestamp())
-        };
+        let start = |p: Self| p.first_day().and_then(day_starts).unwrap_or(0);
         (start(self), start(self.next()))
     }
+}
+
+/// The Unix time a day starts here. Where clocks change at midnight (Cairo,
+/// Havana), one day of the year starts at one.
+pub(super) fn day_starts(day: chrono::NaiveDate) -> Option<i64> {
+    let midnight = day.and_hms_opt(0, 0, 0)?;
+    let local = |t| Local.from_local_datetime(&t).earliest();
+    let first = local(midnight).or_else(|| local(midnight + chrono::Duration::hours(1)))?;
+    Some(first.timestamp())
 }
 
 /// How much was listened to in a period.

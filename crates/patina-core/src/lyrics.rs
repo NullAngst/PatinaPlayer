@@ -240,7 +240,7 @@ fn local_file(info: &TrackInfo) -> Option<PathBuf> {
 }
 
 fn from_tags(path: &Path) -> Option<Lyrics> {
-    let f = lofty::read_from_path(path).ok()?;
+    let f = crate::tag_file::read(path, lofty::config::ParseOptions::new())?;
     for t in f.tags() {
         for key in [ItemKey::Lyrics, ItemKey::UnsyncLyrics] {
             if let Some(text) = t.get_string(key)

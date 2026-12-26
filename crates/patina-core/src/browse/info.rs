@@ -390,7 +390,7 @@ fn player_rows(out: &mut Vec<InfoRow>, t: &TrackInfo) {
 /// Every tag in the file as it is now, and the pictures in it.
 fn file_tag_rows(out: &mut Vec<InfoRow>, path: &Path) {
     use lofty::file::TaggedFileExt;
-    let Ok(f) = lofty::read_from_path(path) else {
+    let Some(f) = crate::tag_file::read(path, lofty::config::ParseOptions::new()) else {
         return;
     };
     for tag in f.tags() {

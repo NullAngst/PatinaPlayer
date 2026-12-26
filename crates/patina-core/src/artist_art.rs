@@ -135,24 +135,37 @@ pub fn load(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
     own(lib, name, size).or_else(|| crate::stand_in::artist(lib, name, size))
 }
 
+/// When a file got here or last changed. A copy keeps the time of what it
+/// was copied from, so that one doesn't tell.
+fn put_there(p: &Path) -> Option<SystemTime> {
+    use std::os::unix::fs::MetadataExt;
+    let secs = std::fs::metadata(p).ok()?.ctime();
+    Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs.try_into().ok()?))
+}
+
 /// A picture of the artist themselves.
 fn own(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
+    let here = stored(name).or_else(|| local_file(lib, name));
+    // A picture put there since is newer than what was made of the last.
+    let since = here.as_deref().and_then(put_there);
+    let made = |p: &Path| {
+        let t = std::fs::metadata(p).ok()?.modified().ok()?;
+        (since.is_none_or(|s| s <= t)).then_some(t)
+    };
     let cached = cache_path(name, size);
-    if let Ok(img) = image::open(&cached) {
+    if made(&cached).is_some()
+        && let Ok(img) = image::open(&cached)
+    {
         return Some(img.to_rgba8());
     }
     let none = none_path(name);
-    if let Ok(m) = std::fs::metadata(&none)
-        && m.modified()
-            .ok()
-            .and_then(|t| SystemTime::now().duration_since(t).ok())
-            .is_some_and(|age| age < NONE_FOR)
+    if made(&none)
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .is_some_and(|age| age < NONE_FOR)
     {
         return None;
     }
-    let here = stored(name)
-        .or_else(|| local_file(lib, name))
-        .and_then(|p| std::fs::read(p).ok());
+    let here = here.and_then(|p| std::fs::read(p).ok());
     let (bytes, sure) = match here {
         Some(b) => (Some(b), true),
         None => from_servers(&servers(lib, name), |s| {

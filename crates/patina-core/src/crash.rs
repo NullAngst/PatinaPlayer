@@ -17,11 +17,29 @@ pub fn last_crash_file() -> PathBuf {
     crate::config::data_dir().join("last-crash.txt")
 }
 
+thread_local! {
+    /// This thread is somewhere that a panic is expected and caught.
+    static CAUGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run something that panics at bad input, in a library that isn't ours.
+/// None if it did. That's no crash, so there's no report of it.
+pub fn caught<T>(f: impl FnOnce() -> T) -> Option<T> {
+    CAUGHT.set(true);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    CAUGHT.set(false);
+    r.ok()
+}
+
 /// Send panics to the log and to the crash file, then on to the default
 /// hook (stderr). Call first thing in `main`.
 pub fn install() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if CAUGHT.get() {
+            log::warn!("caught a panic: {info}");
+            return;
+        }
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("unnamed");
         let trace = std::backtrace::Backtrace::force_capture();

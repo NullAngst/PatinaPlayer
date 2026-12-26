@@ -220,7 +220,7 @@ fn parse(data: &mut Cursor<Vec<u8>>, kind: Option<FileType>) -> Result<TaggedFil
         Some(k) => probe.set_file_type(k),
         None => probe.guess_file_type().map_err(|e| e.to_string())?,
     };
-    probe.read().map_err(|e| e.to_string())
+    crate::tag_file::parse(probe)
 }
 
 /// Put the tags in the file. Not with [`AudioFile::save_to`]: that leaves

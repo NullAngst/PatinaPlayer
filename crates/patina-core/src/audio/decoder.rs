@@ -433,12 +433,7 @@ impl Source {
 
     fn timed_metadata_title(&self) -> Option<String> {
         let stream = self.input.stream(self.stream_index)?;
-        let get = |d: ffmpeg::DictionaryRef, keys: &[&str]| {
-            d.iter()
-                .find(|(k, _)| keys.iter().any(|x| k.eq_ignore_ascii_case(x)))
-                .map(|(_, v)| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
+        let get = |d, keys: &[&str]| crate::tag_file::from_ffmpeg(&d, keys);
         let title = get(stream.metadata(), &["StreamTitle", "title", "TIT2"])
             .or_else(|| get(self.input.metadata(), &["StreamTitle"]))?;
         match get(stream.metadata(), &["artist", "TPE1"]) {

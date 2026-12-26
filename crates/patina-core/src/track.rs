@@ -85,12 +85,7 @@ impl TrackInfo {
         // Container tags first, stream tags as a fallback (Ogg puts them
         // on the stream).
         let tag = |key: &str| -> Option<String> {
-            let find = |d: ffmpeg::DictionaryRef| {
-                d.iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case(key))
-                    .map(|(_, v)| v.trim().to_string())
-                    .filter(|v| !v.is_empty())
-            };
+            let find = |d| crate::tag_file::from_ffmpeg(&d, &[key]);
             find(input.metadata()).or_else(|| find(stream.metadata()))
         };
 

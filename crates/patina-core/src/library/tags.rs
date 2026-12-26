@@ -67,7 +67,8 @@ pub fn read(path: &Path) -> Option<TrackMeta> {
 }
 
 fn read_lofty(path: &Path) -> Option<TrackMeta> {
-    Some(from_tagged(&lofty::read_from_path(path).ok()?))
+    let f = crate::tag_file::read(path, lofty::config::ParseOptions::new())?;
+    Some(from_tagged(&f))
 }
 
 /// What the index stores of a file that's been read.

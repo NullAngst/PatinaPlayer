@@ -8,6 +8,7 @@ use std::io::{BufWriter, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// Who can read the file once it's written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +74,31 @@ pub fn write_with(
     Ok(())
 }
 
+/// The end of `name`, short enough that what goes around it still fits in
+/// the 255 bytes a file name can have. The end, for its extension.
+fn shortened(name: &str) -> &str {
+    let from = name.len().saturating_sub(200);
+    &name[name.ceil_char_boundary(from)..]
+}
+
+/// Whether this is a song that was being written here when the app was
+/// killed: one of [`temp_name`]'s names, and older than any write takes.
+pub fn left_behind(p: &Path) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let ours = || {
+        let name = p.file_name()?.to_str()?.strip_prefix('.')?;
+        let (rest, n) = name.strip_suffix(".tmp")?.rsplit_once('.')?;
+        let (song, pid) = rest.rsplit_once('.')?;
+        Some(number(n) && number(pid) && crate::track::is_audio_file(Path::new(song)))
+    };
+    ours().unwrap_or(false)
+        && std::fs::symlink_metadata(p)
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok()?.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(24 * 3600))
+}
+
 /// A hidden name beside `path`, unique to this process and call, so two
 /// writers (the desktop and terminal apps, two threads) never share one.
 fn temp_name(dir: &Path, path: &Path) -> PathBuf {
@@ -82,7 +108,8 @@ fn temp_name(dir: &Path, path: &Path) -> PathBuf {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "file".into());
     dir.join(format!(
-        ".{name}.{}.{}.tmp",
+        ".{}.{}.{}.tmp",
+        shortened(&name),
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ))
@@ -99,6 +126,39 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.ends_with(".tmp"))
             .collect()
+    }
+
+    #[test]
+    fn a_long_name_still_fits() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(format!("{}.flac", "あ".repeat(83)));
+        write(&p, "one").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "one");
+    }
+
+    #[test]
+    fn only_our_own_old_ones_are_left_behind() {
+        let d = tempfile::tempdir().unwrap();
+        let ours = temp_name(d.path(), &d.path().join("a.b.flac"));
+        let made = |p: &Path, days: u64| {
+            let f = File::create(p).unwrap();
+            let then = std::time::SystemTime::now() - Duration::from_secs(days * 24 * 3600);
+            f.set_modified(then).unwrap();
+        };
+        made(&ours, 0);
+        assert!(!left_behind(&ours), "it may still be written");
+        made(&ours, 2);
+        assert!(left_behind(&ours));
+        for other in [
+            "a.flac",
+            ".a.flac.tmp",
+            ".a.flac.12.x.tmp",
+            ".a.txt.12.3.tmp",
+        ] {
+            let p = d.path().join(other);
+            made(&p, 2);
+            assert!(!left_behind(&p), "{other}");
+        }
     }
 
     #[test]

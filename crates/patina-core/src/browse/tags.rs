@@ -153,8 +153,14 @@ impl Browser {
     }
 
     pub(super) fn poll_tags(&mut self) {
-        let Some(done) = self.tag_job.as_ref().and_then(|rx| rx.try_recv().ok()) else {
-            return;
+        use crossbeam_channel::TryRecvError;
+        let done = match self.tag_job.as_ref().map(|rx| rx.try_recv()) {
+            None | Some(Err(TryRecvError::Empty)) => return,
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.tag_job = None;
+                return self.error("Something went wrong changing the tags");
+            }
+            Some(Ok(done)) => done,
         };
         self.tag_job = None;
         let n = done.songs.len();

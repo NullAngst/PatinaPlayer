@@ -438,14 +438,7 @@ impl Worker {
     }
 
     fn scan_pending(&mut self) {
-        let pending = std::mem::take(&mut self.pending);
-        // Drop paths already covered by an ancestor in the same batch.
-        let mut paths: Vec<PathBuf> = Vec::new();
-        for p in pending {
-            if !paths.iter().any(|a| p.starts_with(a)) {
-                paths.push(p);
-            }
-        }
+        let paths = topmost(std::mem::take(&mut self.pending));
         let mut total = ScanStats::default();
         for p in paths {
             if !self.source_root_present(&p) {
@@ -511,6 +504,18 @@ fn real_path(p: &Path) -> PathBuf {
 }
 
 /// The disk `p` is on.
+/// These without the ones inside another of them. In their order, what's
+/// in a folder follows it, so the last one kept is all there is to check.
+fn topmost(paths: BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for p in paths {
+        if !out.last().is_some_and(|a| p.starts_with(a)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
 fn disk(p: &Path) -> Option<u64> {
     std::fs::metadata(p).ok().map(|m| m.dev())
 }
@@ -518,6 +523,20 @@ fn disk(p: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whats_in_a_folder_goes_with_it() {
+        let some = ["/m/a b/1", "/m/a/1", "/m/a", "/m/a-b", "/m/a/2/3", "/x"];
+        let out = topmost(some.iter().map(PathBuf::from).collect());
+        let mut want = ["/m/a", "/m/a b/1", "/m/a-b", "/x"].map(PathBuf::from);
+        want.sort();
+        assert_eq!(out, want);
+        // A whole library touched at once.
+        let many = (0..30_000).map(|i| PathBuf::from(format!("/m/{:03}/{i}.flac", i % 900)));
+        let start = Instant::now();
+        assert_eq!(topmost(many.collect()).len(), 30_000);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
 
     fn worker() -> Worker {
         Worker::new(

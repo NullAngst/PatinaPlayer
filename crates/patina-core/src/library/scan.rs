@@ -169,6 +169,12 @@ fn walk(path: &Path, left_out: &LeftOut, inside: &[PathBuf], out: &mut Walk, can
         };
         for e in entries {
             let p = e.path();
+            // Tags being saved when the power went. The song is whole.
+            if crate::atomic_write::left_behind(&p) {
+                log::info!("library: removing {}", p.display());
+                let _ = std::fs::remove_file(&p);
+                continue;
+            }
             // Only a folder can be left out, so a song isn't by its name.
             let out_too = || e.file_type().is_ok_and(|t| t.is_dir()) && left_out.folder(&p);
             if !is_hidden(&p) && !inside.contains(&p) && !out_too() {
@@ -177,15 +183,15 @@ fn walk(path: &Path, left_out: &LeftOut, inside: &[PathBuf], out: &mut Walk, can
         }
     } else if is_audio_file(path) {
         // Follow a symlinked file to its target's size and time.
-        if let Ok(m) = std::fs::metadata(path)
-            && m.is_file()
-        {
-            out.files.push(OnDisk {
+        match std::fs::metadata(path) {
+            Ok(m) if m.is_file() => out.files.push(OnDisk {
                 path: path.to_path_buf(),
                 mtime: m.mtime(),
                 size: m.size() as i64,
                 file_id: moved::file_id(&m),
-            });
+            }),
+            Ok(_) => {}
+            Err(e) => unread(e),
         }
     }
 }
@@ -258,8 +264,15 @@ pub fn scan_tree(
         })?;
     // A song that changed may be named here, and be in one of those.
     let inside = roots_inside(conn, under)?;
+    let disk = || std::fs::metadata(&root).ok().map(|m| m.dev());
+    let before = disk();
     if !left_out.covers(&root, under) && !passed_by(&root, under) {
         walk(under, left_out, &inside, &mut found, cancel);
+    }
+    if disk() != before {
+        // Unplugged halfway. What wasn't found is on it, not gone.
+        log::warn!("library: {} went away during the scan", root.display());
+        return Ok(stats);
     }
     let Walk {
         files: on_disk,
@@ -648,13 +661,17 @@ pub fn read_again(lib: &mut super::Library, files: &[PathBuf]) -> Result<()> {
         let Some((source, _)) = source_for(&lib.conn, f)? else {
             continue;
         };
+        // Gone since: the next scan sees to that.
+        let Ok(meta) = std::fs::metadata(f) else {
+            continue;
+        };
         // Changed twice within a second, to the same size, it would look
         // like it hadn't been.
         lib.conn.execute(
             "UPDATE tracks SET mtime = 0 WHERE path = ?1",
             [path_bytes(f)],
         )?;
-        let size = std::fs::metadata(f)?.size() as i64;
+        let size = meta.size() as i64;
         for table in ["loudness", "waveforms"] {
             lib.conn.execute(
                 &format!("UPDATE {table} SET size = ?2 WHERE song = ?1 AND size IS NOT NULL"),

@@ -573,6 +573,49 @@ fn searching_finds_accents_and_puts_titles_first() {
     assert_eq!(lib.search("blue", 2).unwrap().tracks.len(), 2);
 }
 
+/// An Opus file's first page with no channels in it, and its checksum
+/// right all the same.
+fn without_channels(opus: &Path) {
+    let mut b = std::fs::read(opus).unwrap();
+    let head = b.windows(8).position(|w| w == b"OpusHead").unwrap();
+    b[head + 9] = 0;
+    let lens = 27 + b[26] as usize;
+    let end = lens + b[27..lens].iter().map(|&n| n as usize).sum::<usize>();
+    b[22..26].fill(0);
+    let crc = b[..end].iter().fold(0u32, |mut c, &x| {
+        c ^= u32::from(x) << 24;
+        for _ in 0..8 {
+            c = (c << 1) ^ if c >> 31 == 1 { 0x04c1_1db7 } else { 0 };
+        }
+        c
+    });
+    b[22..26].copy_from_slice(&crc.to_le_bytes());
+    std::fs::write(opus, b).unwrap();
+}
+
+/// Each of these once ended the scan of its whole folder.
+#[test]
+fn a_bad_file_doesnt_stop_the_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    make(&root.join("good.flac"), 1, &[("title", "Good")]);
+    make(&root.join("zero.opus"), 1, &[("title", "Zero")]);
+    without_channels(&root.join("zero.opus"));
+    // Its tags are from before UTF-8.
+    let old = root.join("old.wv");
+    make(&old, 1, &[("title", "Old"), ("artist", "BjQrk")]);
+    let mut b = std::fs::read(&old).unwrap();
+    let at = b.windows(5).position(|w| w == b"BjQrk").unwrap();
+    b[at + 2] = 0xf6;
+    std::fs::write(&old, b).unwrap();
+    let mut lib = Library::open_in_memory().unwrap();
+    scan(&mut lib, root);
+    let old = lib.track_by_path(&old).unwrap().unwrap();
+    assert_eq!(old.artist.as_deref(), Some("Björk"));
+    // The one without channels can't play, so it isn't a song.
+    assert_eq!(lib.track_count().unwrap(), 2);
+}
+
 #[test]
 fn a_folder_left_out_comes_back_with_its_plays() {
     let fx = fixture();
