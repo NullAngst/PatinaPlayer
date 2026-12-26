@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::{Kind, Target};
+use crate::net;
 use crate::remote::dlna::{ssdp_group, ssdp_search};
 use crate::remote::http;
 
@@ -38,9 +39,10 @@ fn describe(location: &str) -> Result<(String, String), String> {
         .timeout(Duration::from_secs(5))
         .send()
         .and_then(|r| r.error_for_status())
-        .and_then(|r| r.text())
         .map_err(|e| e.to_string())?;
-    parse_description(&body, location)
+    // Anything on the network can answer the search.
+    let body = net::read_body(body, net::BODY_JSON).map_err(|e| e.to_string())?;
+    parse_description(&String::from_utf8_lossy(&body), location)
 }
 
 fn parse_description(body: &str, location: &str) -> Result<(String, String), String> {

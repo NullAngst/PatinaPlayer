@@ -130,7 +130,9 @@ fn is_tag_line(line: &str) -> bool {
 
 /// LRC text to timed lines, sorted. None if it isn't LRC. Takes several
 /// times on one line (`[00:12.00][01:30.50] chorus`), and skips the tag
-/// lines (`[ar: ...]`). An `[offset: ms]` tag shifts every line.
+/// lines (`[ar: ...]`). An `[offset: ms]` tag moves every line: up, so
+/// sooner, when it's positive. The times some files have on every word
+/// (`<00:12.34>`) are left out.
 pub fn parse_lrc(text: &str) -> Option<Vec<(Option<Duration>, String)>> {
     let mut out: Vec<(Duration, String)> = Vec::new();
     let mut offset_ms: i64 = 0;
@@ -141,8 +143,13 @@ pub fn parse_lrc(text: &str) -> Option<Vec<(Option<Duration>, String)>> {
         while let Some(rest) = line.strip_prefix('[') {
             let Some(end) = rest.find(']') else { break };
             let tag = &rest[..end];
+            let time = parse_time(tag);
+            if time.is_none() && !times.is_empty() {
+                // Words in brackets: "[Chorus]".
+                break;
+            }
             line = rest[end + 1..].trim_start();
-            if let Some(t) = parse_time(tag) {
+            if let Some(t) = time {
                 times.push(t);
             } else if let Some(v) = tag.strip_prefix("offset:") {
                 offset_ms = v.trim().parse().unwrap_or(0);
@@ -152,8 +159,9 @@ pub fn parse_lrc(text: &str) -> Option<Vec<(Option<Duration>, String)>> {
             continue;
         }
         timed += 1;
+        let words = without_word_times(line);
         for t in times {
-            out.push((t, line.to_string()));
+            out.push((t, words.clone()));
         }
     }
     if timed == 0 {
@@ -161,10 +169,37 @@ pub fn parse_lrc(text: &str) -> Option<Vec<(Option<Duration>, String)>> {
     }
     out.sort_by_key(|(t, _)| *t);
     let shift = |t: Duration| {
-        let ms = t.as_millis() as i64 + offset_ms;
+        let ms = (t.as_millis() as i64).saturating_sub(offset_ms);
         Duration::from_millis(ms.max(0) as u64)
     };
     Some(out.into_iter().map(|(t, l)| (Some(shift(t)), l)).collect())
+}
+
+/// A line without the time of each word in it.
+fn without_word_times(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    let mut found = false;
+    while let Some(at) = rest.find('<') {
+        let (before, mark) = rest.split_at(at);
+        out.push_str(before);
+        rest = match mark.find('>') {
+            Some(end) if parse_time(&mark[1..end]).is_some() => {
+                found = true;
+                &mark[end + 1..]
+            }
+            _ => {
+                out.push('<');
+                &mark[1..]
+            }
+        };
+    }
+    out.push_str(rest);
+    if !found {
+        return out;
+    }
+    // The marks often stand between two spaces.
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// "01:23.45", "1:23", "01:23:450" to a time.
@@ -358,9 +393,25 @@ mod tests {
         )
         .unwrap();
         let t: Vec<u64> = l.iter().map(|x| x.0.unwrap().as_millis() as u64).collect();
-        assert_eq!(t, vec![1500, 3750, 13000, 62623]);
+        assert_eq!(
+            t,
+            vec![500, 2750, 12000, 61623],
+            "a positive offset: sooner"
+        );
         assert_eq!(l[1].1, "chorus");
         assert!(parse_lrc("just\nwords").is_none());
+    }
+
+    #[test]
+    fn lrc_keeps_words_in_brackets_and_drops_word_times() {
+        let words = |s: &str| parse_lrc(s).unwrap()[0].1.clone();
+        assert_eq!(words("[00:10.00][Chorus]"), "[Chorus]");
+        assert_eq!(words("[00:10.00][00:20.00][x2] la"), "[x2] la");
+        assert_eq!(
+            words("[00:10.00] <00:10.00> Hey <00:10.50> you <00:11.00>"),
+            "Hey you"
+        );
+        assert_eq!(words("[00:10.00]I <3 you > me"), "I <3 you > me");
     }
 
     #[test]

@@ -291,6 +291,62 @@ fn unknown_songs_play_at_the_fallback_and_off_is_untouched() {
     level::lookup::install(None);
 }
 
+/// A drive that wasn't there says nothing of what's on it.
+#[test]
+fn a_song_that_was_away_is_measured_once_its_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("library.db");
+    let song = dir.path().join("away.flac");
+    let info = TrackInfo {
+        path: song.clone(),
+        ..Default::default()
+    };
+    let svc = LevelService::start(&db).unwrap();
+    let lib = Library::open(&db).unwrap();
+    svc.ahead(vec![info.clone()], true);
+    // Nothing is said of it, so there's only time to go by.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(lib.needs_measuring(&info).unwrap());
+    assert_eq!(lib.waveform(&info).unwrap(), None);
+    tone(&song, 0.5, 1, &[]);
+    svc.ahead(vec![info.clone()], true);
+    let end = Instant::now() + Duration::from_secs(20);
+    while lib.needs_measuring(&info).unwrap() {
+        assert!(Instant::now() < end, "never measured");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// What an older version kept of a song it couldn't find.
+#[test]
+fn a_failure_without_a_size_doesnt_count() {
+    use patina_core::library::loudness::{LoudRow, song_key};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(&dir.path().join("library.db")).unwrap();
+    let song = dir.path().join("song.flac");
+    tone(&song, 0.5, 1, &[]);
+    let info = TrackInfo {
+        path: song.clone(),
+        ..Default::default()
+    };
+    let key = song_key(&info).unwrap();
+    lib.put_loudness(&LoudRow {
+        song: key.clone(),
+        lufs: None,
+        track_gain: None,
+        track_peak: None,
+        album_gain: None,
+        album_peak: None,
+        seconds: None,
+        source: "failed".into(),
+        size: None,
+    })
+    .unwrap();
+    lib.put_waveform(&key, &[], None).unwrap();
+    assert!(lib.needs_measuring(&info).unwrap());
+    assert_eq!(lib.waveform(&info).unwrap(), None);
+}
+
 #[test]
 fn songs_coming_up_get_measured() {
     let dir = tempfile::tempdir().unwrap();

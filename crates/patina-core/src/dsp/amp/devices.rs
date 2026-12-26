@@ -168,10 +168,9 @@ impl Common {
         self.tout.set(db(u.trim_out), fs, jump);
         self.mix.set(mix, fs, jump);
         self.on_target = if u.on { 1.0 } else { 0.0 };
+        // Even with `jump`: a device put in while music plays fades in. At
+        // a real start, `reset` has it on from the first sample.
         self.on_step = 1.0 / (0.020 * fs);
-        if jump {
-            self.on = self.on_target;
-        }
     }
     fn active(&self) -> bool {
         self.on > 0.0 || self.on_target > 0.0
@@ -210,8 +209,8 @@ impl Devices {
         }
     }
 
-    /// New settings for one device at rate `fs`. `jump` skips the glides,
-    /// for a fresh start.
+    /// New settings for one device at rate `fs`. `jump` skips the knobs'
+    /// glides, for one that hasn't been running.
     pub fn set(&mut self, u: &Unit, fs: f64, jump: bool) {
         let p = &u.p;
         let mix = match u.kind.mix_param() {

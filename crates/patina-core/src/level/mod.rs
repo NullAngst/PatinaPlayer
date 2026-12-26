@@ -38,6 +38,8 @@ pub const DEFAULT_FALLBACK_DB: f64 = -6.0;
 /// The fallback setting's range.
 pub const FALLBACK_MIN: f64 = -12.0;
 pub const FALLBACK_MAX: f64 = 0.0;
+/// The most a song's own gain counts for, either way, in dB.
+const GAIN_MAX: f64 = 60.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -374,6 +376,8 @@ pub fn resolve(cfg: &LevelConfig, gains: &Gains, ctx: Context) -> Level {
         };
     };
     let target = cfg.target.clamp(TARGET_MIN, TARGET_MAX);
+    // A tag can say anything. No real song is this far off.
+    let g = g.clamp(-GAIN_MAX, GAIN_MAX);
     let mut gain = g + (target - REFERENCE_LUFS);
     if cfg.clip_guard
         && let Some(p) = peak.filter(|p| *p > 0.0)
@@ -498,6 +502,16 @@ mod tests {
         );
         assert_eq!(l.source, Source::Album(Origin::Tags));
         assert!((l.gain_db + 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_tag_thats_far_off_only_counts_so_far() {
+        let mut g = tagged();
+        g.track_gain = Some(-1e300);
+        assert_eq!(resolve(&cfg(), &g, ctx()).gain_db, -GAIN_MAX);
+        g.track_gain = Some(1e300);
+        g.track_peak = None;
+        assert_eq!(resolve(&cfg(), &g, ctx()).gain_db, GAIN_MAX);
     }
 
     #[test]

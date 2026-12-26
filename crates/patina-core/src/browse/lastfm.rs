@@ -229,6 +229,15 @@ impl Browser {
     /// A station's title changed: Now Playing for it, and it's scrobbled
     /// once it's been on a minute.
     fn radio_title(&mut self, title: &str) {
+        let song = split_stream_title(title);
+        // Said again after the station dropped and came back: still the
+        // same play.
+        if let (Some((a, t)), Some(on)) = (&song, &self.radio_song)
+            && *a == on.artist
+            && *t == on.track
+        {
+            return;
+        }
         self.radio_song = None;
         if !self.config.lastfm.scrobble_radio
             || !(self.config.lastfm.scrobble || self.config.listenbrainz.scrobble)
@@ -243,7 +252,7 @@ impl Browser {
         if !playing_radio {
             return;
         }
-        let Some((artist, track)) = split_stream_title(title) else {
+        let Some((artist, track)) = song else {
             return;
         };
         if let Some(svc) = self.scrobble.as_ref().filter(|_| self.linked()) {
@@ -329,6 +338,9 @@ impl Browser {
                 }
                 // An answer that crossed your own click is out of date.
                 ScrobbleEvent::Loved { .. } if self.love_by_hand => {}
+                // The library's own hearts stay. Last.fm may not have heard
+                // of one: it was given offline, or before linking.
+                ScrobbleEvent::Loved { on: false, .. } => {}
                 ScrobbleEvent::Loved { artist, track, on } => {
                     if let Some(lib) = &self.lib {
                         let _ = lib.set_loved(&artist, &track, on);

@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use alsa::pcm::{Access, Format, HwParams, PCM};
 use alsa::{Direction, ValueOr};
 
+use super::tail::Tail;
 use super::{Dither, Output, OutputConfig, OutputError, SampleFormat, to_f32, to_int};
 use crate::audio::render::Renderer;
 
@@ -45,7 +46,7 @@ impl AlsaOutput {
         let sf = renderer.format();
         let pcm = PCM::new(&device, Direction::Playback, false).map_err(err)?;
 
-        let (fmt, period) = {
+        let (fmt, period, buffer) = {
             let hwp = HwParams::any(&pcm).map_err(err)?;
             hwp.set_access(Access::RWInterleaved).map_err(err)?;
             hwp.set_channels(sf.channels as u32).map_err(err)?;
@@ -83,7 +84,8 @@ impl AlsaOutput {
                 });
             }
             let period = hwp.get_period_size().map_err(err)?.max(64) as usize;
-            (fmt, period)
+            let buffer = hwp.get_buffer_size().map_err(err)?.max(0) as usize;
+            (fmt, period, buffer)
         };
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -99,6 +101,7 @@ impl AlsaOutput {
                 let mut i32buf = vec![0i32; period * ch];
                 let mut i16buf = vec![0i16; period * ch];
                 let mut d = Dither::default();
+                let tail = Tail::new();
                 while !stop2.load(Ordering::Relaxed) {
                     let block = renderer.render(period);
                     let res = match fmt {
@@ -133,6 +136,7 @@ impl AlsaOutput {
                                 .and_then(|io| io.writei(&i16buf[..block.len()]))
                         }
                     };
+                    tail.sent(&renderer);
                     if let Err(e) = res {
                         // Underruns land here as EPIPE; recover and carry on.
                         if let Err(e2) = pcm.try_recover(e, true) {
@@ -142,7 +146,13 @@ impl AlsaOutput {
                         }
                     }
                 }
-                let _ = pcm.drop();
+                // The end of the last song, or of the one before a change
+                // of rate, is still in the buffer: let it play out.
+                let _ = if tail.left(buffer) {
+                    pcm.drain()
+                } else {
+                    pcm.drop()
+                };
             })
             .map_err(|e| OutputError::Alsa(e.to_string()))?;
 
