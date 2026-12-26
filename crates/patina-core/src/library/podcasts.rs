@@ -94,10 +94,11 @@ impl EpisodeRow {
         }
     }
 
-    /// Where to start when played: the saved spot, unless it's finished or
-    /// so close to the start it isn't worth resuming.
+    /// Where to start when played: the saved spot, unless it's so close to
+    /// the start it isn't worth resuming. Finishing one puts it back at the
+    /// start, so one that's marked played has a spot only from another go.
     pub fn resume_at(&self) -> Duration {
-        if self.played || self.position < Duration::from_secs(10) {
+        if self.position < Duration::from_secs(10) {
             Duration::ZERO
         } else {
             // Back up a few seconds so you catch the sentence again.

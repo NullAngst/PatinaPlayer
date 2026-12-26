@@ -544,7 +544,13 @@ fn feed_download_resumes_and_progress_is_saved() {
     assert_eq!(again.resume_at(), Duration::from_secs(15));
     lib.set_episode_progress(ep.id, Duration::ZERO, true)
         .unwrap();
-    assert!(lib.episode(ep.id).unwrap().unwrap().played);
+    let done = lib.episode(ep.id).unwrap().unwrap();
+    assert!(done.played && done.resume_at().is_zero());
+    // Played once more, it has a spot again.
+    lib.set_episode_progress(ep.id, Duration::from_secs(20), false)
+        .unwrap();
+    let again = lib.episode(ep.id).unwrap().unwrap();
+    assert!(again.played && again.resume_at() == Duration::from_secs(15));
     p.send(Command::Quit);
 }
 

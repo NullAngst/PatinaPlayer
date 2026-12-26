@@ -27,7 +27,10 @@ pub use device_volume::DeviceVolume;
 use device_volume::Followed;
 pub use stand_in::StandIn;
 
-/// How long a pause may be before the output is closed.
+#[cfg(test)]
+mod tests;
+
+/// How long nothing may play before the output is closed.
 const REST: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -436,6 +439,17 @@ fn moved(at: Duration, secs: f64) -> Duration {
 pub type OutputFactory =
     Box<dyn Fn(&OutputConfig, Renderer) -> Result<Box<dyn Output>, String> + Send>;
 
+/// The decoder can open it now. It goes past a song that didn't open the
+/// last time, and one on a server that isn't connected, unless that's kept
+/// on this device.
+fn opens(e: &crate::queue::Entry) -> bool {
+    let away = |r: &crate::remote::RemoteRef| {
+        let kept = || crate::cache::SongKey::of(r).and_then(|k| crate::cache::stored_file(&k));
+        crate::remote::registry().client(&r.server).is_err() && kept().is_none()
+    };
+    !e.failed && !e.info.remote.as_ref().is_some_and(away)
+}
+
 struct Core {
     cfg: PlayerConfig,
     factory: Option<OutputFactory>,
@@ -482,7 +496,8 @@ struct Core {
     resume_on_segment: bool,
     /// Paused without an output: see [`Command::LetGo`].
     let_go: bool,
-    paused_at: Option<Instant>,
+    /// Paused or stopped since.
+    quiet_since: Option<Instant>,
     last_error: Option<String>,
     probe_tx: Sender<Vec<(u64, PathBuf)>>,
     /// The reason the last exclusive open failed, while that track plays.
@@ -497,6 +512,8 @@ struct Core {
     /// (1.0 is not at all).
     sleep: Option<crate::sleep::SleepTimer>,
     sleep_gain: f64,
+    /// A song that stopped before its end, for want of the rest of it.
+    broke_off: Option<EntryId>,
 }
 
 impl Core {
@@ -532,7 +549,6 @@ impl Core {
         shared.set_amp(cfg.amp);
         shared.set_channel(cfg.channel);
         shared.limiter_on.store(cfg.limiter_on, Ordering::Relaxed);
-        shared.out_rate.store(cfg.output.rate, Ordering::Relaxed);
         shared
             .resample_quality
             .store(cfg.output.resampler.to_u8(), Ordering::Relaxed);
@@ -546,7 +562,7 @@ impl Core {
         let (feed_msg_tx, feed_rx) = unbounded();
         feeder::spawn(shared.clone(), queue.clone(), feed_cmd_rx, feed_msg_tx);
         let probe_tx = spawn_prober(queue.clone(), events.clone());
-        Self {
+        let core = Self {
             cfg,
             device: hooks.device_volume.map(Followed::new),
             factory: hooks.output,
@@ -573,7 +589,7 @@ impl Core {
             seeks: 0,
             starts: 0,
             let_go: false,
-            paused_at: None,
+            quiet_since: None,
             all_decoded: false,
             state: PlayState::Stopped,
             current: None,
@@ -588,7 +604,10 @@ impl Core {
             blank: false,
             sleep: None,
             sleep_gain: 1.0,
-        }
+            broke_off: None,
+        };
+        core.store_device_rate();
+        core
     }
 
     fn run(mut self) {
@@ -716,26 +735,51 @@ impl Core {
                 }
                 left.is_zero()
             }
-            SleepTimer::EndOfSong => {
-                if self.current_is_live() {
-                    false
-                } else {
-                    let length = self.segments.front().and_then(|s| s.info.duration);
-                    // Stop just short of the end, or where a crossfade into
-                    // the next song would begin, so none of it plays.
-                    let cross = Duration::from_millis(u64::from(
-                        self.shared.crossfade_ms.load(Ordering::Relaxed),
-                    ));
-                    let margin = cross.max(Duration::from_millis(80));
-                    length.is_some_and(|d| self.position() + margin >= d)
-                }
-            }
+            // See [`Core::sleep_at_end`].
+            SleepTimer::EndOfSong => false,
         };
         if fire {
-            self.sleep = None;
-            self.command(Command::Pause);
-            self.emit(Event::SleepEnded);
+            self.fall_asleep();
         }
+    }
+
+    fn fall_asleep(&mut self) {
+        self.sleep = None;
+        self.command(Command::Pause);
+        self.emit(Event::SleepEnded);
+    }
+
+    /// Pause at the end of the song, if that's when to. For before the song
+    /// makes way for the next one: after that, there's another end to wait
+    /// for.
+    fn sleep_at_end(&mut self) {
+        let set = self.sleep == Some(crate::sleep::SleepTimer::EndOfSong);
+        if set && self.state == PlayState::Playing && !self.current_is_live() && self.song_ends() {
+            self.fall_asleep();
+        }
+    }
+
+    /// The song playing is just short of its end, or of where a crossfade
+    /// into the next one begins, so none of that one plays.
+    fn song_ends(&self) -> bool {
+        const SHORT: Duration = Duration::from_millis(80);
+        let Some(now) = self.segments.front() else {
+            return false;
+        };
+        let mut after = self.segments.iter().skip(1);
+        // The same song can have several, when its leveling changed.
+        if let Some(next) = after.find(|s| s.entry != now.entry || s.start_pos.is_zero()) {
+            let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
+            let short = u64::from(now.rate) * SHORT.as_millis() as u64 / 1000;
+            return next.start_frame <= consumed + short;
+        }
+        // Nothing follows, or it isn't known yet. The length can be off by
+        // a little, so it's only gone by here.
+        let cross = self.shared.crossfade_ms.load(Ordering::Relaxed);
+        let margin = if self.all_decoded { 0 } else { cross };
+        let margin = Duration::from_millis(margin.into()).max(SHORT);
+        let length = now.info.duration;
+        length.is_some_and(|d| self.position() + margin >= d)
     }
 
     fn set_sleep_gain(&mut self, g: f64) {
@@ -745,8 +789,6 @@ impl Core {
         }
     }
 
-    /// Start the current entry over from where it is, so a changed output
-    /// setting takes effect. Paused stays paused.
     /// Bit-perfect as set, except while playing on another device, which
     /// takes 48 kHz whatever the source.
     fn store_bit_perfect(&self) {
@@ -770,6 +812,17 @@ impl Core {
             0
         };
         self.shared.device_rate.store(rate, Ordering::Relaxed);
+        self.store_out_rate();
+    }
+
+    /// The rate set for this device's output. It says nothing of another
+    /// device, which wouldn't open at it.
+    fn store_out_rate(&self) {
+        let rate = match self.cfg.output.cast {
+            Some(_) => 0,
+            None => self.cfg.output.rate,
+        };
+        self.shared.out_rate.store(rate, Ordering::Relaxed);
     }
 
     /// Playing on another device failed: back to this one, so the next
@@ -800,7 +853,7 @@ impl Core {
     /// on from there. Stopping, as this used to, sent the song back to its
     /// start. A live stream, or playing on another device, still stops.
     fn output_lost(&mut self, e: String) {
-        let keep = self.current.filter(|_| {
+        let keep = self.meant().filter(|_| {
             self.state != PlayState::Stopped
                 && !self.current_is_live()
                 && self.cfg.output.cast.is_none()
@@ -821,16 +874,32 @@ impl Core {
         self.set_state(PlayState::Paused);
     }
 
+    /// Start the current entry over from where it is, so a changed output
+    /// setting takes effect. Paused stays paused.
     fn restart_here(&mut self) {
         self.restart_at(self.heard_position());
     }
 
     fn restart_at(&mut self, pos: Duration) {
-        let Some(cur) = self.current else { return };
+        let Some(cur) = self.meant() else { return };
         if self.state == PlayState::Stopped || self.current_is_live() {
             return;
         }
         self.move_to_entry(cur, pos);
+    }
+
+    /// The same for an output that's another one now, which the decoder has
+    /// to make a new ring for.
+    fn change_output(&mut self, pos: Duration) {
+        self.send_feed(FeedCmd::NewRing);
+        match (self.meant(), self.state) {
+            // Live, so there's no place in it to go on from.
+            (Some(id), PlayState::Playing) if self.current_is_live() => {
+                self.start_entry(id, Duration::ZERO);
+            }
+            (Some(_), PlayState::Paused) if self.current_is_live() => self.stop(),
+            _ => self.restart_at(pos),
+        }
     }
 
     /// Ramp the output down and wait for it to go quiet, so the next
@@ -850,7 +919,9 @@ impl Core {
     /// Tell the decoder something, cutting short any network read it's
     /// stuck in so it hears about it now.
     fn send_feed(&self, cmd: FeedCmd) {
-        self.shared.abort_io.store(true, Ordering::Relaxed);
+        // In this order: see `overtaken` in the feeder.
+        self.shared.commands.fetch_add(1, Ordering::SeqCst);
+        self.shared.abort_io.store(true, Ordering::SeqCst);
         let _ = self.feed_tx.send(cmd);
     }
 
@@ -903,6 +974,12 @@ impl Core {
         (self.segments.is_empty() && self.state != PlayState::Stopped).then_some(self.heading.0)
     }
 
+    /// The song that was asked for last: what the buttons are about, also
+    /// while it's still opening and the one before is `current`.
+    fn meant(&self) -> Option<EntryId> {
+        self.on_the_way().or(self.current)
+    }
+
     /// What the queue knows of a song that's still opening, if that's
     /// enough to show it. One with only a file name isn't: lyrics and the
     /// like would be looked up for it without its title.
@@ -938,6 +1015,7 @@ impl Core {
         self.marks.clear();
         self.heading = (entry, pos);
         self.all_decoded = false;
+        self.broke_off = None;
     }
 
     /// Send the decoder to `pos` in `entry`, or with no entry, stop it.
@@ -968,6 +1046,13 @@ impl Core {
             // It opens there once it plays. Until then somebody else may
             // have the output.
             self.clear_segments(entry, pos);
+            if self.current != Some(entry) {
+                // Nothing plays, so the decoder won't say it's this one.
+                self.current = Some(entry);
+                self.reset_listening();
+                self.queue.locked().set_current(Some(entry));
+                self.emit(Event::TrackChanged(Some(entry)));
+            }
             return;
         }
         let paused = self.state == PlayState::Paused;
@@ -1012,13 +1097,16 @@ impl Core {
         if next == id {
             return Some(id);
         }
-        let away =
-            |r: &crate::remote::RemoteRef| crate::remote::registry().client(&r.server).is_err();
-        let opens =
-            |e: &crate::queue::Entry| !e.failed && !e.info.remote.as_ref().is_some_and(away);
         // With Repeat All, it can be the only one left that does.
         q.next_where(id, opens)
             .or((q.repeat == Repeat::All).then_some(id))
+    }
+
+    /// The decoder has opened `next`, and it's the one to follow `id`:
+    /// right after it, or with only songs that won't open in between.
+    fn right_after(&self, id: EntryId, next: EntryId) -> bool {
+        // Whatever this one is marked as: it did open.
+        self.queue.locked().upcoming(id) == Some(next) || self.plays_after(id) == Some(next)
     }
 
     fn lined_up_right(&self) -> bool {
@@ -1035,7 +1123,7 @@ impl Core {
         for s in segments {
             // One song can have several, when its leveling changed.
             let same = s.entry == last && !s.start_pos.is_zero();
-            if !same && self.plays_after(last) != Some(s.entry) {
+            if !same && !self.right_after(last, s.entry) {
                 return false;
             }
             last = s.entry;
@@ -1047,20 +1135,20 @@ impl Core {
     /// the next one that stays takes over.
     fn remove_entries(&mut self, ids: HashSet<EntryId>) {
         self.update();
-        let cur = self.on_the_way().or(self.current);
+        let cur = self.meant();
         let gone = cur.filter(|c| ids.contains(c));
         let next = gone.and_then(|c| self.queue.locked().next_where(c, |e| !ids.contains(&e.id)));
         if !self.queue.locked().remove_all(&ids) {
             return;
         }
         if gone.is_some() {
+            self.current = None;
             if self.state != PlayState::Stopped {
                 match next {
                     Some(n) => self.move_to_entry(n, Duration::ZERO),
                     None => self.stop(),
                 }
             }
-            self.current = None;
         } else {
             self.check_lined_up();
         }
@@ -1132,14 +1220,14 @@ impl Core {
         self.send_feed(FeedCmd::Seek { entry, pos });
     }
 
-    /// Paused for a while, it closes the output: an open one keeps a sound
-    /// card, and a phone, awake with silence.
+    /// Paused or stopped for a while, it closes the output: an open one
+    /// keeps a sound card, and a phone, awake with silence.
     fn rest(&mut self) {
-        if self.state != PlayState::Paused {
-            self.paused_at = None;
+        if self.state == PlayState::Playing || self.output.is_none() {
+            self.quiet_since = None;
             return;
         }
-        let since = *self.paused_at.get_or_insert_with(Instant::now);
+        let since = *self.quiet_since.get_or_insert_with(Instant::now);
         if since.elapsed() >= REST && !self.let_go && !self.current_is_live() {
             self.let_go();
         }
@@ -1155,7 +1243,7 @@ impl Core {
         if self.current_is_live() {
             self.stop();
         }
-        let here = self.on_the_way().or(self.current);
+        let here = self.meant();
         if let Some(cur) = here.filter(|_| self.state != PlayState::Stopped) {
             self.command(Command::Pause);
             let pos = self.position();
@@ -1188,7 +1276,11 @@ impl Core {
                 let added = {
                     let mut q = self.queue.locked();
                     q.clear();
-                    q.append(paths)
+                    let added = q.append(paths);
+                    if let Some(&(id, _)) = added.get(start) {
+                        q.begin_at(id);
+                    }
+                    added
                 };
                 let _ = self.probe_tx.send(added.clone());
                 self.emit(Event::QueueChanged);
@@ -1215,7 +1307,11 @@ impl Core {
                 let ids = {
                     let mut q = self.queue.locked();
                     q.clear();
-                    q.append_tracks(tracks)
+                    let ids = q.append_tracks(tracks);
+                    if let Some(&id) = ids.get(start) {
+                        q.begin_at(id);
+                    }
+                    ids
                 };
                 self.emit(Event::QueueChanged);
                 if let Some(&id) = ids.get(start) {
@@ -1271,7 +1367,7 @@ impl Core {
                 // Clearing takes away what's coming up. The song playing
                 // (or paused) plays to its end, then nothing shows.
                 self.update();
-                match self.current.filter(|_| self.state != PlayState::Stopped) {
+                match self.meant().filter(|_| self.state != PlayState::Stopped) {
                     Some(cur) => {
                         self.queue.locked().clear_except(cur);
                         self.check_lined_up();
@@ -1349,14 +1445,14 @@ impl Core {
                 }
             }
             Command::Next => {
-                let Some(cur) = self.current else { return };
+                let Some(cur) = self.meant() else { return };
                 let next = self.queue.locked().step(cur, 1);
                 if let Some(n) = next {
                     self.start_entry(n, Duration::ZERO);
                 }
             }
             Command::Back => {
-                let Some(cur) = self.current else { return };
+                let Some(cur) = self.meant() else { return };
                 if self.state != PlayState::Stopped && self.position() > Duration::from_secs(3) {
                     self.seek(Duration::ZERO);
                     return;
@@ -1401,15 +1497,7 @@ impl Core {
                     self.store_bit_perfect();
                     self.exclusive_refused = None;
                     self.store_device_rate();
-                    self.send_feed(FeedCmd::NewRing);
-                    match (self.current, self.state) {
-                        // Live, so there's no place in it to go on from.
-                        (Some(id), PlayState::Playing) if self.current_is_live() => {
-                            self.start_entry(id, Duration::ZERO);
-                        }
-                        (Some(_), PlayState::Paused) if self.current_is_live() => self.stop(),
-                        _ => self.restart_at(pos),
-                    }
+                    self.change_output(pos);
                 }
             }
             Command::TellOutput(to) => {
@@ -1480,8 +1568,7 @@ impl Core {
                 self.cfg.output.buffer_ms = buffer_ms.clamp(50, 1000);
                 // A new device may take any rate.
                 self.store_device_rate();
-                self.send_feed(FeedCmd::NewRing);
-                self.restart_here();
+                self.change_output(self.heard_position());
             }
             Command::SetOutputFormat {
                 rate,
@@ -1494,13 +1581,12 @@ impl Core {
                 o.resampler = resampler;
                 o.format = format;
                 o.dither = dither;
-                self.shared.out_rate.store(rate, Ordering::Relaxed);
+                self.store_out_rate();
                 self.shared
                     .resample_quality
                     .store(resampler.to_u8(), Ordering::Relaxed);
                 self.exclusive_refused = None;
-                self.send_feed(FeedCmd::NewRing);
-                self.restart_here();
+                self.change_output(self.heard_position());
             }
             Command::SetCrossfade(ms) => {
                 let ms = ms.min(12_000);
@@ -1545,6 +1631,10 @@ impl Core {
                 consumer,
                 exclusive,
             } => {
+                if self.let_go {
+                    // From just before: it opens a new one once it plays.
+                    return;
+                }
                 self.output = None;
                 if exclusive.is_some() {
                     // Unity from the very first sample. A renderer ramps
@@ -1599,8 +1689,7 @@ impl Core {
                             // it from here on, and start again where we were.
                             log::info!("{device} can't play {want} Hz, resampling to {got} Hz");
                             self.shared.device_rate.store(got, Ordering::Relaxed);
-                            self.send_feed(FeedCmd::NewRing);
-                            self.restart_here();
+                            self.change_output(self.heard_position());
                             return;
                         }
                         r => r.map_err(|e| e.to_string()),
@@ -1662,7 +1751,13 @@ impl Core {
             }
             FeedMsg::TakenUp(Move::Seek) => self.seeks -= 1,
             FeedMsg::TakenUp(Move::Song) => self.starts -= 1,
-            FeedMsg::TrackError { error, .. } => self.report(error),
+            FeedMsg::TrackError { entry, error } => {
+                // One that never opened has nothing to break off.
+                if self.segments.iter().any(|s| s.entry == entry) {
+                    self.broke_off = Some(entry);
+                }
+                self.report(error);
+            }
             FeedMsg::EndOfQueue => {
                 self.all_decoded = true;
                 // Not a single song opened, so there's no end to be heard.
@@ -1703,6 +1798,14 @@ impl Core {
         log::warn!("{msg}");
         self.last_error = Some(msg.clone());
         self.emit(Event::Error(msg));
+    }
+
+    /// Whether the song that's over stopped before its end. An episode that
+    /// did isn't finished, and keeps its place.
+    fn broke_off(&mut self) -> bool {
+        self.broke_off
+            .take_if(|e| self.current == Some(*e))
+            .is_some()
     }
 
     fn reset_listening(&mut self) {
@@ -1756,6 +1859,7 @@ impl Core {
         self.follow_device();
         let consumed = self.shared.consumed_frames.load(Ordering::Relaxed);
 
+        self.sleep_at_end();
         // Drop segments that are fully behind the play head.
         while self.segments.len() > 1 && self.segments[1].start_frame <= consumed {
             self.segments.pop_front();
@@ -1776,7 +1880,7 @@ impl Core {
         }
         if entry.is_some() && entry != self.current {
             // Natural end of a podcast episode (gapless hand-off).
-            let natural = self.current.is_some();
+            let natural = self.current.is_some() && !self.broke_off();
             self.flush_progress(natural);
             self.live_title = None;
             self.reset_listening();
@@ -1788,7 +1892,8 @@ impl Core {
         // Not on its way somewhere else since.
         let settled = self.starts == 0 && self.seeks == 0;
         if settled && self.shared.drained.swap(false, Ordering::AcqRel) {
-            self.flush_progress(true);
+            let whole = !self.broke_off();
+            self.flush_progress(whole);
             self.queue_ended();
         }
 

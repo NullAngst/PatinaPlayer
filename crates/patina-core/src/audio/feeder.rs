@@ -372,9 +372,7 @@ impl Feeder {
         loop {
             let Ok(cmd) = self.next_cmd() else { return };
             if let Some(cmd) = cmd {
-                // Commands mean "now": clear the abort the core raised so
-                // the next network read isn't cut short.
-                self.shared.abort_io.store(false, Ordering::Relaxed);
+                let overtaken = self.overtaken();
                 match cmd {
                     FeedCmd::Quit => return,
                     FeedCmd::NewRing => self.format = None,
@@ -389,7 +387,16 @@ impl Feeder {
                         self.flush();
                         self.source = None;
                         let _ = self.msgs.send(FeedMsg::TakenUp(Move::Song));
+                        if overtaken {
+                            // A seek in this song may be what comes next.
+                            self.entry = entry;
+                            continue;
+                        }
                         self.open_from(entry, pos, false);
+                    }
+                    // Whatever comes next flushes.
+                    FeedCmd::Seek { .. } if overtaken => {
+                        let _ = self.msgs.send(FeedMsg::TakenUp(Move::Seek));
                     }
                     FeedCmd::Seek { entry, pos } => {
                         // It may be into the next song already.
@@ -402,7 +409,10 @@ impl Feeder {
                         if live {
                             continue;
                         }
-                        if here && self.source.as_mut().is_some_and(|s| s.seek(pos).is_ok()) {
+                        // Without a ring, when the output was stuck, it
+                        // takes opening the song to get another.
+                        let on = here && self.ring.is_some();
+                        if on && self.source.as_mut().is_some_and(|s| s.seek(pos).is_ok()) {
                             self.announce(pos);
                         } else {
                             self.source = None;
@@ -422,6 +432,17 @@ impl Feeder {
                 self.reconnect(entry, attempt);
             }
         }
+    }
+
+    /// A command was just taken up, and means "now": the abort the core
+    /// raised for it goes, so the next network read isn't cut short. True if
+    /// another one waits. Every start and seek is followed by one that
+    /// makes up for it, so opening a song for this one is time lost, and on
+    /// a slow server a lot of it. The abort goes first: a command sent after
+    /// the count is looked at raises it again.
+    fn overtaken(&self) -> bool {
+        self.shared.abort_io.store(false, Ordering::SeqCst);
+        self.shared.commands.fetch_sub(1, Ordering::SeqCst) > 1
     }
 
     /// Ask the renderer to drop everything in the ring and wait for it.
@@ -547,6 +568,7 @@ impl Feeder {
         // has it, untouched), which is what bit-perfect needs.
         let mut original = info.kind == MediaKind::File;
         let mut why: Option<crate::cache::reader::Why> = None;
+        let mut kept = false;
         let opened = if info.is_live() {
             self.open_station(&info)
         } else if let Some(r) = &info.remote {
@@ -557,6 +579,7 @@ impl Feeder {
             match crate::cache::open_for(r, info.duration, opts.abort.clone()) {
                 Some(Ok(crate::cache::Opening::File { path, original: o })) => {
                     original &= o;
+                    kept = true;
                     Source::open_file(&path, opts).map_err(|e| e.to_string())
                 }
                 Some(Ok(crate::cache::Opening::Growing {
@@ -613,8 +636,9 @@ impl Feeder {
             }
             Err(e) => {
                 // A server that isn't connected: nothing's wrong with the
-                // song, so it isn't marked as one that won't play.
-                if let Some(r) = &info.remote
+                // song, so it isn't marked as one that won't play. Unless
+                // it's kept here, and then its file won't open.
+                if let Some(r) = info.remote.as_ref().filter(|_| !kept)
                     && crate::remote::registry().client(&r.server).is_err()
                 {
                     log::warn!("{label}: {e}");
@@ -658,7 +682,7 @@ impl Feeder {
                 }
             }
         };
-        self.queue.locked().set_info(entry, merged.clone());
+        self.queue.locked().opened(entry, merged.clone());
 
         let fmt = src.format();
         // Bit-perfect is for local files played as they are: never radio,
@@ -1289,6 +1313,112 @@ enum Opened {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second of silence.
+    fn wav(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+        let (rate, len) = (44_100u32, 88_200u32);
+        let mut b = Vec::new();
+        b.extend(b"RIFF");
+        b.extend((36 + len).to_le_bytes());
+        b.extend(b"WAVEfmt ");
+        b.extend(16u32.to_le_bytes());
+        b.extend([1, 0, 1, 0]);
+        b.extend(rate.to_le_bytes());
+        b.extend((rate * 2).to_le_bytes());
+        b.extend([2, 0, 16, 0]);
+        b.extend(b"data");
+        b.extend(len.to_le_bytes());
+        b.resize(b.len() + len as usize, 0);
+        let p = dir.join(name);
+        std::fs::write(&p, b).unwrap();
+        p
+    }
+
+    struct Rig {
+        shared: SharedRef,
+        cmds: Sender<FeedCmd>,
+        waiting: Option<Receiver<FeedCmd>>,
+        ids: Vec<EntryId>,
+        queue: Arc<Mutex<Queue>>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let songs = ["a.wav", "b.wav"].map(|n| wav(dir.path(), n));
+            let mut q = Queue::new();
+            let ids = q.append(songs.to_vec()).iter().map(|(id, _)| *id).collect();
+            let (cmds, rx) = crossbeam_channel::unbounded();
+            Self {
+                shared: SharedRef::default(),
+                cmds,
+                waiting: Some(rx),
+                ids,
+                queue: Arc::new(Mutex::new(q)),
+                _dir: dir,
+            }
+        }
+
+        fn send(&self, c: FeedCmd) {
+            self.shared.commands.fetch_add(1, Ordering::SeqCst);
+            self.shared.abort_io.store(true, Ordering::SeqCst);
+            self.cmds.send(c).unwrap();
+        }
+
+        fn start(&mut self) -> Receiver<FeedMsg> {
+            let (tx, rx) = crossbeam_channel::unbounded();
+            let cmds = self.waiting.take().unwrap();
+            spawn(self.shared.clone(), self.queue.clone(), cmds, tx);
+            rx
+        }
+    }
+
+    /// What it says until it's quiet.
+    fn said(msgs: &Receiver<FeedMsg>) -> Vec<FeedMsg> {
+        std::iter::from_fn(|| msgs.recv_timeout(Duration::from_secs(2)).ok()).collect()
+    }
+
+    #[test]
+    fn a_seek_with_a_stuck_output_gets_a_new_one() {
+        let mut r = Rig::new();
+        let msgs = r.start();
+        r.send(FeedCmd::Start {
+            entry: r.ids[0],
+            pos: Duration::ZERO,
+        });
+        let first = said(&msgs);
+        // Kept, and never played from: nobody says the flush is done.
+        assert!(first.iter().any(|m| matches!(m, FeedMsg::Open { .. })));
+        r.send(FeedCmd::Seek {
+            entry: r.ids[0],
+            pos: Duration::from_millis(500),
+        });
+        let then = said(&msgs);
+        assert!(
+            then.iter().any(|m| matches!(m, FeedMsg::Open { .. })),
+            "the rest of the song goes nowhere"
+        );
+    }
+
+    #[test]
+    fn a_song_that_was_skipped_already_isnt_opened() {
+        let mut r = Rig::new();
+        for entry in [r.ids[0], r.ids[1]] {
+            r.send(FeedCmd::Start {
+                entry,
+                pos: Duration::ZERO,
+            });
+        }
+        let said = said(&r.start());
+        let taken = said.iter().filter(|m| matches!(m, FeedMsg::TakenUp(_)));
+        assert_eq!(taken.count(), 2);
+        let opened = said.iter().find_map(|m| match m {
+            FeedMsg::Segment(s) => Some(s.entry),
+            _ => None,
+        });
+        assert_eq!(opened, Some(r.ids[1]));
+    }
 
     #[test]
     fn backoff_grows_then_caps() {

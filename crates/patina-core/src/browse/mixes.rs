@@ -257,8 +257,9 @@ impl Browser {
         if !m.started || m.asked || !m.seed.endless() {
             return;
         }
-        let left = self.player.queue().ahead(mix::REFILL_AT + 1).len();
-        if left >= mix::REFILL_AT {
+        // Not what Repeat makes of it: one song over and over never gets to
+        // the new ones, and more would come for good.
+        if self.player.queue().left() >= mix::REFILL_AT {
             return;
         }
         let (id, avail) = (m.id, self.avail_now());
