@@ -92,7 +92,11 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Appearance",
         Setting {
-            disabled: (layout == Layout::Library).then_some("The Library layout always shows it"),
+            disabled: match layout {
+                Layout::Classic => None,
+                Layout::Library => Some("The Library layout always shows it"),
+                Layout::RecordWall => Some("The Record Wall has it in the Mini Player"),
+            },
             key: Key::Backdrop,
             label: "Cover backdrop".into(),
             help: "The playing song's cover, blurred, washed over the theme: behind Now Playing, or behind the views too. Window only, not the TUI.",
@@ -111,7 +115,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Appearance",
         Setting {
-            disabled: (cfg.appearance.backdrop == Backdrop::Off && layout != Layout::Library)
+            disabled: (cfg.appearance.backdrop == Backdrop::Off && layout == Layout::Classic)
                 .then_some("Needs the cover backdrop"),
             key: Key::BackdropStrength,
             label: "Backdrop strength".into(),

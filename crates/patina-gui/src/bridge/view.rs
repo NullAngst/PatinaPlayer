@@ -13,7 +13,10 @@ impl State {
         // Where an album was opened from, for the Record Wall.
         let (was, at) = (ui.get_layout(), ui.get_selected());
         ui.set_layout(layout);
-        ui.set_here(ss(self.b.section.label()));
+        ui.set_here(ss(match self.b.section {
+            Section::Queue => "Up next",
+            s => s.label(),
+        }));
         let (acts, more) = self.split_actions(acts);
         set_strings(&self.actions, acts.iter().map(|(a, _)| ss(a)));
         set_strings(&self.action_labels, acts.iter().map(|(_, l)| ss(l)));

@@ -1076,7 +1076,7 @@ export component AppWindow inherits Window {
                             words: root.words;
                             show-words: root.at-word && !root.wall;
                             huge: root.wall && !root.tight;
-                            untitled: root.stacked;
+                            untitled: root.stacked || (root.wall-search && !root.search-settings);
                             narrow: root.tight || root.short;
                             remote: root.remote ? root.remote-doing : "";
                             actions: root.actions;

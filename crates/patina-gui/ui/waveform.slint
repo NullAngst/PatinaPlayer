@@ -14,7 +14,7 @@ export component SeekWave inherits Rectangle {
     in property <bool> enabled: true;
     // On a ground of its own, the Record Wall's player has its own colors.
     in property <color> fill: Tint.accent;
-    in property <color> rest: P.muted.with-alpha(0.45);
+    in property <color> rest: root.bars.length == 0 ? P.wave : P.muted.with-alpha(0.45);
     in property <color> mark: P.text;
     callback changed(float);
     property <float> drag;
@@ -29,6 +29,7 @@ export component SeekWave inherits Rectangle {
         height: min(28px, parent.height);
         label: "Seek";
         fill: root.fill;
+        rest: root.rest;
         value: root.value;
         enabled: root.enabled;
         show-knob: true;

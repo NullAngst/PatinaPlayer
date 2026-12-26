@@ -21,6 +21,9 @@ export component AlbumHead inherits HorizontalLayout {
     callback fav;
     spacing: root.small ? 16px : 30px;
     padding-bottom: 18px;
+    // No taller than the cover, or the words when they need more: the
+    // name sits by the cover's foot.
+    max-height: max(root.side, words.preferred-height) + 18px;
     VerticalLayout {
         alignment: start;
         Cover {
@@ -35,7 +38,7 @@ export component AlbumHead inherits HorizontalLayout {
             CoverMenu { width: parent.width; height: parent.height; act(a) => { root.cover(a); } }
         }
     }
-    VerticalLayout {
+    words := VerticalLayout {
         alignment: end;
         spacing: 5px;
         horizontal-stretch: 1;
@@ -53,8 +56,8 @@ export component AlbumHead inherits HorizontalLayout {
         }
         by := Text { text: root.hero.sub; font-size: root.small ? 15px : 18px; color: P.text; overflow: elide; PeekArea { full: by.text; cut: by.preferred-width > by.width + 0.5px; } }
         facts := Text { text: root.hero.meta; font-size: root.small ? 12.5px : 14px; color: P.muted; overflow: elide; PeekArea { full: facts.text; cut: facts.preferred-width > facts.width + 0.5px; } }
+        Rectangle { height: 3px; }
         HorizontalLayout {
-            padding-top: 8px;
             spacing: 4px;
             alignment: start;
             // The label is there on the page's main button.

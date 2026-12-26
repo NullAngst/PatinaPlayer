@@ -140,6 +140,8 @@ impl State {
         let crumbs = self.b.crumbs();
         ui.set_up_to(ss(match crumbs.len() {
             0 | 1 => "",
+            // A section's own name, without how it's sorted.
+            2 => self.b.section.label(),
             n => &crumbs[n - 2],
         }));
     }

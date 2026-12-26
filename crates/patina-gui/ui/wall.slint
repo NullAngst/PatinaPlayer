@@ -108,7 +108,6 @@ export component WallHead inherits VerticalLayout {
         }
     }
     HorizontalLayout {
-        padding-top: 6px;
         spacing: 6px;
         alignment: start;
         Rectangle {
@@ -166,6 +165,9 @@ export component WallHead inherits VerticalLayout {
 component Pill inherits Rectangle {
     border-radius: 26px;
     background: WallInk.ground;
+    // So they can be told from a page that's black too.
+    border-width: 1px;
+    border-color: WallInk.text.with-alpha(0.1);
     drop-shadow-blur: 30px;
     drop-shadow-offset-y: 10px;
     drop-shadow-color: #0000008c;
