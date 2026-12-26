@@ -29,10 +29,16 @@ impl State {
         // Wall always take their colors from it.
         let room = layout == patina_core::config::Layout::Library;
         let own_look = layout == patina_core::config::Layout::Classic;
-        let want_blur = room || look.backdrop != patina_core::config::Backdrop::Off;
+        let wall = layout == patina_core::config::Layout::RecordWall;
+        let want_blur = !own_look || look.backdrop != patina_core::config::Backdrop::Off;
         let want_accent = !own_look || look.cover_accent;
         let own = ui.global::<P>().get_own();
+        let own = if wall { wall_colors::black(&own) } else { own };
         let bg = own.bg;
+        // An album open on the wall turns the page its cover's color.
+        let hero = ui.get_hero();
+        let open = wall && hero.show && !ui.get_np_open();
+        let poster = open.then(|| (self.level_key.clone(), hero.has_art));
         let flags = (
             want_blur,
             want_accent,
@@ -40,16 +46,17 @@ impl State {
             look.backdrop_strength,
             layout.index(),
         );
-        let everywhere = room || look.backdrop == patina_core::config::Backdrop::Everywhere;
+        let everywhere = room || !wall && look.backdrop == patina_core::config::Backdrop::Everywhere;
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
         let key = Some((self.playing_path(), has));
-        if key == self.blur_key && flags == self.look_flags {
+        if key == self.blur_key && flags == self.look_flags && poster == self.poster {
             return;
         }
         self.blur_key = key;
         self.look_flags = flags;
+        self.poster = poster;
         let art = has.then(|| ui.get_np_art());
         let img = art.as_ref().filter(|_| want_blur).and_then(blurred);
         let veil = img.as_ref().map_or(0.0, |i| {
@@ -80,13 +87,28 @@ impl State {
                 // there to be black: only the accent changes on those.
                 let greys = !theme.is_kawaii() && theme != Theme::Oled;
                 ui.global::<P>()
-                    .set_cover(cover_palette::from_cover(&own, c, on, greys));
+                    .set_cover(cover_palette::from_cover(&own, c, on, greys && !wall));
                 ui.global::<P>().set_from_cover(!own_look);
             }
             None => {
                 tint.set_on(false);
-                ui.global::<P>().set_from_cover(false);
+                ui.global::<P>().set_cover(own.clone());
+                ui.global::<P>().set_from_cover(wall);
             }
+        }
+        if wall {
+            let ink = ui.global::<WallInk>();
+            ink.set_ground(own.bg);
+            ink.set_text(own.text);
+            ink.set_muted(own.muted);
+            ink.set_accent(tint.get_accent());
+        }
+        if open {
+            let art = hero.has_art.then_some(&hero.art);
+            let p = wall_colors::poster(&own, art);
+            tint.set_on(false);
+            ui.global::<P>().set_cover(p);
+            ui.global::<P>().set_from_cover(true);
         }
     }
 

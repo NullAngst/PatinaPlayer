@@ -10,7 +10,10 @@ impl State {
             Section::Folders | Section::Artists | Section::Albums
         ));
         let (layout, cols, acts) = self.chrome();
+        // Where an album was opened from, for the Record Wall.
+        let (was, at) = (ui.get_layout(), ui.get_selected());
         ui.set_layout(layout);
+        ui.set_here(ss(self.b.section.label()));
         let (acts, more) = self.split_actions(acts);
         set_strings(&self.actions, acts.iter().map(|(a, _)| ss(a)));
         set_strings(&self.action_labels, acts.iter().map(|(_, l)| ss(l)));
@@ -343,15 +346,16 @@ impl State {
         }));
         let mut rows = rows;
         let shown = self.row_ranges(ui, rows.len());
+        let size = self.row_art_size(ui);
         for r in &shown {
             for i in r.clone() {
                 if let Some(req) = row_art[i].clone() {
-                    match self.art.get(req.clone(), THUMB) {
+                    match self.art.get(req.clone(), size) {
                         Some(img) => {
                             rows[i].art = img;
                             rows[i].has_art = true;
                         }
-                        None => rows[i].wait = self.art.loading(&req, THUMB),
+                        None => rows[i].wait = self.art.loading(&req, size),
                     }
                 }
             }
@@ -410,7 +414,10 @@ impl State {
             }),
             _ => None,
         };
-        ui.set_hero(hero.unwrap_or_default());
+        let hero = hero.unwrap_or_default();
+        let word = hero.title.split_whitespace().map(|w| w.chars().count());
+        ui.set_hero_word(word.max().unwrap_or(0) as i32);
+        ui.set_hero(hero);
         if level_changed {
             // Back to a view seen before: where it was. Opened from the
             // sidebar, or new: the top.
@@ -426,6 +433,7 @@ impl State {
             // menu) shows where it went, rather than leaving Now Playing
             // over it.
             ui.set_np_open(false);
+            self.sync_wall_open(ui, was, at);
         }
     }
 

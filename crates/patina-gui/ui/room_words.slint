@@ -130,6 +130,7 @@ export component PageActions inherits HorizontalLayout {
         clicked => { root.act(a); }
     }
     if root.more.length > 0: Rectangle {
+        y: (parent.height - self.height) / 2;
         width: 40px;
         height: 40px;
         cma := ContextMenuArea {
@@ -167,6 +168,8 @@ export component RoomTitle inherits VerticalLayout {
     in property <[string]> more;
     in property <[string]> more-labels;
     in property <bool> narrow;
+    // The Record Wall's titles are that big.
+    in property <bool> huge;
     callback go(int);
     callback back;
     callback act(string);
@@ -185,7 +188,7 @@ export component RoomTitle inherits VerticalLayout {
             text: root.title;
             font-family: P.serif;
             font-weight: P.kawaii ? 900 : 700;
-            font-size: root.narrow ? 32px : 42px;
+            font-size: root.huge ? 72px : (root.narrow ? 32px : 42px);
             color: P.text;
             overflow: elide;
             vertical-alignment: center;
@@ -194,9 +197,11 @@ export component RoomTitle inherits VerticalLayout {
         if root.up == "" && root.show-words: HScroll {
             y: root.narrow ? 6px : 10px;
             horizontal-stretch: 1;
-            spacing: 22px;
+            // The gap goes with each word: the one that's open is the title,
+            // and left out here with its gap.
+            spacing: 0px;
             for w in root.words: Word {
-                width: w.active ? 0px : self.preferred-width;
+                width: w.active ? 0px : self.preferred-width + 22px;
                 visible: !w.active;
                 text: w.label;
                 size: 16px;

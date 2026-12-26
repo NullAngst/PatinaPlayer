@@ -33,6 +33,7 @@ import { RoomBar } from "room_bar.slint";
 import { AlbumHead } from "album_head.slint";
 import { SourceButton, SourceMenu } from "source_menu.slint";
 import { PlacesMenu } from "places_menu.slint";
+import { WallBar, WallHead, WallPlaces, WallPlan, WallSpot } from "wall.slint";
 import { DriveView } from "drive.slint";
 import { AmpPanel } from "amp_panel.slint";
 import { EqPanel } from "eq_panel.slint";
@@ -44,7 +45,7 @@ import { Crossing } from "crossing.slint";
 import { VolumePopup } from "volume.slint";
 import { LyricsLines } from "lyrics.slint";
 
-export { Palette, P, Ui, Tint, Icons } from "theme.slint";
+export { Palette, P, Ui, Tint, WallInk, Icons } from "theme.slint";
 export { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
@@ -79,6 +80,31 @@ export component AppWindow inherits Window {
     // Library: the player beside the page, or along the bottom when the
     // window is narrow or taller than it's wide.
     property <bool> room: root.look == 1;
+    // Record Wall: the covers edge to edge, the player floating over them.
+    property <bool> wall: root.look == 2;
+    // An album was opened from the wall: it shows over it, in its cover's
+    // color, with the cover it came from in the strip left at the top.
+    in property <bool> wall-open;
+    property <length> strip: root.wall-open ? min(grid.cell, clamp(root.win-h * 0.22, 80px, 230px)) : 0px;
+    property <bool> wall-split: root.wall && root.hero.show && root.win-w >= 1000px;
+    // The section's name, and how long the album's longest word is, which
+    // its name has to fit.
+    in property <string> here;
+    in property <int> hero-word;
+    property <bool> wall-search: root.wall && (root.searching || root.search-text != "");
+    // Room the floating player takes at the foot of every page.
+    property <length> wall-foot: root.short-bar ? 10px : 20px;
+    property <length> wall-gap: root.wall ? wall-bar-h + root.wall-foot + 14px : 0px;
+    property <length> wall-bar-h: 88px;
+    // The wall's rows on screen, for Rust to have those covers ready.
+    out property <int> wall-top: floor(-grid.content-y / grid.cell);
+    out property <int> wall-rows: ceil(grid.height / grid.cell) + 1;
+    // How many tiles the grid has, also while an album is open over it.
+    in property <int> grid-total;
+    // Put the tile an album was opened from right over it.
+    public function wall-show(i: int) {
+        grid.content-y = min(0px, root.strip - (WallPlan.at(i, grid.cols).row + WallPlan.at(i, grid.cols).size) * grid.cell);
+    }
     property <bool> beside: root.room && root.win-w >= 720px && root.win-w > root.win-h * 0.95;
     property <bool> stacked: root.room && !root.beside;
     property <length> player-w: root.beside ? clamp(root.win-w * 0.35, 290px, 500px) : 0px;
@@ -86,7 +112,7 @@ export component AppWindow inherits Window {
     property <length> page-w: root.win-w - root.player-w;
     // Size tiers, widest first.
     // compact: the bottom bar drops the format badge and output chip.
-    out property <bool> compact: root.room ? root.page-w < 700px : win-w < 1180px;
+    out property <bool> compact: !root.classic ? root.page-w < 700px : win-w < 1180px;
     // narrow: the sidebar folds to icons, unless a setting says otherwise.
     out property <bool> narrow: win-w < 1000px;
     // The sidebar setting for each way the screen is held: 0 by width (as
@@ -104,7 +130,7 @@ export component AppWindow inherits Window {
     callback side-fold(bool, bool);
     // tight: the bottom bar takes two rows, view buttons go under the title.
     // (The bar also goes to two rows by itself when one won't fit.)
-    out property <bool> tight: root.room ? root.page-w < 600px : win-w < 820px;
+    out property <bool> tight: !root.classic ? root.page-w < 600px : win-w < 820px;
     // tiny: the sidebar becomes a drawer, side panels cover the view.
     out property <bool> tiny: win-w < 600px;
     // short: a smaller album header.
@@ -175,7 +201,7 @@ export component AppWindow inherits Window {
         keys.focus();
     }
     // Room over the Library layout's tabs, on a window that has some.
-    property <length> head-pad: root.classic || root.tight || root.short ? 0px : 18px;
+    property <length> head-pad: !root.room || root.tight || root.short ? 0px : 18px;
     // A phone's search box is only its icon until it's tapped.
     property <bool> searching;
     // The panel buttons: open it, or bring it to the front when it's open
@@ -189,7 +215,7 @@ export component AppWindow inherits Window {
     function info-button() {
         if self.info-open && self.side-shown != 1 { self.side-tab = 1; } else { self.np-info(); }
     }
-    property <length> pad: root.room ? (root.tight ? 16px : (root.compact ? 28px : 48px)) : (tight ? 16px : 32px);
+    property <length> pad: root.wall ? (root.tight ? 18px : 56px) : root.room ? (root.tight ? 16px : (root.compact ? 28px : 48px)) : (tight ? 16px : 32px);
     // A panel over the list on a phone or narrow window: the whole view
     // scrolls as one page, list and all.
     property <bool> page-scroll: (amp-panel || eq-panel) && (Ui.touch || tight);
@@ -197,7 +223,7 @@ export component AppWindow inherits Window {
     // the lists still run to the bottom, under it, but their last row (or
     // the grid's end) carries this much room below it, so the last ones
     // can be scrolled out from under the bar and still be tapped.
-    property <length> sel-gap: (layout != 2 && (marked-count > 0 || marking)) || (layout == 2 && (queue-marked-count > 0 || queue-marking)) ? 80px : 0px;
+    property <length> sel-gap: (layout != 2 && (marked-count > 0 || marking)) || (layout == 2 && (queue-marked-count > 0 || queue-marking)) ? 80px + root.wall-gap : root.wall-gap;
     // Roughly the list's width, for the column header's choices.
     property <length> list-w: win-w - side-w - (side-count > 0 ? lyrics-w : 0px) - 2 * pad;
     // The sidebar's hover label while it's folded to icons.
@@ -227,7 +253,7 @@ export component AppWindow inherits Window {
     in property <[int]> scrub-rows;
     callback scrub-tick;
     property <bool> scrub-shown: root.scrub-letters.length > 0 && !root.np-open && (root.layout == 0 || root.layout == 1)
-        && !root.eq-panel && !root.amp-panel && !root.page-lyrics;
+        && !root.eq-panel && !root.amp-panel && !root.page-lyrics && !(root.wall && root.layout == 1);
     callback recent-search(string);
     callback clear-recent;
     property <bool> recent-shown: !root.native-text && search-input.has-focus && root.search-text == ""
@@ -411,8 +437,8 @@ export component AppWindow inherits Window {
     in property <bool> np-has-blur;
     in property <int> backdrop: 0;
     in property <float> backdrop-strength: 0.6;
-    property <bool> wash-np: (root.backdrop >= 1 || root.room) && root.np-has-blur;
-    property <bool> wash-all: (root.backdrop == 2 || root.room) && root.np-has-blur;
+    property <bool> wash-np: (root.backdrop >= 1 || !root.classic) && root.np-has-blur;
+    property <bool> wash-all: ((root.backdrop == 2 && !root.wall) || root.room) && root.np-has-blur;
     // The Mini Player: Now Playing over the whole window, with nothing
     // around it. Picked with its button, and what a small window and a
     // phone have for Now Playing anyway.
@@ -463,6 +489,8 @@ export component AppWindow inherits Window {
     out property <int> wave-columns: root.mini-view ? root.mini-columns : (root.classic ? 0 : root.room-columns);
     property <int> room-columns;
     // The player's own words (the format, the album) are on screen.
+    // A cover the visualizer can be drawn over is on screen.
+    out property <bool> cover-shown: root.np-open || root.beside;
     out property <bool> song-shown: root.mini-view || !root.classic;
     in property <[float]> wave-bars;
     in property <string> np-album-line;
@@ -853,7 +881,8 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     // Header: back, forward, search
                     Rectangle {
-                        height: root.classic ? 61px : (root.tight || root.short ? 56px : 78px);
+                        height: root.classic ? 61px : (root.wall ? (root.wall-search ? 92px : 0px) : (root.tight || root.short ? 56px : 78px));
+                        clip: root.wall;
                         Rectangle {
                             visible: root.classic;
                             y: parent.height - 1px;
@@ -931,14 +960,14 @@ export component AppWindow inherits Window {
                                 min-width: self.shut ? 40px : 100px;
                                 preferred-width: self.shut ? 40px : (root.beside ? (root.compact ? 130px : 210px) : 480px);
                                 max-width: self.shut ? 40px : (root.classic ? 480px : (root.beside ? 210px : 4000px));
-                                height: root.classic ? 36px : 40px;
+                                height: root.classic ? 36px : (root.wall ? 60px : 40px);
                                 y: (parent.height + root.head-pad - self.height) / 2;
-                                border-radius: root.classic ? 6px * P.round : 20px;
+                                border-radius: root.classic ? 6px * P.round : self.height / 2;
                                 border-width: root.classic ? 1px : 0px;
                                 border-color: search-input.has-focus ? P.verdigris-dim : P.border;
-                                background: root.classic ? P.ground : (search-input.has-focus && !self.shut ? P.text.with-alpha(0.09) : transparent);
+                                background: root.classic ? P.ground : (root.wall ? P.text.with-alpha(0.1) : search-input.has-focus && !self.shut ? P.text.with-alpha(0.09) : transparent);
                                 HorizontalLayout {
-                                    padding-left: sbox.shut ? 10px : 12px;
+                                    padding-left: sbox.shut ? 10px : (root.wall ? 22px : 12px);
                                     padding-right: sbox.shut ? 10px : 10px;
                                     spacing: 8px;
                                     Icon {
@@ -956,7 +985,7 @@ export component AppWindow inherits Window {
                                             // Android types into its own search box (see
                                             // search-tapped), so this one only shows the text.
                                             enabled: !root.native-text;
-                                            font-size: root.classic ? 13px : 15px;
+                                            font-size: root.classic ? 13px : (root.wall ? 22px : 15px);
                                             edited => { root.search-edited(self.text); }
                                             changed has-focus => {
                                                 if !self.has-focus && root.search-text == "" { root.searching = false; }
@@ -980,7 +1009,7 @@ export component AppWindow inherits Window {
                                             text: (root.search-settings ? "Find a setting" : (root.tight || root.remote || root.room ? "Search" : "Search artists, albums, songs"))
                                                 + (root.remote ? " on " + root.remote-name : "");
                                             color: root.classic ? P.wave : P.muted;
-                                            font-size: root.classic ? 13px : 15px;
+                                            font-size: root.classic ? 13px : (root.wall ? 22px : 15px);
                                             vertical-alignment: center;
                                         }
                                         if root.native-text: TouchArea {
@@ -1033,17 +1062,20 @@ export component AppWindow inherits Window {
 
                     // The page's name and what it can do. The Classic layout
                     // has these inside each view.
-                    if root.room && !root.page-lyrics && !root.hero.show: HorizontalLayout {
+                    // Covers at the top of a section need no title: they
+                    // start at the window's edge, on the Record Wall.
+                    if !root.classic && !root.page-lyrics && !root.hero.show && !(root.wall && root.layout == 1 && root.up-to == ""): HorizontalLayout {
                         padding-left: root.pad;
                         padding-right: root.pad;
-                        padding-top: root.short || root.stacked ? 0px : 10px;
+                        padding-top: root.wall ? (root.short || root.tight ? 10px : 34px) : (root.short || root.stacked ? 0px : 10px);
                         padding-bottom: 6px;
                         RoomTitle {
                             title: root.layout == 2 ? "Up next" : root.view-title;
                             sub: root.layout == 2 ? root.queue-summary : root.view-sub;
                             up: root.up-to;
                             words: root.words;
-                            show-words: root.at-word;
+                            show-words: root.at-word && !root.wall;
+                            huge: root.wall && !root.tight;
                             untitled: root.stacked;
                             narrow: root.tight || root.short;
                             remote: root.remote ? root.remote-doing : "";
@@ -1082,16 +1114,55 @@ export component AppWindow inherits Window {
                         // Album hero and track list. When the window is too
                         // short for the header, panels and some of the list,
                         // the whole view scrolls; the list keeps a minimum.
+                        // The Record Wall's open album: its ground, and a way
+                        // back in the strip of wall over it.
+                        if root.wall && root.hero.show && !root.page-lyrics: Rectangle {
+                            z: -1;
+                            y: root.strip;
+                            width: parent.width;
+                            height: parent.height - root.strip;
+                            background: P.bg;
+                        }
+                        if root.wall-open && !root.page-lyrics: TouchArea {
+                            height: root.strip;
+                            y: 0px;
+                            clicked => { root.back(); keys.focus(); }
+                        }
                         body := Flickable {
+                        y: root.strip;
+                        height: parent.height - root.strip;
                         visible: root.layout == 0 && !root.np-open && !root.page-lyrics;
-                        content-height: lv.height;
+                        content-height: max(lv.height, wall-head-h);
+                        property <length> wall-head-h;
                         content-width: self.width;
+                        // On a wide window the album's name stays put, and its
+                        // songs go beside it.
+                        if root.wall-split: WallHead {
+                            x: root.pad;
+                            y: 40px;
+                            width: root.win-w * 0.46 - root.pad;
+                            height: self.preferred-height;
+                            init => { body.wall-head-h = self.height + 40px + root.wall-gap; }
+                            changed height => { body.wall-head-h = self.height + 40px + root.wall-gap; }
+                            title-size: min(clamp(root.win-w * 0.062, 40px, 104px), self.width / (max(1, root.hero-word) * 0.62));
+                            show-cover: !root.wall-open;
+                            hero: root.hero;
+                            actions: root.actions;
+                            labels: root.action-labels;
+                            more: root.more-actions;
+                            more-labels: root.more-labels;
+                            act(a) => { root.view-action(a); keys.focus(); }
+                            cover(a) => { root.hero-cover(a); keys.focus(); }
+                            rate(n) => { root.hero-rate(n); keys.focus(); }
+                            fav => { root.hero-fav(); keys.focus(); }
+                            shut => { root.back(); keys.focus(); }
+                        }
                         lv := VerticalLayout {
                             width: body.width;
                             height: max(body.height, self.min-height);
-                            padding-left: root.pad;
+                            padding-left: root.wall-split ? root.win-w * 0.5 : root.pad;
                             padding-right: root.pad;
-                            padding-top: root.room ? 6px : (root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px));
+                            padding-top: root.wall ? (root.hero.show ? (root.tight ? 20px : 40px) : 6px) : root.room ? 6px : (root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px));
                             spacing: 0px;
 
                             if root.remote && (root.classic || root.hero.show): RemoteLine { text: root.remote-doing; }
@@ -1099,6 +1170,21 @@ export component AppWindow inherits Window {
                             if root.hero.show && root.beside: HorizontalLayout {
                                 alignment: start;
                                 Word { text: root.up-to; icon: Icons.back; clicked => { root.back(); keys.focus(); } }
+                            }
+                            if root.hero.show && root.wall && !root.wall-split: WallHead {
+                                title-size: min(clamp(root.win-w * 0.1, 36px, 84px), (root.win-w - 2 * root.pad) / (max(1, root.hero-word) * 0.62));
+                                padding-bottom: 20px;
+                                show-cover: !root.wall-open;
+                                hero: root.hero;
+                                actions: root.actions;
+                                labels: root.action-labels;
+                                more: root.more-actions;
+                                more-labels: root.more-labels;
+                                act(a) => { root.view-action(a); keys.focus(); }
+                                cover(a) => { root.hero-cover(a); keys.focus(); }
+                                rate(n) => { root.hero-rate(n); keys.focus(); }
+                                fav => { root.hero-fav(); keys.focus(); }
+                                shut => { root.back(); keys.focus(); }
                             }
                             if root.hero.show && root.room: AlbumHead {
                                 hero: root.hero;
@@ -1452,11 +1538,13 @@ export component AppWindow inherits Window {
 
                         // Album grid.
                         Rectangle {
-                        visible: root.layout == 1 && !root.np-open && !root.page-lyrics;
+                        // Under an album that's open over it.
+                        z: -2;
+                        visible: (root.layout == 1 || root.wall-open) && !root.np-open && !root.page-lyrics;
                         VerticalLayout {
-                            padding-left: root.classic ? (root.tight ? 8px : 24px) : root.pad - 10px;
-                            padding-right: root.classic ? (root.tight ? 8px : 24px) : root.pad - 10px;
-                            padding-top: root.room ? 0px : (root.short ? 12px : 20px);
+                            padding-left: root.classic ? (root.tight ? 8px : 24px) : (root.wall ? 0px : root.pad - 10px);
+                            padding-right: root.classic ? (root.tight ? 8px : 24px) : (root.wall ? 0px : root.pad - 10px);
+                            padding-top: !root.classic ? 0px : (root.short ? 12px : 20px);
                             if root.classic: HorizontalLayout {
                                 padding-left: 8px;
                                 padding-bottom: 12px;
@@ -1533,21 +1621,24 @@ export component AppWindow inherits Window {
                             }
                             grid := Flickable {
                                 vertical-stretch: 1;
-                                property <int> cols: max(root.tiny ? 2 : 1, floor(self.width / (root.classic ? 188px : 204px)));
+                                property <int> cols: root.wall ? max(3, floor(self.width / 236px)) : max(root.tiny ? 2 : 1, floor(self.width / (root.classic ? 188px : 204px)));
                                 property <length> cell: self.width / cols;
-                                content-height: ceil(root.rows.length / cols) * (cell + Ui.tile-text) + root.sel-gap + (root.classic ? 0px : 24px);
+                                content-height: root.wall ? WallPlan.rows(root.grid-total, cols) * cell + (root.wall-open ? self.height : root.sel-gap + 8px) : ceil(root.rows.length / cols) * (cell + Ui.tile-text) + root.sel-gap + (root.classic ? 0px : 24px);
                                 // Only the tiles near the screen exist: Rust
                                 // hands over that slice of the rows, starting
                                 // at grid-base. A grid of thousands of albums
                                 // built every tile at once and took seconds.
-                                for r[j] in root.layout == 1 ? root.grid-rows : []: AlbumTile {
+                                for r[j] in root.layout == 1 || root.wall-open ? root.grid-rows : []: AlbumTile {
                                     property <int> i: root.grid-base + j;
-                                    x: mod(i, grid.cols) * grid.cell;
-                                    y: floor(i / grid.cols) * (grid.cell + Ui.tile-text);
-                                    width: grid.cell;
-                                    height: grid.cell + Ui.tile-text;
+                                    property <WallSpot> spot: root.wall ? WallPlan.at(i, grid.cols) : { col: 0, row: 0, size: 1 };
+                                    x: root.wall ? self.spot.col * grid.cell : mod(i, grid.cols) * grid.cell;
+                                    y: root.wall ? self.spot.row * grid.cell : floor(i / grid.cols) * (grid.cell + Ui.tile-text);
+                                    width: grid.cell * self.spot.size;
+                                    height: root.wall ? self.width : grid.cell + Ui.tile-text;
+                                    wall: root.wall;
+                                    now: root.wall && root.has-track && r.kind == 1 && r.title == root.np-album;
                                     item: r;
-                                    selected: i == root.selected;
+                                    selected: i == root.selected && root.layout == 1;
                                     marking: root.marking;
                                     ipod: root.ipod;
                                     select => { root.row-select(i); keys.focus(); }
@@ -1566,7 +1657,7 @@ export component AppWindow inherits Window {
                         VerticalLayout {
                             padding-left: root.pad;
                             padding-right: root.pad;
-                            padding-top: root.room ? 0px : (root.short ? 12px : 20px);
+                            padding-top: !root.classic ? 0px : (root.short ? 12px : 20px);
                             if root.classic: HorizontalLayout {
                                 padding-bottom: root.tight ? 10px : 18px;
                                 spacing: 8px;
@@ -1635,7 +1726,7 @@ export component AppWindow inherits Window {
                             padding-left: root.pad;
                             padding-right: root.pad;
                             padding-top: root.tight || root.short ? 6px : 22px;
-                            padding-bottom: 20px;
+                            padding-bottom: 20px + root.wall-gap;
                             spacing: 14px;
                             Text {
                                 text: root.lyrics-title + (root.lyrics-note != "" ? "  ·  " + root.lyrics-note : "");
@@ -1649,7 +1740,7 @@ export component AppWindow inherits Window {
                                 synced: root.lyrics-synced;
                                 center: root.lyrics-center;
                                 accent: Tint.accent;
-                                scale: root.tight ? 1.3 : (root.compact ? 1.5 : 1.8);
+                                scale: root.tight ? 1.3 : (root.wall ? 2.2 : (root.compact ? 1.5 : 1.8));
                             }
                         }
 
@@ -1658,7 +1749,7 @@ export component AppWindow inherits Window {
                         // row never moves the others under the pointer.
                         if !root.page-lyrics && root.layout != 2 && (root.marked-count > 0 || root.marking): SelBar {
                             x: root.pad;
-                            y: parent.height - self.height;
+                            y: parent.height - self.height - root.wall-gap;
                             width: parent.width - 2 * root.pad;
                             count: root.marked-count;
                             ipod: root.ipod;
@@ -1667,7 +1758,7 @@ export component AppWindow inherits Window {
                         }
                         if !root.page-lyrics && root.layout == 2 && (root.queue-marked-count > 0 || root.queue-marking): SelBar {
                             x: root.pad;
-                            y: parent.height - self.height;
+                            y: parent.height - self.height - root.wall-gap;
                             width: parent.width - 2 * root.pad;
                             count: root.queue-marked-count;
                             queue: true;
@@ -2036,8 +2127,83 @@ export component AppWindow inherits Window {
             go(i) => { root.go-tab(i); keys.focus(); }
         }
 
+        // ----- The Record Wall's places and player -----
+        if root.wall && root.menu == 2: WallPlaces {
+            width: keys.width;
+            height: keys.height;
+            here: root.here;
+            words: root.words;
+            places: root.places;
+            actions: root.actions;
+            labels: root.action-labels;
+            more: root.more-actions;
+            more-labels: root.more-labels;
+            scope: root.scope-label;
+            dot: root.scope-dot;
+            remote: root.remote;
+            remote-name: root.remote-name;
+            foot: root.wall-gap;
+            go(i) => { root.menu = 0; root.place-go(i); keys.focus(); }
+            act(a) => { root.view-action(a); keys.focus(); }
+            place-act(i, a) => { root.place-act(i, a); }
+            sources => { root.toggle-menu(1); }
+            exit-remote => { root.menu = 0; root.exit-remote(); }
+            shut => { root.menu = 0; keys.focus(); }
+        }
+        if root.wall: WallBar {
+            x: 0px;
+            y: keys.height - self.height - root.wall-foot;
+            width: keys.width;
+            init => { root.wall-bar-h = self.height; root.room-columns = self.wave-columns; }
+            changed height => { root.wall-bar-h = self.height; }
+            changed wave-columns => { root.room-columns = self.wave-columns; }
+            low: root.short-bar;
+            place: root.here;
+            places-open: root.menu == 2;
+            searching: root.wall-search;
+            tab: root.room-tab;
+            remote-name: root.remote-name;
+            song: {
+                has-track: root.has-track,
+                live: root.live,
+                title: root.np-title,
+                artist: root.np-artist,
+                album: root.np-album-line,
+                codec: root.np-codec,
+                rate: root.np-rate-text,
+                rating: root.np-rating,
+                love: root.love-state,
+                art: root.np-art,
+                has-art: root.np-has-art,
+            };
+            c: {
+                playing: root.playing,
+                shuffle: root.shuffle,
+                repeat: root.repeat,
+                cast: root.casting ? root.cast-name : "",
+                sleep: root.sleep-label,
+                speed: root.speed-label,
+                tempo: root.speed-tempo,
+                trim: root.speed-trim,
+                status: root.status-line,
+            };
+            position: root.position;
+            wave: root.wave-bars;
+            do(a) => { root.mini-do(a); }
+            seek(v) => { root.seek(v); keys.focus(); }
+            open => { root.menu = 0; root.mini-open(); keys.focus(); }
+            go(i) => { root.menu = 0; root.go-tab(i); keys.focus(); }
+            places => { root.toggle-menu(2); }
+            search => {
+                root.menu = 0;
+                if root.wall-search { root.searching = false; root.search-cancel(); keys.focus(); }
+                else if root.native-text { root.search-tapped(); }
+                else { root.searching = true; search-input.focus(); }
+            }
+        }
+
         // Its menus, under their buttons. A click anywhere else shuts them.
-        if root.menu != 0: Rectangle {
+        if root.menu != 0 && !(root.wall && root.menu == 2): Rectangle {
             width: keys.width;
             height: keys.height;
             property <length> top: root.tight || root.short ? 54px : 72px;

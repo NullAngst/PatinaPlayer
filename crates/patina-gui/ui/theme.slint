@@ -139,7 +139,7 @@ export global Ui {
     // rows and tiles are bigger in the two newer ones.
     in-out property <int> look;
     out property <bool> airy: root.look != 0;
-    out property <length> row-h: root.airy ? 48px : 40px;
+    out property <length> row-h: root.look == 2 ? 56px : (root.airy ? 48px : 40px);
     // A tile's text, under its cover.
     out property <length> tile-text: root.airy ? 60px : 44px;
     in-out property <length> win-h: 860px;
@@ -290,6 +290,15 @@ export global Icons {
 // The cover's own color for the transport and Now Playing, when Settings
 // turns that on; the theme's accent otherwise. Rust picks it from the
 // cover playing.
+// The ground and text of what floats over the Record Wall. They stay as
+// they are while an open album turns the rest to its cover's color.
+export global WallInk {
+    in property <color> ground: #0c0d0e;
+    in property <color> text: #ffffff;
+    in property <color> muted: #a5abae;
+    in property <color> accent: #ffffff;
+}
+
 export global Tint {
     in property <bool> on;
     in property <color> c;

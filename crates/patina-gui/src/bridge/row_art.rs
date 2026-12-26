@@ -8,6 +8,7 @@ impl State {
     pub(super) fn row_ranges(&self, ui: &AppWindow, n: usize) -> Vec<Range<usize>> {
         let (first, count, margin) = match ui.get_layout() {
             0 => (ui.get_list_first(), ui.get_list_count(), 20),
+            1 if self.on_wall() => return vec![self.wall_range(ui, n)],
             1 => {
                 let cols = ui.get_grid_cols().max(1);
                 (ui.get_grid_first(), ui.get_grid_count(), cols * 2)
@@ -15,6 +16,15 @@ impl State {
             _ => return Vec::new(),
         };
         vec![window(first, count, margin, n)]
+    }
+
+    /// The Record Wall's covers are bigger than the rest.
+    pub(super) fn row_art_size(&self, ui: &AppWindow) -> u32 {
+        if self.on_wall() && ui.get_layout() == 1 {
+            LARGE
+        } else {
+            THUMB
+        }
     }
 
     /// Queue entries on screen: the Queue view, the queue panel, the Mini
@@ -36,13 +46,14 @@ impl State {
         if !arrived && shown == self.row_shown {
             return;
         }
+        let size = self.row_art_size(ui);
         let old = std::mem::replace(&mut self.row_shown, shown.clone());
         for i in touched(&old, &shown) {
             let want = shown.iter().any(|r| r.contains(&i));
             let (img, wait) = match (want, self.row_art.get(i).cloned().flatten()) {
                 (true, Some(req)) => {
-                    let img = self.art.get(req.clone(), THUMB);
-                    let wait = img.is_none() && self.art.loading(&req, THUMB);
+                    let img = self.art.get(req.clone(), size);
+                    let wait = img.is_none() && self.art.loading(&req, size);
                     (img, wait)
                 }
                 _ => (None, false),

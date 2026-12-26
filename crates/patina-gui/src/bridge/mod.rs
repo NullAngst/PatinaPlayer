@@ -34,7 +34,7 @@ use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
     AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, SoundFacts, SourceRow, TagField, Tint, Ui, VolumeState,
+    Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui, VolumeState, WallInk,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -84,6 +84,8 @@ mod tag_form;
 mod tick;
 mod view;
 mod visualizer;
+mod wall;
+mod wall_colors;
 mod volume;
 
 use controlling::Home;
@@ -386,6 +388,8 @@ pub struct State {
     /// whether its cover had arrived. None: to be made again, whatever is
     /// playing.
     blur_key: Option<(Option<PathBuf>, bool)>,
+    /// The album open on the Record Wall, and whether its cover is in.
+    poster: Option<(String, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
     /// is on, and the theme's ground color.
     look_flags: (bool, bool, u32, u8, i32),
@@ -605,6 +609,7 @@ impl State {
             covers_model: Rc::new(VecModel::default()),
             cover_file_pick: None,
             blur_key: None,
+            poster: None,
             look_flags: (false, false, 0, 0, 0),
             loading_shown: false,
             cast_shown: u64::MAX,
