@@ -266,6 +266,28 @@ pub fn try_fetch(
     }
 }
 
+/// Half a conversion is no use to anyone: the next one is another file, and
+/// the original must not go on from where this stopped. `outcome` is None
+/// when the download failed.
+pub(super) fn drop_half(dest: &Path, progress: &Progress, outcome: Option<&Outcome>) {
+    let part = part_path(dest);
+    match outcome {
+        Some(Outcome::Done) => {}
+        // Emptied and not removed: it can be wanted again before anybody
+        // hears that it stopped, by a reader that has it open.
+        Some(Outcome::Stopped) => {
+            if part.exists() {
+                let _ = std::fs::File::create(&part);
+            }
+            progress.preset(0, None);
+        }
+        // Whoever reads it plays what came to the end.
+        None => {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
+}
+
 /// Wait, unless `stop` is raised. False when it was.
 fn pause(how_long: Duration, stop: &AtomicBool) -> bool {
     let until = Instant::now() + how_long;

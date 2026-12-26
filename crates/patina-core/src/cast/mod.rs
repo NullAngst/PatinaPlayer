@@ -42,6 +42,7 @@ use std::time::{Duration, Instant};
 
 use crate::audio::output::{Dither, Output, OutputError};
 use crate::audio::render::Renderer;
+use crate::control::name::tidy;
 
 /// What goes out: the rate every receiver takes.
 pub const RATE: u32 = 48_000;
@@ -152,7 +153,8 @@ pub fn discover(wait: Duration) -> Vec<Target> {
             let ip = s.get_addresses_v4().into_iter().next()?;
             let name = s
                 .get_property_val_str("fn")
-                .map(str::to_string)
+                .map(tidy)
+                .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| s.host.trim_end_matches(".local.").to_string());
             Some(Target {
                 kind: Kind::Chromecast,
@@ -269,13 +271,13 @@ impl Session {
             Kind::Chromecast | Kind::Dlna => {
                 let ip = local_ip_toward(&host)
                     .ok_or_else(|| format!("no route to {host} from here"))?;
-                let (bc, port) = stream::Broadcast::start(stop.clone())
+                let (bc, port, path) = stream::Broadcast::start(stop.clone())
                     .map_err(|e| format!("can't serve the stream: {e}"))?;
                 let url = match ip {
-                    IpAddr::V4(v4) => format!("http://{v4}:{port}/stream.wav"),
-                    IpAddr::V6(v6) => format!("http://[{v6}]:{port}/stream.wav"),
+                    IpAddr::V4(v4) => format!("http://{v4}:{port}{path}"),
+                    IpAddr::V6(v6) => format!("http://[{v6}]:{port}{path}"),
                 };
-                log::info!("cast: serving {url} for {}", target.name);
+                log::info!("cast: serving {ip}:{port} for {}", target.name);
                 let (stop2, err2, t, title) = (
                     stop.clone(),
                     error.clone(),

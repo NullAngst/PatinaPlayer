@@ -343,6 +343,12 @@ fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
     let mut line = None;
     while conn.wait(patience, &ctx.stop) {
         let Some(mut req) = conn.head() else { return };
+        // A web page, which has no business here. It couldn't read the
+        // answer, but its tries at pairing would count as this computer's.
+        if req.header("origin").is_some() {
+            let (status, kind, body) = text("403 Forbidden", "not for web pages");
+            return http_server::respond(&mut sock, status, kind, &body);
+        }
         let answer = match req.path.as_str() {
             // Who's there: no code needed, so a list can show the name.
             "/api/hello" => Err(json(&ctx.hello())),

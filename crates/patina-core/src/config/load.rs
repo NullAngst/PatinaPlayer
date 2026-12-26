@@ -84,15 +84,24 @@ impl Config {
         };
         let mut servers: Vec<ServerConfig> = Vec::new();
         for s in raw.server.unwrap_or_default() {
-            let name = s.name.trim().to_string();
+            let mut name = s.name.trim().to_string();
             if name.is_empty() || name.contains('/') || name.contains('#') {
                 return Err(parse_err(format!(
                     "server name \"{}\": needs to be set, without / or #",
                     s.name
                 )));
             }
+            // Two of one name would share their songs. The second gets a
+            // name of its own, since a player that won't start is worse.
             if servers.iter().any(|x| x.name == name) {
-                return Err(parse_err(format!("two servers are called \"{name}\"")));
+                name = (2..)
+                    .map(|n| format!("{} {n}", s.name.trim()))
+                    .find(|n| servers.iter().all(|x| &x.name != n))
+                    .unwrap_or_default();
+                log::warn!(
+                    "two servers are called \"{}\"; one is \"{name}\" now",
+                    s.name
+                );
             }
             let kind = match s.kind {
                 Some(k) => k

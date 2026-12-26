@@ -19,6 +19,7 @@ pub mod ampache;
 pub mod dlna;
 pub(crate) mod http;
 pub mod icecast;
+mod pages;
 pub mod plex;
 pub mod plex_tv;
 mod rename;

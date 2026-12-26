@@ -17,7 +17,11 @@
 /// A blocking client builder with the app's TLS trust and User-Agent set
 /// up. Every HTTP client in the app starts here.
 pub fn client_builder() -> reqwest::blocking::ClientBuilder {
-    let b = reqwest::blocking::Client::builder().user_agent(crate::version::USER_AGENT);
+    let b = reqwest::blocking::Client::builder()
+        .user_agent(crate::version::USER_AGENT)
+        // An address of ours can hold a login, and a host we're sent on to
+        // has no business reading it.
+        .referer(false);
     let extra = crate::extra_certs::certificates();
     #[cfg(target_os = "android")]
     let b = b.tls_certs_only(android_roots().iter().cloned().chain(extra));
@@ -44,28 +48,62 @@ pub fn error_text(e: reqwest::Error) -> String {
     msg
 }
 
-/// The most a response may hold, by what it is. For anything from the
-/// open internet (a feed, a cover, a lyrics service), so a broken host or
-/// a captive portal can't fill memory. Your own servers' API answers
-/// aren't capped: an 85,000 song library is a big answer.
+/// Whether an address is one for a web server.
+pub fn is_http(url: &str) -> bool {
+    let is = |scheme: &str| {
+        url.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    };
+    is("http://") || is("https://")
+}
+
+/// The most a response may hold, by what it is, so a broken host or a
+/// captive portal can't fill memory. Your own servers' answers have a limit
+/// of their own, in `remote/http.rs`.
 pub const BODY_JSON: usize = 8 << 20;
 pub const BODY_IMAGE: usize = 40 << 20;
 pub const BODY_FEED: usize = 64 << 20;
 
-/// A response's body, or an error if it's bigger than `max` bytes.
+/// The longest a response may take. A client's own timeout only covers one
+/// read at a time here, so a host that sends a byte now and then would hold
+/// the thread for as long as it likes.
+const BODY_TIME: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// A response's body, or an error if it's bigger than `max` bytes or takes
+/// too long.
 pub fn read_body(resp: reqwest::blocking::Response, max: usize) -> std::io::Result<Vec<u8>> {
+    read_body_within(resp, max, BODY_TIME)
+}
+
+fn read_body_within(
+    mut resp: reqwest::blocking::Response,
+    max: usize,
+    time: std::time::Duration,
+) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
+    let until = std::time::Instant::now() + time;
     if resp.content_length().is_some_and(|n| n > max as u64) {
         return Err(too_big(max));
     }
     let mut out = Vec::new();
-    resp.take(max as u64 + 1)
-        .read_to_end(&mut out)
-        .map_err(without_url)?;
-    if out.len() > max {
-        return Err(too_big(max));
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match resp.read(&mut buf) {
+            Ok(0) => return Ok(out),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(without_url(e)),
+        }
+        if out.len() > max {
+            return Err(too_big(max));
+        }
+        if std::time::Instant::now() >= until {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the answer takes too long",
+            ));
+        }
     }
-    Ok(out)
 }
 
 /// A read error with reqwest's URL taken out: some carry a login or a
@@ -125,11 +163,12 @@ fn load_roots(dir: &std::path::Path) -> Vec<reqwest::Certificate> {
         .collect()
 }
 
-/// A PEM file of trusted CAs for FFmpeg's `ca_file` option, or None to
-/// leave FFmpeg with the system's store. On Android that's always a file
-/// (Mbed TLS has no store of its own). Elsewhere only with extra CAs: a
-/// `ca_file` replaces GnuTLS's system trust rather than adding to it, so
-/// the file holds the system's bundle and the extras together.
+/// A PEM file of trusted CAs for FFmpeg's `ca_file` option, or None when
+/// this system keeps none where we look. On Android it's one we write (Mbed
+/// TLS has no store of its own). Elsewhere it's the system's own, or with
+/// extra CAs one of ours: a `ca_file` replaces GnuTLS's system trust rather
+/// than adding to it, so that file holds the system's bundle and the extras
+/// together.
 /// Built once per run, so CA updates from the system land on next start.
 pub fn ffmpeg_ca_file() -> Option<&'static str> {
     static FILE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -173,13 +212,15 @@ const SYSTEM_BUNDLES: [&str; 6] = [
 #[cfg(not(target_os = "android"))]
 fn build_ffmpeg_ca_file() -> Option<String> {
     let extra = crate::extra_certs::blocks();
-    if extra.is_empty() {
-        return None;
-    }
-    let Some(system) = SYSTEM_BUNDLES
+    let found = SYSTEM_BUNDLES
         .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())
-    else {
+        .find_map(|p| Some((*p, std::fs::read_to_string(p).ok()?)));
+    if extra.is_empty() {
+        // Named even when it's the store FFmpeg would read by itself: not
+        // every build of it knows where that is.
+        return found.map(|(p, _)| p.to_string());
+    }
+    let Some((_, system)) = found else {
         log::warn!("no system CA bundle found; streams played by FFmpeg won't trust the extra CA");
         return None;
     };

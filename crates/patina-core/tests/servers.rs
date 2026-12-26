@@ -249,6 +249,76 @@ fn a_server_renamed_while_it_syncs_gets_no_songs_under_its_old_name() {
     assert_eq!(lib.track_count().unwrap(), 0);
 }
 
+/// A list read page by page skips an album when one before it is removed
+/// meanwhile. That's no reason to forget its songs.
+#[test]
+fn an_album_that_slips_between_two_pages_stays() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = cfg("Slip", &srv.url, "user", ServerKind::Subsonic);
+    let c = remote::connect(&c, "pw").unwrap();
+    let mut lib = Library::open_in_memory().unwrap();
+    sync_all(&mut lib, "Slip", ServerKind::Subsonic, c.as_ref());
+    let had = lib.track_count().unwrap();
+    let id = srv.state.lock().unwrap().albums[0].id.clone();
+    srv.state.lock().unwrap().slips = Some(id);
+    let s = sync_all(&mut lib, "Slip", ServerKind::Subsonic, c.as_ref());
+    assert_eq!((s.removed, lib.track_count().unwrap()), (0, had));
+    // One that's really gone goes.
+    srv.state.lock().unwrap().albums.remove(0);
+    let s = sync_all(&mut lib, "Slip", ServerKind::Subsonic, c.as_ref());
+    assert!(s.removed > 0 && lib.track_count().unwrap() < had);
+}
+
+#[test]
+fn a_server_that_sends_the_same_page_for_ever_is_read_once() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    {
+        let mut s = srv.state.lock().unwrap();
+        s.no_offset = true;
+        let one = s.albums[0].clone();
+        s.albums = (0..700)
+            .map(|n| common::MAlbum {
+                id: format!("al{n}"),
+                ..one.clone()
+            })
+            .collect();
+    }
+    let c = cfg("Loop", &srv.url, "user", ServerKind::Subsonic);
+    let c = remote::connect(&c, "pw").unwrap();
+    assert_eq!(c.albums().unwrap().len(), 500);
+    assert_eq!(srv.state.lock().unwrap().count("getAlbumList2"), 2);
+}
+
+/// The login is in the address of a request, and a browser would tell the
+/// next server where it came from.
+#[test]
+fn a_server_that_sends_us_on_doesnt_pass_on_the_login() {
+    use std::io::{Read, Write};
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let h2 = heard.clone();
+    let there = common::serve(Arc::new(move |r: &common::Request| {
+        h2.lock().unwrap().push(format!("{:?}", r.headers));
+        common::Response::not_found()
+    }));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let _ = s.read(&mut [0u8; 8192]);
+            let _ = write!(
+                s,
+                "HTTP/1.1 302 Found\r\nLocation: {there}/\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            );
+        }
+    });
+    let r = remote::connect(&cfg("On", &url, "user", ServerKind::Subsonic), "pw");
+    assert!(r.is_err());
+    let heard = heard.lock().unwrap();
+    assert!(!heard.is_empty(), "it went where it was sent");
+    assert!(!heard.iter().any(|h| h.contains("referer")), "{heard:?}");
+}
+
 /// The server threads, with one server and its password.
 fn service(dir: &std::path::Path, c: &ServerConfig) -> RemoteService {
     Library::open(&dir.join("lib.db")).unwrap();

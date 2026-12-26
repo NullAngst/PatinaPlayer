@@ -6,12 +6,31 @@ impl Worker {
     /// Work out which songs the pins stand for now, and put kept songs in
     /// the folder they belong in.
     pub(super) fn resolve_pins(&mut self) {
-        self.pins = store::pins(&self.lib.conn).unwrap_or_default();
+        // A database that can't be read for a moment doesn't mean nothing
+        // is pinned: what's kept offline would go to the cache, and from
+        // there out of it.
+        match store::pins(&self.lib.conn) {
+            Ok(p) => self.pins = p,
+            Err(e) => return log::warn!("can't read what's kept offline: {e}"),
+        }
         let mut wanted = Vec::new();
         let mut set = HashSet::new();
-        self.pin_songs.clear();
+        let mut before = std::mem::take(&mut self.pin_songs);
         for p in &self.pins {
-            let rows = store::resolve(&self.lib, p).unwrap_or_default();
+            let rows = match store::resolve(&self.lib, p) {
+                Ok(rows) => rows,
+                Err(e) => {
+                    log::warn!("can't read what \"{}\" has: {e}", p.name);
+                    let keys = before.remove(&p.id).unwrap_or_default();
+                    for k in &keys {
+                        if set.insert(k.clone()) {
+                            wanted.push(k.clone());
+                        }
+                    }
+                    self.pin_songs.insert(p.id, keys);
+                    continue;
+                }
+            };
             let mut keys = Vec::new();
             for t in rows {
                 let Some(r) = t.remote() else { continue };

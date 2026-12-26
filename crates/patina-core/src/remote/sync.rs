@@ -16,6 +16,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::http::{codec_name, lossless_suffix};
 use super::{Client, RemoteError, RemoteSong, ServerKind};
+use crate::cache::SongKey;
 use crate::library::podcasts::{EpisodeData, FeedData};
 use crate::library::scan::rebuild_albums;
 use crate::library::tags::normalize_genre;
@@ -161,8 +162,14 @@ fn album_key(source_id: i64, s: &RemoteSong, dir: &Path) -> String {
     }
 }
 
+/// The server a root path belongs to.
+fn server_name(root: &Path) -> &str {
+    super::server_of(root).unwrap_or_default()
+}
+
 /// Write one album's songs. Returns the album keys touched. `gone` are the
 /// albums the server doesn't list any more.
+#[allow(clippy::too_many_arguments)]
 fn write_album(
     tx: &rusqlite::Transaction,
     source_id: i64,
@@ -171,6 +178,7 @@ fn write_album(
     songs: &[RemoteSong],
     gone: &HashSet<&str>,
     stats: &mut SyncStats,
+    replaced: &mut Vec<SongKey>,
 ) -> Result<HashSet<String>> {
     let mut touched = HashSet::new();
     let now = now_secs();
@@ -219,18 +227,23 @@ fn write_album(
             .unwrap_or_default();
         let key = album_key(source_id, s, &dir);
         let genre_text = (!s.genres.is_empty()).then(|| s.genres.join("; "));
-        let existing: Option<(i64, String)> = tx
+        let existing: Option<(i64, String, i64)> = tx
             .query_row(
-                "SELECT id, album_key FROM tracks WHERE source_id = ?1 AND remote_id = ?2",
+                "SELECT id, album_key, size FROM tracks WHERE source_id = ?1 AND remote_id = ?2",
                 params![source_id, s.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
+        let size = s.size.unwrap_or(0);
         let codec = codec_name(&s.suffix);
         let lossless = lossless_suffix(&s.suffix);
         let duration = s.duration.map(|d| d.as_millis() as i64);
         let track_id = match existing {
-            Some((id, old_key)) => {
+            Some((id, old_key, old_size)) => {
+                // Another file under the same id.
+                if old_size > 0 && size > 0 && old_size != size {
+                    replaced.push(SongKey::new(server_name(root), &s.id));
+                }
                 tx.execute(
                     "UPDATE tracks SET path = ?2, dir = ?3, filename = ?4, size = ?5, title = ?6, \
                        artist = ?7, album_artist = ?8, album = ?9, album_key = ?10, track_no = ?11, \
@@ -245,7 +258,7 @@ fn write_album(
                         path_bytes(&path),
                         path_bytes(&dir),
                         filename,
-                        s.size.unwrap_or(0),
+                        size,
                         s.title,
                         s.artist,
                         s.album_artist,
@@ -368,11 +381,20 @@ pub fn sync_library(
     let mut stats = SyncStats::default();
 
     // Albums that left the server.
-    let gone: HashSet<&str> = known
+    let mut gone: HashSet<&str> = known
         .keys()
         .map(String::as_str)
         .filter(|k| !listed.contains(k))
         .collect();
+    // The list comes a page at a time. When an album is removed while it's
+    // read, the ones after it move up, and one slips from the next page to
+    // the one before. So it only counts as gone when it's missing twice.
+    if !gone.is_empty() {
+        let again = client.albums()?;
+        for a in &again {
+            gone.remove(a.id.as_str());
+        }
+    }
 
     let total = todo.len();
     progress(0, total);
@@ -411,9 +433,17 @@ pub fn sync_library(
             return Err(SyncError::Cancelled);
         }
         let mut touched = HashSet::new();
+        let mut replaced = Vec::new();
         for (a, songs) in &fetched {
             touched.extend(write_album(
-                &tx, source_id, &root, &a.id, songs, &gone, &mut stats,
+                &tx,
+                source_id,
+                &root,
+                &a.id,
+                songs,
+                &gone,
+                &mut stats,
+                &mut replaced,
             )?);
             tx.execute(
                 "INSERT INTO remote_albums (source_id, album_id, sig) VALUES (?1, ?2, ?3) \
@@ -424,6 +454,9 @@ pub fn sync_library(
         }
         rebuild_albums(&tx, &touched)?;
         tx.commit()?;
+        if !replaced.is_empty() {
+            crate::cache::replaced(replaced);
+        }
         progress(((n + 1) * BATCH).min(total), total);
     }
     if stats.albums == 0

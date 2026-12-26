@@ -569,6 +569,12 @@ impl Browser {
         Ok(())
     }
 
+    /// Whether a ListenBrainz token is saved.
+    pub fn has_listenbrainz_token(&self) -> bool {
+        let lb = self.listenbrainz.as_ref();
+        lb.is_some_and(|l| l.status().has_token)
+    }
+
     /// What the ListenBrainz thread reports.
     fn poll_listenbrainz(&mut self) {
         let Some(lb) = &self.listenbrainz else { return };

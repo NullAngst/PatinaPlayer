@@ -180,9 +180,11 @@ impl Source {
         d.set("reconnect", "1");
         d.set("reconnect_on_network_error", "1");
         d.set("reconnect_delay_max", "10");
-        // Android's Mbed TLS has no CA store of its own.
+        // Before version 9, FFmpeg takes any certificate unless it's told
+        // not to. Without a store to check against it would take none.
         if let Some(ca) = crate::net::ffmpeg_ca_file() {
             d.set("ca_file", ca);
+            d.set("tls_verify", "1");
         }
         if opts.live {
             d.set("icy", "1");

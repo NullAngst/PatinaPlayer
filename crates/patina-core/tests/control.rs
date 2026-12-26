@@ -154,6 +154,23 @@ fn garbage(session: &str) -> Vec<u8> {
     [head.as_bytes(), &[7; 40]].concat()
 }
 
+/// A web page can send requests to a player at home, though it can't read
+/// what comes back. Its tries at pairing don't count as this computer's.
+#[test]
+fn a_web_page_doesnt_use_up_the_tries() {
+    let (_player, server, _rx) = quiet("31415926");
+    let body = format!(r#"{{"share":"41{}"}}"#, "58".to_string() + &"66".repeat(31));
+    for _ in 0..30 {
+        let page = format!(
+            "POST /api/pair HTTP/1.1\r\nOrigin: https://example.com\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        assert_eq!(raw(&server, page.as_bytes()).0, 403);
+    }
+    let addr = format!("127.0.0.1:{}", server.port());
+    assert_eq!(let_in(&Client::new(&addr, "31415926").unwrap()), Ok(()));
+}
+
 /// Neither the code nor anything said with it can be read on the way.
 #[test]
 fn nothing_crosses_the_network_readable() {

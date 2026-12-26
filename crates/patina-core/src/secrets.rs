@@ -12,8 +12,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::locks::LockExt;
 use serde::{Deserialize, Serialize};
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -121,6 +123,11 @@ trait Prompt {
     fn completed(&self, dismissed: bool, result: Value<'_>) -> zbus::Result<()>;
 }
 
+/// Held while the file is read, changed and written. Each server has a
+/// thread of its own that can save here, and of two at once the last would
+/// undo the other.
+static FILE: Mutex<()> = Mutex::new(());
+
 /// The secrets store: the keyring when there is one, the file otherwise.
 pub struct Secrets {
     keyring: Option<Connection>,
@@ -210,6 +217,7 @@ impl Secrets {
             Some(Err(e)) => return Err(e),
             None => {}
         }
+        let _one_at_a_time = FILE.locked();
         let mut f = read_file(&self.file)?;
         f.secret.retain(|e| !(e.server == server && e.user == user));
         f.secret.push(FileEntry {
@@ -418,6 +426,7 @@ fn remove_from_file(path: &Path, server: &str, user: &str) -> Result<()> {
     if !path.exists() {
         return Ok(());
     }
+    let _one_at_a_time = FILE.locked();
     let mut f = read_file(path)?;
     let before = f.secret.len();
     f.secret.retain(|e| !(e.server == server && e.user == user));
@@ -430,6 +439,22 @@ fn remove_from_file(path: &Path, server: &str, user: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passwords_saved_at_once_are_all_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Secrets::with(None, d.path().join("secrets.toml"));
+        std::thread::scope(|t| {
+            for n in 0..16 {
+                let s = &s;
+                t.spawn(move || s.set(&format!("http://s{n}"), "me", "pw").unwrap());
+            }
+        });
+        for n in 0..16 {
+            let got = s.get(&format!("http://s{n}"), "me").unwrap();
+            assert_eq!(got.as_deref(), Some("pw"), "server {n}");
+        }
+    }
 
     #[test]
     fn file_fallback_is_private_and_replaces() {

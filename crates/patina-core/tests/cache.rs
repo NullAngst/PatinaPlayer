@@ -626,6 +626,153 @@ fn a_song_decodes_the_same_while_it_downloads() {
     assert!(got == want, "sample for sample the same");
 }
 
+/// The bytes of a song, played through the cache.
+fn listen(name: &str, id: &str) -> Vec<u8> {
+    let song = RemoteRef {
+        server: name.into(),
+        id: id.into(),
+        episode: false,
+    };
+    match cache::open(&song, None) {
+        Some(Ok(Opening::File { path, .. })) => std::fs::read(path).unwrap(),
+        Some(Ok(Opening::Growing { mut reader, .. })) => {
+            let mut all = Vec::new();
+            reader.read_to_end(&mut all).unwrap();
+            all
+        }
+        _ => panic!("{id} opens"),
+    }
+}
+
+fn errors(c: &CacheService) -> usize {
+    let all = c.events().try_iter();
+    all.filter(|e| matches!(e, CacheEvent::Error(_))).count()
+}
+
+/// Half an Opus file and the second half of a FLAC make no song.
+#[test]
+fn half_a_conversion_isnt_gone_on_with_as_the_original() {
+    let _t = turn();
+    let body = noise(300 * 1024);
+    let r = rig("CacheHalf", CacheConfig::default(), Some(body.clone()));
+    {
+        let mut st = r.srv.state.lock().unwrap();
+        (st.fail_raw, st.cut_converted) = (2, 1);
+    }
+    r.cache.upcoming(vec![r.key("11")]);
+    assert!(wait_for(15, || r.streams().len() == 3));
+    assert_eq!(r.streams(), ["raw", "raw", "opus:256"]);
+    assert!(wait_for(10, || r.cache.status().active.is_none()));
+    assert!(listen("CacheHalf", "11") == body, "the original, whole");
+    assert!(wait_for(10, || r.cache.status().cache_files == 1));
+    assert!(std::fs::read(&files_under(&r.roots.cache)[0]).unwrap() == body);
+}
+
+#[test]
+fn a_song_replaced_on_the_server_comes_again() {
+    let _t = turn();
+    let old = noise(200 * 1024);
+    let r = rig("CacheNew", CacheConfig::default(), Some(old.clone()));
+    assert!(listen("CacheNew", "11") == old);
+    assert!(wait_for(10, || r.cache.status().cache_files == 1));
+    let new: Vec<u8> = old.iter().rev().chain(&old[..500]).copied().collect();
+    {
+        let mut st = r.srv.state.lock().unwrap();
+        for s in st.albums.iter_mut().flat_map(|a| &mut a.songs) {
+            s.size = new.len() as u64;
+        }
+        st.stream_body = Some(Arc::new(new.clone()));
+    }
+    let client = remote::registry().client("CacheNew").unwrap();
+    sync::sync_library(
+        &mut r.lib(),
+        "CacheNew",
+        ServerKind::Subsonic,
+        client.as_ref(),
+        true,
+        &|_, _| {},
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert!(wait_for(10, || r.cache.status().cache_files == 0));
+    assert!(listen("CacheNew", "11") == new, "the new one");
+}
+
+/// A full disk stops the downloads, with one word about it. What came of
+/// the one that filled it goes.
+#[test]
+fn a_full_disk_holds_the_rest_back() {
+    let _t = turn();
+    let r = rig("CacheFull", CacheConfig::default(), None);
+    let albums = ["Loveless", "Bleach"].map(|a| (r.album_key(a), a));
+    let pin = || {
+        for (key, name) in &albums {
+            r.cache.pin(Pin::new(PinKind::Album, key.clone(), *name));
+        }
+    };
+    pin();
+    assert!(wait_for(15, || r.cache.status().offline_files == 5));
+    let files = files_under(&r.roots.offline);
+    for p in r.cache.status().pins {
+        r.cache.unpin(p.pin.id);
+    }
+    assert!(wait_for(10, || r.cache.status().cache_files == 5));
+    r.cache.clear_cache();
+    assert!(wait_for(10, || r.cache.status().cache_files == 0));
+    for f in &files {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("/dev/full", fetch::part_path(f)).unwrap();
+    }
+    let before = r.streams().len();
+    errors(&r.cache);
+    pin();
+    assert!(wait_for(10, || r.streams().len() > before));
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(r.streams().len(), before + 1, "nothing after the first");
+    assert_eq!(errors(&r.cache), 1);
+    let left = files.iter().filter(|f| fetch::part_path(f).is_symlink());
+    assert_eq!(left.count(), 4, "its half file went");
+    // Told to go on: they do.
+    for f in &files {
+        let _ = std::fs::remove_file(fetch::part_path(f));
+    }
+    r.cache.pause(None, false);
+    assert!(wait_for(15, || r.cache.status().offline_files == 5));
+}
+
+#[test]
+fn a_server_that_fails_on_every_song_is_left_alone() {
+    let _t = turn();
+    let r = rig("CacheSick", CacheConfig::default(), None);
+    {
+        let mut st = r.srv.state.lock().unwrap();
+        (st.fail_raw, st.fail_converted) = (100, 100);
+    }
+    for a in ["Loveless", "Bleach"] {
+        r.cache.pin(Pin::new(PinKind::Album, r.album_key(a), a));
+    }
+    // Three songs, each asked for twice as it is and once converted.
+    assert!(wait_for(20, || r.streams().len() == 9));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(r.streams().len(), 9);
+    assert_eq!(errors(&r.cache), 3);
+}
+
+#[test]
+fn a_database_in_trouble_doesnt_unpin_anything() {
+    let _t = turn();
+    let r = rig("CachePins", CacheConfig::default(), None);
+    let key = r.album_key("Loveless");
+    r.cache.pin(Pin::new(PinKind::Album, key, "Loveless"));
+    assert!(wait_for(15, || r.cache.status().offline_files == 2));
+    let other = rusqlite::Connection::open(&r.db).unwrap();
+    other.execute_batch("ALTER TABLE pins RENAME TO p").unwrap();
+    r.cache.resync();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(r.cache.status().offline_files, 2);
+    other.execute_batch("ALTER TABLE p RENAME TO pins").unwrap();
+}
+
 /// A server for one file that breaks off: `answer` gets the connection's
 /// number and where the client wants the file from, and says what comes.
 fn raw_server(answer: impl Fn(usize, usize) -> Vec<u8> + Send + 'static) -> String {
@@ -886,6 +1033,58 @@ fn pins_follow_a_renamed_server() {
         "nothing downloaded again"
     );
     b.player.send(Command::Quit);
+}
+
+/// A seek far ahead of the download, on a connection that breaks: the song
+/// goes on. So does one there's no room to keep.
+#[test]
+fn a_song_outlasts_a_connection_that_breaks_after_a_seek() {
+    let body = noise(2 * 1024 * 1024);
+    let b = body.clone();
+    let url = raw_server(move |n, from| {
+        let left = b.len() - from;
+        let mut v = format!(
+            "HTTP/1.1 206 X\r\nContent-Type: audio/flac\r\nContent-Length: {left}\r\nConnection: close\r\n\r\n"
+        )
+        .into_bytes();
+        // Nothing, then a part of it, then the rest.
+        match n {
+            0 => return Vec::new(),
+            1 => v.extend(&b[from..from + 1000]),
+            _ => v.extend(&b[from..]),
+        }
+        v
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("s.flac");
+    let part = fetch::part_path(&dest);
+    std::fs::write(&part, &body[..1024]).unwrap();
+    let progress = Arc::new(Progress::new());
+    progress.preset(1024, Some(body.len() as u64));
+    progress.set_state(State::Running);
+    let mut r = PartReader::open(&dest, &part, progress, Some(url.clone()), None).unwrap();
+    let at = body.len() / 2;
+    r.seek(SeekFrom::Start(at as u64)).unwrap();
+    let mut tail = Vec::new();
+    r.read_to_end(&mut tail).unwrap();
+    assert!(tail == body[at..], "all of it, and once");
+
+    std::fs::remove_file(&part).unwrap();
+    std::os::unix::fs::symlink("/dev/full", &part).unwrap();
+    let progress = Arc::new(Progress::new());
+    let r = fetch::fetch(
+        &fetch::client(),
+        &url,
+        &dest,
+        true,
+        &progress,
+        &AtomicBool::new(false),
+    );
+    assert!(r.is_err() && progress.disk_failed());
+    let mut r = PartReader::open(&dest, &part, progress, Some(url), None).unwrap();
+    let mut all = Vec::new();
+    r.read_to_end(&mut all).unwrap();
+    assert!(all == body);
 }
 
 #[test]

@@ -78,6 +78,9 @@ impl Response {
     }
 }
 
+/// At the end of a response's type: the connection breaks halfway.
+const CUT: &str = ";cut";
+
 type Handler = Arc<dyn Fn(&Request) -> Response + Send + Sync>;
 
 /// Serve `handler` on a free port. Returns the base URL.
@@ -172,6 +175,9 @@ fn handle(s: TcpStream, h: &Handler) -> std::io::Result<()> {
         resp.ctype,
         resp.body.len()
     )?;
+    if resp.ctype.ends_with(CUT) {
+        return out.write_all(&resp.body[..resp.body.len() / 2]);
+    }
     out.write_all(&resp.body)?;
     Ok(())
 }
@@ -233,6 +239,8 @@ pub struct State {
     pub fail_converted: u32,
     /// The same, for the original file.
     pub fail_raw: u32,
+    /// Converted streams break off halfway while this is above 0.
+    pub cut_converted: u32,
     /// Who the server says is similar to an artist, by name.
     pub similar_artists: HashMap<String, Vec<String>>,
     /// Songs the server says are similar to a song, by id.
@@ -249,6 +257,10 @@ pub struct State {
     pub broken: HashMap<String, (u16, u32)>,
     /// How long an album's songs take.
     pub album_pause: std::time::Duration,
+    /// Sends the first albums whatever offset it's asked for.
+    pub no_offset: bool,
+    /// Leaves this album out of its list, once.
+    pub slips: Option<String>,
 }
 
 impl State {
@@ -373,6 +385,7 @@ pub fn library(gonic: bool) -> State {
         streams: Vec::new(),
         fail_converted: 0,
         fail_raw: 0,
+        cut_converted: 0,
         similar_artists: HashMap::new(),
         similar_songs: HashMap::new(),
         ratings: HashMap::new(),
@@ -382,6 +395,8 @@ pub fn library(gonic: bool) -> State {
         lyrics: HashMap::new(),
         broken: HashMap::new(),
         album_pause: std::time::Duration::ZERO,
+        no_offset: false,
+        slips: None,
     }
 }
 
@@ -562,9 +577,12 @@ fn subsonic(
         "getAlbumList2" => {
             let size: usize = r.get("size").and_then(|n| n.parse().ok()).unwrap_or(10);
             let offset: usize = r.get("offset").and_then(|n| n.parse().ok()).unwrap_or(0);
+            let offset = if s.no_offset { 0 } else { offset };
+            let slips = s.slips.take();
             let list: Vec<Value> = s
                 .albums
                 .iter()
+                .filter(|a| Some(&a.id) != slips.as_ref())
                 .skip(offset)
                 .take(size)
                 .map(|a| album_json(flavor, a, false, &s.ratings))
@@ -610,6 +628,10 @@ fn subsonic(
                     };
                 }
                 let body = s.stream_body.clone().unwrap_or_else(audio);
+                if !raw && s.cut_converted > 0 {
+                    s.cut_converted -= 1;
+                    return Response::bytes(&format!("audio/ogg{CUT}"), body.to_vec());
+                }
                 Response::bytes("audio/flac", body.to_vec())
             }
             None if r.get("id").is_some_and(|i| i.starts_with("ep")) => {

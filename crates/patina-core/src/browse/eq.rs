@@ -25,6 +25,8 @@ use crate::eq::{
 /// Changes are written this long after the last one, so a drag doesn't
 /// write the file a hundred times.
 const SAVE_AFTER: Duration = Duration::from_millis(600);
+/// The biggest file worth importing. A real one is a few lines of text.
+const EQ_FILE: u64 = 1 << 20;
 
 pub const EQ_BIT_PERFECT: &str =
     "Bit-perfect is on, and it skips the EQ. Set bit-perfect to Off or Auto to use it.";
@@ -385,6 +387,12 @@ impl Browser {
     /// Import an AutoEq or Equalizer APO file as a preset, and use it.
     pub fn eq_import(&mut self, path: &Path) {
         far!(self, EqImport { path: path.into() });
+        // The path can come from a controller, and a device or a pipe read
+        // whole would never end.
+        let fits = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= EQ_FILE);
+        if path.exists() && !fits {
+            return self.error(format!("{} isn't an EQ file", path.display()));
+        }
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => return self.error(format!("can't read {}: {e}", path.display())),

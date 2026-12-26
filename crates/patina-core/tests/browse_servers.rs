@@ -12,7 +12,7 @@ use common::{Flavor, Subsonic};
 use patina_core::browse::{Browser, Item, Key, Note, Section, SettingsInfo, SideEntry, Startup};
 use patina_core::config::Config;
 use patina_core::library::Library;
-use patina_core::remote::{RemoteService, ServerState};
+use patina_core::remote::{RemoteService, ServerConfig, ServerState};
 use patina_core::secrets::Secrets;
 use patina_core::{Backend, Command, OutputConfig, Player, PlayerConfig};
 
@@ -23,11 +23,19 @@ struct Setup {
 }
 
 fn setup() -> Setup {
+    setup_with(Vec::new(), "")
+}
+
+/// With these servers already there, and this password saved for them.
+fn setup_with(servers: Vec<ServerConfig>, password: &str) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("lib.db");
     let config = dir.path().join("config.toml");
     std::fs::write(&config, "# servers test\n").unwrap();
     let secrets = Arc::new(Secrets::with(None, dir.path().join("secrets.toml")));
+    for s in &servers {
+        secrets.set(&s.secret_key(), &s.user, password).unwrap();
+    }
     let player = Player::spawn(PlayerConfig {
         output: OutputConfig {
             backend: Backend::Null,
@@ -41,13 +49,16 @@ fn setup() -> Setup {
         lib: Some(Library::open(&db).unwrap()),
         service: None,
         pod: None,
-        remote: Some(RemoteService::start(&db, Vec::new(), secrets)),
+        remote: Some(RemoteService::start(&db, servers.clone(), secrets)),
         cache: None,
         mixes: None,
         level: None,
         scrobble: None,
         listenbrainz: None,
-        config: Config::default(),
+        config: Config {
+            servers,
+            ..Config::default()
+        },
         settings_info: SettingsInfo {
             config_path: config.clone(),
             db_path: db,
@@ -285,6 +296,58 @@ fn a_server_is_added_synced_used_and_removed() {
     let secrets = std::fs::read_to_string(_dir.path().join("secrets.toml")).unwrap_or_default();
     assert!(!secrets.contains("listener"), "{secrets}");
     b.player.send(Command::Quit);
+}
+
+/// Names are checked before the login, which can take a while. Two servers
+/// of one name would make a config that can't be read again.
+#[test]
+fn a_server_added_twice_is_there_once() {
+    let (one, two) = (
+        Subsonic::start(Flavor::Navidrome, "user", "pw", None),
+        Subsonic::start(Flavor::Navidrome, "user", "pw", None),
+    );
+    let Setup {
+        _dir,
+        mut b,
+        config,
+    } = setup();
+    b.add_server("Nav", &one.url, "user", "pw");
+    b.add_server("Nav", &one.url, "user", "pw");
+    b.add_server("Nav", &two.url, "user", "pw");
+    let mut said = Vec::new();
+    wait(&mut b, "all three", |b| {
+        said.extend(b.take_notes());
+        b.config.servers.len() == 2
+            && said
+                .iter()
+                .any(|n| matches!(n, Note::Info(t) if t.ends_with("is already added")))
+    });
+    let mut names: Vec<_> = b.config.servers.iter().map(|s| s.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Nav", "Nav 2"]);
+    assert_eq!(Config::load_from(&config).unwrap().servers.len(), 2);
+}
+
+/// The password isn't in the config, so nothing there says it changed.
+#[test]
+fn a_new_password_is_used_at_once() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "new", None);
+    let c = ServerConfig {
+        name: "Nav".into(),
+        url: srv.url.clone(),
+        user: "user".into(),
+        bitrate: 192,
+        ..Default::default()
+    };
+    let Setup { _dir, mut b, .. } = setup_with(vec![c], "old");
+    let state = |b: &Browser| b.servers.first().map(|s| s.state.clone());
+    wait(&mut b, "the refusal", |b| {
+        state(b) == Some(ServerState::BadLogin)
+    });
+    b.edit_server("Nav", "Nav", &srv.url, "user", Some("new"));
+    wait(&mut b, "it to connect", |b| {
+        state(b) == Some(ServerState::Ready)
+    });
 }
 
 #[test]

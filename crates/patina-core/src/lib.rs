@@ -18,6 +18,7 @@ pub mod desktop_id;
 pub mod dsp;
 pub mod eq;
 pub mod extra_certs;
+mod finish_thread;
 pub mod http_server;
 pub mod ipod;
 pub mod lastfm;

@@ -7,6 +7,7 @@ use crossbeam_channel::{Receiver, bounded};
 use super::Browser;
 use crate::cast::{Kind, Target};
 use crate::config::{self, KnownPlayer};
+use crate::control::name::tidy;
 use crate::control::{Client, Found, PlayThere, WRONG_CODE, play_there};
 use crate::player::Command;
 
@@ -45,7 +46,7 @@ fn call(to: &KnownPlayer, me: &str) -> Result<(Client, String), String> {
         });
     }
     play_there::start(&client)?;
-    Ok((client, there.name))
+    Ok((client, tidy(&there.name)))
 }
 
 impl Browser {

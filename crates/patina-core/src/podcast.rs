@@ -47,9 +47,69 @@ pub fn fetch_feed(url: &str) -> Result<FeedData, PodcastError> {
     parse_feed(&bytes)
 }
 
+/// Real feeds nest five or six elements. The parser calls itself for each
+/// one that isn't RSS's own, and enough of them would take the app down with
+/// it, at every start.
+const MAX_NESTING: usize = 200;
+
+/// How deep the elements of an XML document go.
+fn depth(xml: &[u8]) -> usize {
+    let after = |from: usize, end: &[u8]| {
+        let rest = &xml[from.min(xml.len())..];
+        rest.windows(end.len())
+            .position(|w| w == end)
+            .map_or(xml.len(), |p| from + p + end.len())
+    };
+    let (mut at, mut now, mut most) = (0, 0usize, 0);
+    while let Some(p) = xml[at..].iter().position(|b| *b == b'<') {
+        at += p;
+        let tag = &xml[at..];
+        at = if tag.starts_with(b"<!--") {
+            after(at + 4, b"-->")
+        } else if tag.starts_with(b"<![CDATA[") {
+            after(at + 9, b"]]>")
+        } else if tag.starts_with(b"<?") {
+            after(at + 2, b"?>")
+        } else if tag.starts_with(b"<!") {
+            after(at + 2, b">")
+        } else {
+            // Its end is the first ">" that isn't in an attribute's quotes.
+            let mut quote = None;
+            let end = tag.iter().position(|&b| match quote {
+                Some(q) => {
+                    if b == q {
+                        quote = None;
+                    }
+                    false
+                }
+                None => {
+                    if b == b'"' || b == b'\'' {
+                        quote = Some(b);
+                    }
+                    b == b'>'
+                }
+            });
+            let Some(end) = end else { return most };
+            if tag.starts_with(b"</") {
+                now = now.saturating_sub(1);
+            } else if tag[end - 1] != b'/' {
+                now += 1;
+                most = most.max(now);
+            }
+            at + end + 1
+        };
+    }
+    most
+}
+
 /// Parse RSS bytes. Items without an audio enclosure are skipped, since
 /// there's nothing to play.
 pub fn parse_feed(bytes: &[u8]) -> Result<FeedData, PodcastError> {
+    if depth(bytes) > MAX_NESTING {
+        return Err(PodcastError::Feed(
+            "its elements are nested too deep".into(),
+        ));
+    }
     let ch = rss::Channel::read_from(bytes).map_err(|e| PodcastError::Feed(e.to_string()))?;
     let it = ch.itunes_ext();
     let mut episodes = Vec::new();
@@ -403,6 +463,26 @@ mod tests {
   <item><title>Text post, no audio</title></item>
 </channel>
 </rss>"#;
+
+    #[test]
+    fn a_feed_nested_without_end_is_refused() {
+        let deep = format!("<rss><channel><a:b>{}", "<c>".repeat(200_000));
+        assert!(parse_feed(deep.as_bytes()).is_err());
+        // Depth, not length.
+        let long = format!("<rss><channel>{}</channel></rss>", "<c></c>".repeat(5000));
+        assert_eq!(depth(long.as_bytes()), 3);
+        for (xml, want) in [
+            ("<?xml version='1.0'?><a><b x='>'/><!-- <c><c> --></a>", 1),
+            ("<a><![CDATA[<b><b><b>]]><b/></a>", 1),
+            ("<a><b><c></c></b><b></b></a><a", 3),
+            ("", 0),
+            ("<", 0),
+            ("<>", 1),
+            ("<!--", 0),
+        ] {
+            assert_eq!(depth(xml.as_bytes()), want, "{xml}");
+        }
+    }
 
     #[test]
     fn a_download_deleted_by_hand_can_still_be_forgotten() {

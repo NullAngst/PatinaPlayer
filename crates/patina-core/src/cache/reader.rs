@@ -35,6 +35,9 @@ const WAIT_AHEAD: u64 = 512 * 1024;
 /// gives up on it.
 const STALL: Duration = Duration::from_secs(45);
 
+/// How long to wait before asking for a range again when that broke.
+const ASK_AGAIN: Duration = Duration::from_millis(500);
+
 /// After catching up with the download: at least this much of the song
 /// waits on disk before playing on.
 const CUSHION_MIN: f64 = 4.0;
@@ -59,6 +62,8 @@ pub struct PartReader {
     url: Option<String>,
     http: Option<reqwest::blocking::Client>,
     ahead: Option<Ahead>,
+    /// The last range request broke. Not before this for the next.
+    ask_again: Option<Instant>,
     abort: Option<Arc<AtomicBool>>,
     /// The song's length, for working out how many bytes a second of it
     /// takes.
@@ -106,6 +111,7 @@ impl PartReader {
             url,
             http: None,
             ahead: None,
+            ask_again: None,
             abort,
             duration: None,
             refilling: false,
@@ -203,9 +209,13 @@ impl PartReader {
     }
 
     /// Read at `self.pos` from a range request, opening one if the current
-    /// one (if any) is somewhere else. None if the server won't do ranges.
-    fn read_ahead(&mut self, buf: &mut [u8]) -> Option<io::Result<usize>> {
+    /// one (if any) is somewhere else. None if the server won't do ranges,
+    /// or the connection broke: that's tried again in a moment.
+    fn read_ahead(&mut self, buf: &mut [u8]) -> Option<usize> {
         let url = self.url.clone()?;
+        if self.ask_again.is_some_and(|t| Instant::now() < t) {
+            return None;
+        }
         if self.ahead.as_ref().is_none_or(|a| a.at != self.pos) {
             self.ahead = None;
             let http = self.http.get_or_insert_with(|| {
@@ -226,6 +236,9 @@ impl PartReader {
                         resp: r,
                     });
                 }
+                Ok(r) if r.status().is_server_error() => {
+                    return self.broke(&format!("the server answered {}", r.status()));
+                }
                 Ok(r) => {
                     // No ranges here: wait for the download from now on.
                     log::info!(
@@ -235,28 +248,32 @@ impl PartReader {
                     self.url = None;
                     return None;
                 }
-                Err(e) => {
-                    log::info!(
-                        "a range request failed ({}); waiting for the download",
-                        e.without_url()
-                    );
-                    self.url = None;
-                    return None;
-                }
+                Err(e) => return self.broke(&e.without_url().to_string()),
             }
         }
         let a = self.ahead.as_mut()?;
-        Some(match a.resp.read(buf) {
+        match a.resp.read(buf) {
+            // Cut off, which reads as an end where there's more to come.
+            Ok(0) if self.progress.total().is_some_and(|t| self.pos < t) => {
+                self.broke("the connection closed")
+            }
             Ok(n) => {
                 a.at += n as u64;
                 self.pos += n as u64;
-                Ok(n)
+                self.ask_again = None;
+                Some(n)
             }
-            Err(e) => {
-                self.ahead = None;
-                Err(self.failed(e))
-            }
-        })
+            Err(e) => self.broke(&e.to_string()),
+        }
+    }
+
+    /// A range request broke. One dropped connection isn't the end of the
+    /// song: it's asked for again, until the stall check has had enough.
+    fn broke(&mut self, why: &str) -> Option<usize> {
+        log::info!("reading ahead broke off ({why}); asking again");
+        self.ahead = None;
+        self.ask_again = Some(Instant::now() + ASK_AGAIN);
+        None
     }
 }
 
@@ -308,6 +325,8 @@ impl Read for PartReader {
             }
             match state {
                 State::Done => return Ok(0),
+                // No room to keep it, but the server still has it.
+                State::Failed if self.progress.disk_failed() && self.url.is_some() => {}
                 State::Failed => {
                     return Err(self.failed(io::Error::other(
                         self.progress
@@ -327,11 +346,11 @@ impl Read for PartReader {
             if total.is_some_and(|t| self.pos >= t) {
                 return Ok(0);
             }
-            if self.pos > done + WAIT_AHEAD
-                && total.is_some()
-                && let Some(r) = self.read_ahead(buf)
+            let far = self.pos > done + WAIT_AHEAD && total.is_some();
+            if (far || state == State::Failed)
+                && let Some(n) = self.read_ahead(buf)
             {
-                return r;
+                return Ok(n);
             }
             // Caught up with the download (playing it, or just started):
             // what comes next waits for a cushion.

@@ -100,9 +100,11 @@ impl Worker {
                 self.resolve_pins();
                 self.plan();
             }
+            Cmd::Replaced(songs) => self.replaced(&songs),
             Cmd::Resync => {
                 // Songs that failed because a server was away get another go.
                 self.failed.retain(|_, f| f.tries > 1);
+                self.trouble.values_mut().for_each(|t| t.1 = None);
                 self.resolve_pins();
                 self.plan();
             }
@@ -127,6 +129,8 @@ impl Worker {
                 if !p {
                     self.paused.clear();
                     self.failed.clear();
+                    self.trouble.clear();
+                    self.disk_hold = None;
                 }
                 self.plan();
             }
@@ -187,6 +191,7 @@ impl Worker {
                 due = true;
             }
         }
+        due |= self.holds_over();
         if due {
             self.plan();
         }

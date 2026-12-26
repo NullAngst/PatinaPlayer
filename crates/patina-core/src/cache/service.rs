@@ -25,8 +25,10 @@ use crate::library::{LibError, Library};
 use crate::remote::{RemoteError, StreamFormat, registry};
 
 mod downloads;
+mod holds;
 mod pins;
 mod planning;
+mod replaced;
 mod room;
 mod startup;
 mod status;
@@ -188,6 +190,8 @@ enum Cmd {
     RenameServer(String, String),
     Pin(Pin),
     Unpin(i64),
+    /// The files behind these changed on their servers.
+    Replaced(Vec<SongKey>),
     Resync,
     Episode(i64),
     CancelEpisode(i64),
@@ -273,6 +277,8 @@ impl CacheService {
             metered: false,
             metered_checked: None,
             failed: HashMap::new(),
+            disk_hold: None,
+            trouble: HashMap::new(),
             active: None,
             stopping: HashMap::new(),
             parts: HashMap::new(),
@@ -379,6 +385,11 @@ impl CacheService {
             .map(|(k, s)| (k.clone(), s.tier))
             .collect()
     }
+}
+
+/// The files behind these songs changed on their servers.
+pub(super) fn replaced(shared: &Shared, songs: Vec<SongKey>) {
+    let _ = shared.tx.send(Cmd::Replaced(songs));
 }
 
 impl Drop for CacheService {
@@ -531,6 +542,10 @@ struct Worker {
     metered: bool,
     metered_checked: Option<Instant>,
     failed: HashMap<JobKey, Failure>,
+    /// Nothing but the song playing downloads before this: the disk is full.
+    disk_hold: Option<Instant>,
+    /// Failures in a row by server, and until when it's left alone.
+    trouble: HashMap<String, (u32, Option<Instant>)>,
     active: Option<Active>,
     /// Downloads told to stop that haven't said they have yet.
     stopping: HashMap<JobKey, Active>,
@@ -626,13 +641,17 @@ fn download_song(
             f.as_str()
         );
         return match client.stream_url_as(&g.id, f, kbps) {
-            Ok((u, false)) => match fetch::try_fetch(http, &u, dest, false, progress, stop) {
-                Ok(o) => (Ok(o), Some(Swap::Converted(f, kbps))),
-                Err(e2) => (
-                    Err(format!("{e}, and a conversion wouldn't come either: {e2}")),
-                    None,
-                ),
-            },
+            Ok((u, false)) => {
+                let r = fetch::try_fetch(http, &u, dest, false, progress, stop);
+                fetch::drop_half(dest, progress, r.as_ref().ok());
+                match r {
+                    Ok(o) => (Ok(o), Some(Swap::Converted(f, kbps))),
+                    Err(e2) => (
+                        Err(format!("{e}, and a conversion wouldn't come either: {e2}")),
+                        None,
+                    ),
+                }
+            }
             _ => (Err(e.to_string()), None),
         };
     }

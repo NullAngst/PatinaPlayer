@@ -220,6 +220,14 @@ pub fn open_for(
     service::open(&shared, key, duration, abort)
 }
 
+/// A sync found that the files behind these songs changed on their server.
+/// What's kept of them is the old ones.
+pub fn replaced(songs: Vec<SongKey>) {
+    if let Some(h) = HANDLE.read_locked().as_ref() {
+        service::replaced(&h.shared, songs);
+    }
+}
+
 /// Songs on disk right now, for telling what can play while a server is
 /// unreachable.
 pub fn stored_keys() -> HashMap<SongKey, Tier> {

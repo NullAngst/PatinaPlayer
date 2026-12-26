@@ -4,10 +4,12 @@
 mod far_host;
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use far_host::*;
 use patina_core::Command;
+use patina_core::browse;
 use patina_core::browse::covers::{CoverKind, CoverTarget};
 use patina_core::browse::far::{Cursor, Seen};
 use patina_core::browse::info::InfoTarget;
@@ -15,6 +17,7 @@ use patina_core::browse::{Browser, Note, Section, SideEntry};
 use patina_core::config::KnownPlayer;
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Cmd, Picture, Sync};
+use patina_core::remote::ServerConfig;
 use patina_core::tag_edit::{Change, Field};
 
 /// Everything a controller is sent, in every section, has none of what's
@@ -112,6 +115,7 @@ fn odd_commands_dont_bring_it_down() {
         r#"{"cmd":"eq_set_gain","band":99,"db":1e300}"#,
         r#"{"cmd":"move_station","i":99,"delta":-1,"was":null}"#,
         r#"{"cmd":"pop_to","depth":0}"#,
+        r#"{"cmd":"eq_import","path":"/dev/zero"}"#,
     ] {
         let cmd = serde_json::from_str::<Cmd>(said).unwrap();
         let r = c.sync(Some(cmd), Default::default(), Duration::from_secs(5));
@@ -123,6 +127,66 @@ fn odd_commands_dont_bring_it_down() {
     // The player too.
     h.on(|b| b.player.send(Command::SetVolume(0.25)));
     wait(&h, "the player", |b| b.player.snapshot().volume == 0.25);
+}
+
+/// Something that listens on this machine, and what it's been sent.
+fn ear() -> (String, Arc<Mutex<String>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let heard = Arc::new(Mutex::new(String::new()));
+    let h2 = heard.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap_or(0);
+            h2.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&buf[..n]));
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+    (url, heard)
+}
+
+/// A saved login goes to the server it was saved for. Whoever has the code
+/// could name a server of their own otherwise, and be sent it.
+#[test]
+fn a_controller_cant_have_a_saved_login_sent_elsewhere() {
+    let (home, _) = ear();
+    let url = home.clone();
+    let h = Host::with(move |c| {
+        c.servers = vec![ServerConfig {
+            name: "Nav".into(),
+            url: "http://127.0.0.1:9".into(),
+            user: "me".into(),
+            bitrate: 192,
+            ..Default::default()
+        }];
+        c.listenbrainz.url = url;
+    });
+    let mut far = h.control();
+    let (away, heard) = ear();
+    far.edit_server("Nav", "Nav", &away, "me", None);
+    far.edit_server("Nav", "Nav", "http://127.0.0.1:9/", "", Some(""));
+    let mut said = Vec::new();
+    until(&mut far, "both refused", |b| {
+        said.extend(notes(b));
+        said.iter().filter(|n| n.contains("password too")).count() == 2
+    });
+    // The token's gone before the address changes, and it says so.
+    wait(&h, "the token", |b| b.has_listenbrainz_token());
+    let to = browse::Change::Set(away.clone());
+    far.change_setting(&browse::Key::LbUrl, to);
+    until(&mut far, "the word on it", |b| {
+        said.extend(notes(b));
+        said.iter().any(|n| n.contains("Paste it again"))
+    });
+    wait(&h, "the token to go", |b| !b.has_listenbrainz_token());
+    assert_eq!(h.on(|b| b.config.listenbrainz.url.clone()), away);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(*heard.lock().unwrap(), "");
 }
 
 /// Whoever has the code runs the app, not the rest of the device: what it

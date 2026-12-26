@@ -20,7 +20,7 @@ use super::{
     Client, RemoteError, RemoteStation, SavedQueue, ServerConfig, ServerInfo, ServerKind, registry,
 };
 use crate::library::Library;
-use crate::secrets::{Secrets, Stored};
+use crate::secrets::{SecretError, Secrets, Stored};
 
 /// How often a connected server is synced again on its own.
 const RESYNC: Duration = Duration::from_secs(30 * 60);
@@ -30,6 +30,12 @@ const RESYNC_STREAMS: Duration = Duration::from_secs(5 * 60);
 const SEND_AGAIN: Duration = Duration::from_secs(15);
 /// Waits between tries while a server can't be reached.
 const RETRY: [u64; 5] = [15, 30, 60, 120, 300];
+/// How long to wait before trying a login that was refused again. Not
+/// never: a hotel's sign-in page or a server that's being repaired can say
+/// no as well.
+const LOGIN_AGAIN: Duration = Duration::from_secs(30 * 60);
+/// Nothing to retry with until somebody does something about it.
+const UNTIL_ASKED: Duration = Duration::from_secs(365 * 24 * 3600);
 /// How often a connected server is checked for still being there, so a
 /// server that goes away greys out its songs in about this long.
 const PING_EVERY: Duration = Duration::from_secs(30);
@@ -145,12 +151,26 @@ pub enum Job {
     PushMarks,
 }
 
+/// The password for a server being added or changed.
+#[derive(Debug, Clone)]
+pub enum Password {
+    Typed(String),
+    /// The one saved under this key, for this user. It's read on a thread
+    /// of its own: a locked keyring asks first, and waits for the answer.
+    Saved {
+        key: String,
+        user: String,
+    },
+}
+
 enum Cmd {
     Servers(Vec<ServerConfig>),
+    /// Log in to a server afresh: its password changed.
+    Restart(String),
     Sync(Option<String>),
     Add {
         cfg: ServerConfig,
-        secret: String,
+        password: Password,
         replaces: Option<String>,
     },
     Job(String, Job),
@@ -173,6 +193,7 @@ pub struct RemoteService {
     status: Arc<Mutex<HashMap<String, ServerStatus>>>,
     order: Arc<Mutex<Vec<String>>>,
     secrets: Arc<Secrets>,
+    events_tx: Sender<RemoteEvent>,
 }
 
 struct Ctx {
@@ -207,7 +228,7 @@ impl RemoteService {
         let ctx = Arc::new(Ctx {
             db: db.to_path_buf(),
             secrets: secrets.clone(),
-            events: ev_tx,
+            events: ev_tx.clone(),
             status: status.clone(),
         });
         let o2 = order.clone();
@@ -222,6 +243,7 @@ impl RemoteService {
             status,
             order,
             secrets,
+            events_tx: ev_tx,
         }
     }
 
@@ -229,8 +251,17 @@ impl RemoteService {
         &self.events
     }
 
-    pub fn secrets(&self) -> &Secrets {
-        &self.secrets
+    /// Forget a saved password, in the background: a keyring can take its
+    /// time.
+    pub fn forget_password(&self, key: String, user: String) {
+        let (secrets, events) = (self.secrets.clone(), self.events_tx.clone());
+        std::thread::spawn(move || {
+            if let Err(e) = secrets.delete(&key, &user) {
+                let _ = events.send(RemoteEvent::Error(format!(
+                    "couldn't remove the saved password: {e}"
+                )));
+            }
+        });
     }
 
     /// Every server's status, in config order.
@@ -253,6 +284,12 @@ impl RemoteService {
         let _ = self.tx.send(Cmd::Servers(servers));
     }
 
+    /// A server's password changed, so whoever looks after it logs in
+    /// again.
+    pub fn restart(&self, server: &str) {
+        let _ = self.tx.send(Cmd::Restart(server.to_string()));
+    }
+
     /// Sync one server now, or all of them.
     pub fn sync(&self, server: Option<&str>) {
         let _ = self.tx.send(Cmd::Sync(server.map(str::to_string)));
@@ -260,10 +297,10 @@ impl RemoteService {
 
     /// Log in to a new server (or an edited one) and save its password.
     /// The answer comes back as Added or AddFailed.
-    pub fn add(&self, cfg: ServerConfig, secret: String, replaces: Option<String>) {
+    pub fn add(&self, cfg: ServerConfig, password: Password, replaces: Option<String>) {
         let _ = self.tx.send(Cmd::Add {
             cfg,
-            secret,
+            password,
             replaces,
         });
     }
@@ -354,6 +391,13 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
                     workers.insert(cfg.name.clone(), Hand::start(cfg, &ctx));
                 }
             }
+            Cmd::Restart(name) => {
+                if let Some(w) = workers.remove(&name) {
+                    let cfg = w.cfg.clone();
+                    w.stop();
+                    workers.insert(name, Hand::start(cfg, &ctx));
+                }
+            }
             Cmd::Sync(None) => {
                 for w in workers.values() {
                     let _ = w.tx.send(WCmd::Sync(false));
@@ -382,11 +426,11 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
             },
             Cmd::Add {
                 cfg,
-                secret,
+                password,
                 replaces,
             } => {
                 let ctx = ctx.clone();
-                std::thread::spawn(move || add(cfg, secret, replaces, &ctx));
+                std::thread::spawn(move || add(cfg, password, replaces, &ctx));
             }
             Cmd::Quit => break,
         }
@@ -410,7 +454,19 @@ fn forget(ctx: &Ctx, name: &str) {
     let _ = ctx.events.send(RemoteEvent::Changed);
 }
 
-fn add(mut cfg: ServerConfig, secret: String, replaces: Option<String>, ctx: &Ctx) {
+fn add(mut cfg: ServerConfig, password: Password, replaces: Option<String>, ctx: &Ctx) {
+    let secret = match password {
+        Password::Typed(s) => s,
+        Password::Saved { key, user } => match ctx.secrets.get(&key, &user) {
+            Ok(Some(s)) => s,
+            _ => {
+                let _ = ctx.events.send(RemoteEvent::AddFailed(
+                    "Type the password too; there's none saved for it".into(),
+                ));
+                return;
+            }
+        },
+    };
     if cfg.kind == ServerKind::Icecast {
         cfg.url = super::normalize_for(cfg.kind, &cfg.url);
         let res = super::icecast::Icecast::connect(&cfg.url);
@@ -615,10 +671,11 @@ impl Worker {
         };
         let secret = match saved {
             Ok(Some(s)) => s,
-            Ok(None) => {
+            // None saved, or whoever was asked to unlock the keyring would
+            // rather not. Asking again on its own would only nag.
+            Ok(None) | Err(SecretError::Dismissed) => {
                 self.set_state(|s| s.state = ServerState::NoPassword);
-                // Nothing to retry with until a password is given.
-                self.next_connect = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+                self.next_connect = Instant::now() + UNTIL_ASKED;
                 return;
             }
             Err(e) => {
@@ -634,7 +691,6 @@ impl Worker {
                 registry().set_client(&self.cfg.name, Some(c.clone()));
                 let info = c.info().clone();
                 self.client = Some(c);
-                self.tries = 0;
                 self.next_sync = Instant::now();
                 self.set_state(|s| {
                     s.state = ServerState::Ready;
@@ -643,7 +699,7 @@ impl Worker {
             }
             Err(RemoteError::Auth) => {
                 self.set_state(|s| s.state = ServerState::BadLogin);
-                self.next_connect = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+                self.next_connect = Instant::now() + LOGIN_AGAIN;
             }
             Err(e) => self.offline(e.to_string()),
         }
@@ -720,6 +776,7 @@ impl Worker {
                 s.last_sync = Some(crate::library::now_secs());
                 s.stations = stations;
             });
+            self.tries = 0;
             self.next_sync = Instant::now() + RESYNC_STREAMS;
             return;
         }
@@ -744,7 +801,7 @@ impl Worker {
             Err(SyncError::Remote(RemoteError::Auth)) => {
                 self.disconnect();
                 self.set_state(|s| s.state = ServerState::BadLogin);
-                self.next_connect = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+                self.next_connect = Instant::now() + LOGIN_AGAIN;
                 return;
             }
             Err(SyncError::Remote(e @ RemoteError::Http(_))) => {
@@ -765,6 +822,9 @@ impl Worker {
                 }
             }
         }
+        // Only now: a server that lets us in and breaks off every sync is
+        // tried less and less, like one that isn't there.
+        self.tries = 0;
         // The rest is smaller and less important: a failure in one doesn't
         // stop the others.
         self.send_again(client.as_ref());

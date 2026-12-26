@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::{Kind, Target};
+use crate::control::name::tidy;
 use crate::net;
 use crate::remote::dlna::{ssdp_group, ssdp_search};
 use crate::remote::http;
@@ -72,7 +73,10 @@ fn parse_description(body: &str, location: &str) -> Result<(String, String), Str
     let base = text(root, "URLBase").filter(|b| !b.is_empty());
     let base = url::Url::parse(base.as_deref().unwrap_or(location)).map_err(|e| e.to_string())?;
     let control = base.join(&control).map_err(|e| e.to_string())?.to_string();
-    let name = text(device, "friendlyName").unwrap_or_else(|| "DLNA renderer".into());
+    let name = text(device, "friendlyName")
+        .map(|n| tidy(&n))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "DLNA renderer".into());
     Ok((name, control))
 }
 
@@ -121,7 +125,8 @@ fn soap(control: &str, action: &str, args: &str) -> Result<(), String> {
         return Ok(());
     }
     let status = r.status();
-    let text = r.text().unwrap_or_default();
+    let text = net::read_body(r, net::BODY_JSON).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
     let detail = roxmltree::Document::parse(&text).ok().and_then(|d| {
         d.descendants()
             .find(|n| n.tag_name().name() == "errorDescription")

@@ -50,7 +50,17 @@ impl Resolved {
 
 /// Largest playlist body we'll read. Anything bigger is a stream.
 const MAX_PLAYLIST: usize = 64 * 1024;
+/// And the longest we'll take over it.
+const PREFIX_TIME: Duration = Duration::from_secs(15);
 const MAX_DEPTH: usize = 3;
+/// Requests for one station, in all. Playlists that list playlists could
+/// have us ask thousands of addresses.
+const MAX_REQUESTS: usize = 32;
+/// What a playlist from the internet may point at: other machines. FFmpeg
+/// would open a file of ours or a pipe just as well.
+const STREAM_SCHEMES: [&str; 11] = [
+    "http", "https", "rtsp", "rtsps", "rtmp", "rtmps", "rtmpt", "mms", "mmsh", "mmst", "icecast",
+];
 
 fn client() -> Result<reqwest::blocking::Client, RadioError> {
     crate::net::client_builder()
@@ -64,13 +74,14 @@ fn client() -> Result<reqwest::blocking::Client, RadioError> {
 /// the UI thread.
 pub fn resolve(url: &str) -> Result<Resolved, RadioError> {
     let c = client()?;
-    resolve_depth(&c, url, 0)
+    resolve_depth(&c, url, 0, &mut MAX_REQUESTS.clone())
 }
 
 fn resolve_depth(
     c: &reqwest::blocking::Client,
     url: &str,
     depth: usize,
+    left: &mut usize,
 ) -> Result<Resolved, RadioError> {
     let direct = || Resolved {
         kind: Kind::Direct,
@@ -80,6 +91,7 @@ fn resolve_depth(
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Ok(direct());
     }
+    *left = left.saturating_sub(1);
     let resp = match c.get(url).send() {
         Ok(r) => r,
         // SHOUTcast v1 answers "ICY 200 OK", which isn't HTTP. If the
@@ -132,7 +144,14 @@ fn resolve_depth(
     for e in entries {
         // One line that's no address doesn't spoil the others.
         let abs = match base.join(&e) {
-            Ok(u) => u.to_string(),
+            Ok(u) if STREAM_SCHEMES.contains(&u.scheme()) => u.to_string(),
+            Ok(u) => {
+                log::info!(
+                    "skipping \"{e}\" in {final_url}: {} isn't a stream",
+                    u.scheme()
+                );
+                continue;
+            }
             Err(why) => {
                 log::info!("skipping \"{e}\" in {final_url}: {why}");
                 continue;
@@ -140,7 +159,10 @@ fn resolve_depth(
         };
         // Playlists that point at playlists: follow them, a few deep.
         if depth < MAX_DEPTH && playlist_kind_from_ext(&abs.to_ascii_lowercase()).is_some() {
-            match resolve_depth(c, &abs, depth + 1) {
+            if *left == 0 {
+                break;
+            }
+            match resolve_depth(c, &abs, depth + 1, left) {
                 Ok(r) if r.kind == Kind::Hls => streams.push(abs),
                 Ok(r) => streams.extend(r.streams),
                 Err(e) => log::info!("skipping mirror {abs}: {e}"),
@@ -162,7 +184,10 @@ fn read_prefix(mut resp: reqwest::blocking::Response, max: usize) -> Result<Vec<
     use std::io::Read;
     let mut buf = vec![0u8; 16 * 1024];
     let mut out = Vec::new();
-    while out.len() < max {
+    // The client's timeout is for one read here, and a host that sends a
+    // byte now and then never runs into it.
+    let until = std::time::Instant::now() + PREFIX_TIME;
+    while out.len() < max && std::time::Instant::now() < until {
         match resp.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => out.extend_from_slice(&buf[..n]),
