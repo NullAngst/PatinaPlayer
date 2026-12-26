@@ -133,7 +133,7 @@ impl Sql {
                         _ => format!("({col} IS NULL OR {col} < {a})"),
                     }
                 } else {
-                    let t = date(value).unwrap_or(0);
+                    let (t, end) = period(value).unwrap_or_default();
                     let a = self.arg(t);
                     let sym = match op {
                         Op::Lt => "<",
@@ -142,9 +142,9 @@ impl Sql {
                         _ => unreachable!("checked"),
                     };
                     // "> 2024-01-01" is from that day on; "<= 2024-01-01"
-                    // takes the day in too.
+                    // takes the day in too, and "<= 2024-01" the whole month.
                     if op == Op::Le {
-                        let b = self.arg(t + 86_400);
+                        let b = self.arg(end);
                         let _ = a;
                         return format!("({col} IS NOT NULL AND {col} < {b})");
                     }
