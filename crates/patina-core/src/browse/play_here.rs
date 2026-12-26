@@ -100,10 +100,12 @@ impl Browser {
         // Playing on another device is in nobody's way.
         let playing = s.state == PlayState::Playing && s.cast.is_none();
         let Some(g) = &mut self.guest else { return };
-        match (playing, g.made_way) {
-            (true, false) => self.player.send(Command::Pause),
-            (true, true) => self.end_guest(),
-            (false, _) => g.made_way = true,
+        if !g.made_way {
+            // Paused, it may still hold the sound card.
+            self.player.send(Command::LetGo);
+            g.made_way = !playing;
+        } else if playing {
+            self.end_guest();
         }
     }
 }

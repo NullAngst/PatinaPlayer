@@ -5,6 +5,8 @@ members = [
     "crates/patina-tui",
     "crates/patina-gui",
     "crates/patina-android",
+    "crates/patina-headless",
+    "crates/patina-tv",
 ]
 
 [workspace.package]

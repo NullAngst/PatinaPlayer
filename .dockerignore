@@ -1,0 +1,5 @@
+# What the image doesn't need sent to Docker.
+target
+.git
+assets/screenshots
+android

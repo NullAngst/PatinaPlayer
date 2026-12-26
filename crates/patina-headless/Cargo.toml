@@ -1,0 +1,29 @@
+[package]
+name = "patina-headless"
+description = "PatinaPlayer without a screen, for a server: something to play on, a player to control, or both"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "patinaplayer-headless"
+path = "src/main.rs"
+
+[features]
+# See patina-core. Used by the Docker image.
+static-ffmpeg = ["patina-core/static-ffmpeg"]
+
+[dependencies]
+# ALSA only: there's no desktop, so no PipeWire to ask.
+patina-core = { path = "../patina-core", default-features = false, features = ["alsa"] }
+# Whether the card's own volume is up.
+alsa = "0.12"
+log = "0.4"
+env_logger = { version = "0.11", default-features = false }
+# `docker stop` asks with a signal, and the queue is saved on the way out.
+signal-hook = "0.3"
+toml_edit = "0.25"
+
+[dev-dependencies]
+tempfile = "3"

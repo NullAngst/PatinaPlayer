@@ -171,7 +171,7 @@ impl State {
         open_text(
             ui,
             &format!("Play on {}", t.name),
-            "Its code (on its screen, or in its Settings under Remote control)",
+            "Its code or PIN (on its screen, or in its Settings under Remote control)",
             "",
             None,
             "Play there",

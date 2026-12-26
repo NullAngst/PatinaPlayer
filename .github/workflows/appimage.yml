@@ -1,8 +1,9 @@
 name: Release
 
-# Builds the AppImage, the Flatpak, the Android APK and the FreeBSD tarball
-# from a tag and attaches them to that tag's release, which has to exist
-# already. The Flatpak also goes in the repository on GitHub Pages that
+# Builds the AppImage, the Flatpak, the two Android APKs, the FreeBSD tarball
+# and the Docker image from a tag and attaches them to that tag's release,
+# which has to exist already. The image goes on ghcr.io instead, and the
+# Flatpak also goes in the repository on GitHub Pages that
 # installed copies update from.
 # Nothing here runs on a push: make the release and its tag on the Releases
 # page first, then run this from Actions, Run workflow, with that tag picked
@@ -70,10 +71,10 @@ jobs:
             echo "apk=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Signed SLSA build provenance for the APK: who built it, from which
+      # Signed SLSA build provenance for the APKs: who built it, from which
       # commit and workflow. Signed through Sigstore with this run's OIDC
       # identity and listed on the repository's Attestations page.
-      - name: Attest the APK
+      - name: Attest the APKs
         if: steps.built.outputs.apk == 'true'
         uses: actions/attest@v4
         with:
@@ -89,6 +90,54 @@ jobs:
             exit 1
           fi
           gh release upload "$GITHUB_REF_NAME" "$@" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Puts the server version's image on ghcr.io, for compose files to pull:
+  # one name for both kinds of machine, by version and as "latest".
+  docker-image:
+    needs: [preflight, build]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: docker-*
+          merge-multiple: true
+
+      - name: Put it on ghcr.io
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          image="ghcr.io/${OWNER,,}/patinaplayer"
+          version="${GITHUB_REF_NAME#[vV]}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          parts=()
+          for arch in amd64 arm64; do
+            if [ ! -f "docker-$arch.tar.gz" ]; then
+              echo "::error::The $arch image didn't build, so nothing was put on ghcr.io."
+              exit 1
+            fi
+            docker load -i "docker-$arch.tar.gz"
+            docker tag "patinaplayer:$arch" "$image:$version-$arch"
+            docker push "$image:$version-$arch"
+            parts+=("$image:$version-$arch")
+          done
+          tags=(-t "$image:$version")
+          # As for the Flatpak: an older tag, or a pre-release, isn't what
+          # everyone should update to.
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [ "$latest" = "$GITHUB_REF_NAME" ]; then
+            tags+=(-t "$image:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" "${parts[@]}"
+          docker logout ghcr.io
+          if ! docker manifest inspect "$image:$version" >/dev/null 2>&1; then
+            echo "::warning::The image is on ghcr.io but still private, so nobody else can pull it. Once: your profile, Packages, patinaplayer, Package settings, Change visibility, Public."
+          fi
 
   # Puts the Flatpak on the gh-pages branch, which GitHub Pages serves, so
   # `flatpak update` finds it. The branch only ever holds the newest

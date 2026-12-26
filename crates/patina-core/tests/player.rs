@@ -614,3 +614,49 @@ fn a_song_that_opens_shows_whole_or_not_yet() {
     p.send(Command::Quit);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn letting_go_of_the_output_keeps_the_place() {
+    let dir = std::env::temp_dir().join(format!("patina-let-go-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let song = tone(&dir, "long.wav", 20.0);
+    let p = player(Arc::default());
+    p.send(Command::SetQueue {
+        paths: vec![song],
+        start: 0,
+    });
+    until(&p, |s| s.position >= Duration::from_millis(1200));
+    p.send(Command::LetGo);
+    until(&p, |s| {
+        s.state == patina_core::PlayState::Paused && s.output.is_none()
+    });
+    let at = p.snapshot().position;
+    assert!(
+        at >= Duration::from_millis(1200),
+        "it lost its place: {at:?}"
+    );
+    assert!(
+        p.snapshot().track.is_some(),
+        "the song isn't shown any more"
+    );
+    // Going somewhere else in it doesn't take the output back.
+    p.send(Command::Seek(Duration::from_secs(5)));
+    until(&p, |s| s.position == Duration::from_secs(5));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(p.snapshot().output.is_none());
+    p.send(Command::Play);
+    until(&p, |s| s.position > Duration::from_millis(5300));
+    let s = p.snapshot();
+    assert_eq!(s.state, patina_core::PlayState::Playing);
+    assert!(s.output.is_some());
+    p.send(Command::Quit);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+fn until(p: &Player, f: impl Fn(&Snapshot) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !f(&p.snapshot()) {
+        assert!(Instant::now() < deadline, "timed out: {:?}", p.snapshot());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

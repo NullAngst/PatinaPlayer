@@ -343,6 +343,8 @@ fn post(c: &Client, path: &str, body: &[u8], patience: Duration) -> Result<Vec<u
             "{} doesn't let others play on it. \"Let others play here\" is in its Settings, under Remote control",
             c.addr()
         ))),
+        // Its own music may only just be making way for this.
+        500 => Err(No::Unreached(String::from_utf8(answer).unwrap_or_default())),
         _ => Err(No::Never(match String::from_utf8(answer) {
             Ok(why) if !why.is_empty() => why,
             _ => format!("{} answered {status}", c.addr()),

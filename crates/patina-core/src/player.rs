@@ -81,6 +81,9 @@ pub enum Command {
     TogglePause,
     Play,
     Pause,
+    /// Pause, and let go of the sound card until it plays again: something
+    /// else on this device needs it.
+    LetGo,
     Stop,
     Next,
     /// Restart the track if more than 3 seconds in, otherwise go back one.
@@ -465,6 +468,8 @@ struct Core {
     muted: bool,
     /// Turn sound back on once the decoder announces the new segment.
     resume_on_segment: bool,
+    /// Paused without an output: see [`Command::LetGo`].
+    let_go: bool,
     last_error: Option<String>,
     probe_tx: Sender<Vec<(u64, PathBuf)>>,
     /// The reason the last exclusive open failed, while that track plays.
@@ -554,6 +559,7 @@ impl Core {
             heading: (0, Duration::ZERO),
             seeks: 0,
             starts: 0,
+            let_go: false,
             all_decoded: false,
             state: PlayState::Stopped,
             current: None,
@@ -907,6 +913,7 @@ impl Core {
     /// Send the decoder to `pos` in `entry`, or with no entry, stop it.
     fn send_start(&mut self, start: Option<(EntryId, Duration)>) {
         self.starts += 1;
+        self.let_go = false;
         self.send_feed(match start {
             Some((entry, pos)) => FeedCmd::Start { entry, pos },
             None => FeedCmd::Stop,
@@ -950,7 +957,7 @@ impl Core {
     /// what's heard, and further with a crossfade, so it can be into a
     /// song that isn't next any more, or done with a queue that goes on.
     fn check_lined_up(&mut self) {
-        if self.state == PlayState::Stopped || self.current_is_live() {
+        if self.state == PlayState::Stopped || self.let_go || self.current_is_live() {
             return;
         }
         let Some(cur) = self.playing().map(|s| s.entry) else {
@@ -1072,6 +1079,11 @@ impl Core {
             Some(d) => pos.min(d.saturating_sub(Duration::from_millis(250))),
             None => pos,
         };
+        if self.let_go {
+            // It opens there once it plays.
+            self.heading.1 = pos;
+            return;
+        }
         let playing = self.state == PlayState::Playing;
         // Said before the fade: a seek bar let go of would go back to the
         // old place for as long as that takes.
@@ -1082,6 +1094,30 @@ impl Core {
         self.resume_on_segment = playing;
         self.seeks += 1;
         self.send_feed(FeedCmd::Seek { entry, pos });
+    }
+
+    /// Pause where it is, and close the output. The song opens again, on a
+    /// new one, once it plays.
+    fn let_go(&mut self) {
+        // Another device's output is in nobody's way here.
+        if self.output.is_none() || self.cfg.output.cast.is_some() {
+            return;
+        }
+        if self.current_is_live() {
+            self.stop();
+        }
+        if let Some(cur) = self.current.filter(|_| self.state != PlayState::Stopped) {
+            self.command(Command::Pause);
+            let pos = self.position();
+            self.fade_out_and_wait();
+            self.flush_progress(false);
+            self.send_start(None);
+            self.clear_segments(cur, pos);
+            self.let_go = true;
+        }
+        self.output = None;
+        // A new ring, so the decoder opens a new output for the next song.
+        self.send_feed(FeedCmd::NewRing);
     }
 
     fn stop(&mut self) {
@@ -1215,6 +1251,10 @@ impl Core {
                 _ => self.command(Command::Play),
             },
             Command::Play => match self.state {
+                PlayState::Paused if self.let_go => {
+                    let (entry, pos) = self.heading;
+                    self.start_entry(entry, pos);
+                }
                 PlayState::Paused => {
                     self.shared.playing.store(true, Ordering::Relaxed);
                     self.set_state(PlayState::Playing);
@@ -1245,6 +1285,7 @@ impl Core {
                     self.set_state(PlayState::Paused);
                 }
             }
+            Command::LetGo => self.let_go(),
             Command::Stop => self.stop(),
             Command::SetSleep(t) => {
                 if t == Some(crate::sleep::SleepTimer::EndOfSong) && self.current_is_live() {

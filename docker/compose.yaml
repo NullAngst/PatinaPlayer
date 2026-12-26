@@ -1,0 +1,38 @@
+# PatinaPlayer on a server, playing out of its own sound card. Paste this
+# into a new stack in Portainer or Fleetling, or run `docker compose up -d`
+# beside it. Linux only: Docker on Windows and Macs has no sound card.
+
+services:
+  patinaplayer:
+    image: ghcr.io/nullangst/patinaplayer:latest
+    container_name: patinaplayer
+    restart: unless-stopped
+    # The server's own network, so the app finds this by itself. Only the
+    # port below is used, and the one that finds it (5353, UDP).
+    network_mode: host
+    devices:
+      - /dev/snd:/dev/snd
+    environment:
+      # What others may do with it:
+      #   play     play their music on it
+      #   control  control the player on it, with the music that's on it
+      #   both
+      CONTROL_PLAY: play
+      # What you type in the app to get in. 6 characters or more. CHANGE IT.
+      PATINA_KEY: change-me
+      # What the app calls it. Empty for the server's own name.
+      PATINA_NAME: ""
+      PATINA_PORT: 7373
+      # Part of the sound card's name, like "analog" or "usb". The log lists
+      # them all. Empty for the first one that isn't HDMI.
+      PATINA_SOUND_CARD: ""
+      # The card's own volume, 0 to 100. Empty leaves it as it is.
+      PATINA_CARD_VOLUME: ""
+    # Only for control and both: the settings and the library, and your
+    # music. Change the part before the colon to where yours is.
+    volumes:
+      - patinaplayer:/config
+      # - /home/you/Music:/music:ro
+
+volumes:
+  patinaplayer:
