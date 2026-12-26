@@ -318,6 +318,10 @@ impl Session {
     }
 }
 
+/// How long quitting waits for an iPod that's being filled: for the song
+/// it's on, and its database.
+const IPOD: Duration = Duration::from_secs(20);
+
 /// Stop the player, giving it time to fade out instead of cutting the
 /// sound. Both frontends call this on the way out.
 pub fn shutdown(browser: &mut Browser, fade_ms: u32) {
@@ -329,6 +333,7 @@ pub fn shutdown(browser: &mut Browser, fade_ms: u32) {
     let player = &browser.player;
     player.send(Command::Quit);
     std::thread::sleep(Duration::from_millis(u64::from(fade_ms.min(300)) + 50));
+    browser.finish_ipod(IPOD);
 }
 
 /// Resolve a path from the command line, with `~` expanded.

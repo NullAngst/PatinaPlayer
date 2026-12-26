@@ -62,6 +62,16 @@ impl Browser {
         }
     }
 
+    /// The app quits: a send stops after the song it's on, and the iPod is
+    /// left with a list of all that's on it.
+    pub(crate) fn finish_ipod(&mut self, patience: Duration) {
+        if self.ipod.progress.is_some()
+            && let Some(ip) = &mut self.ipod.ipod
+        {
+            ip.finish(patience);
+        }
+    }
+
     /// Look for an iPod now and then, and handle what its thread reports.
     pub(super) fn poll_ipod(&mut self) {
         // Phones have no iPods to plug in.
