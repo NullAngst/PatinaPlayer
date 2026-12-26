@@ -37,7 +37,7 @@ impl State {
             }
         }
         self.mini_lyrics(ui);
-        if shown {
+        if shown || ui.get_song_shown() {
             self.mini_song(ui);
             self.mini_wave(ui);
         }

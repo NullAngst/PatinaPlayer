@@ -9,7 +9,7 @@ impl State {
         ui.set_np_rating(self.b.playing_rating().map(i32::from).unwrap_or(-1));
         self.sync_lyrics(ui);
         self.follow_info(ui);
-        if ui.get_np_open() {
+        if ui.get_song_shown() || ui.get_np_open() {
             self.sync_now_playing(ui);
         }
         self.sync_mini(ui);

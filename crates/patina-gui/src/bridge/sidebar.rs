@@ -40,10 +40,11 @@ impl State {
         };
         // Groups folded to their heading: what's under them, up to the next
         // gap or heading, is left out.
+        // Without a sidebar nothing's folded: the menu has every group.
         // In icons only there are no headings to open them from, so
         // nothing is folded there.
         let icons_only = ui.get_side_folded() && !ui.get_drawer();
-        let folded = if icons_only {
+        let folded = if icons_only || !self.classic() {
             Vec::new()
         } else {
             self.side_folded()
@@ -219,6 +220,48 @@ impl State {
             }
         } else {
             self.side.set_vec(items);
+        }
+        self.sync_places(ui);
+    }
+
+    /// A click on an entry. It always shows the top of the view, even when
+    /// the view is the one already open: that's how you get the breadcrumbs
+    /// back after the page scrolled them away.
+    pub(super) fn open_place(&mut self, ui: &AppWindow, i: i32) {
+        match self.side_map.get(i.max(0) as usize).copied() {
+            Some(SideTarget::NowPlaying) => ui.set_np_open(true),
+            Some(SideTarget::Core(j)) => {
+                // Somewhere else: Now Playing gets out of the way, even
+                // when it's the view already open underneath.
+                ui.set_np_open(false);
+                self.fresh_view = true;
+                self.b.activate_sidebar(j);
+                ui.invoke_scroll_top();
+            }
+            Some(SideTarget::Fold(l)) => {
+                let mut f = self.side_folded();
+                if let Some(at) = f.iter().position(|x| x == l) {
+                    f.remove(at);
+                } else {
+                    f.push(l.to_string());
+                }
+                self.b.set_sidebar_folded(f);
+            }
+            _ => {}
+        }
+    }
+
+    /// A favorite moved up or down, or taken out.
+    pub(super) fn side_act(&mut self, i: i32, act: &str) {
+        let Some(SideTarget::Core(core)) = self.side_map.get(i.max(0) as usize).copied() else {
+            return;
+        };
+        if let Some(SideEntry::Favorite { id, .. }) = self.b.sidebar.get(core).cloned() {
+            match act {
+                "up" => self.b.favorite_move(id, -1),
+                "down" => self.b.favorite_move(id, 1),
+                _ => self.b.unfavorite(id),
+            }
         }
     }
 

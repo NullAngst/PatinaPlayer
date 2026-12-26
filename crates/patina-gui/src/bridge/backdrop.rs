@@ -24,16 +24,23 @@ impl State {
         }
         ui.set_backdrop(look.backdrop.index());
         ui.set_backdrop_strength(f32::from(look.backdrop_strength) / 100.0);
-        let want_blur = look.backdrop != patina_core::config::Backdrop::Off;
-        let want_accent = look.cover_accent;
-        let bg = ui.global::<P>().get_bg();
+        let layout = look.layout;
+        // The Library layout is always on the cover, and it and the Record
+        // Wall always take their colors from it.
+        let room = layout == patina_core::config::Layout::Library;
+        let own_look = layout == patina_core::config::Layout::Classic;
+        let want_blur = room || look.backdrop != patina_core::config::Backdrop::Off;
+        let want_accent = !own_look || look.cover_accent;
+        let own = ui.global::<P>().get_own();
+        let bg = own.bg;
         let flags = (
             want_blur,
             want_accent,
             bg.as_argb_encoded(),
             look.backdrop_strength,
+            layout.index(),
         );
-        let everywhere = look.backdrop == patina_core::config::Backdrop::Everywhere;
+        let everywhere = room || look.backdrop == patina_core::config::Backdrop::Everywhere;
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
@@ -50,7 +57,7 @@ impl State {
                 i,
                 f32::from(look.backdrop_strength) / 100.0,
                 bg,
-                ui.global::<P>().get_muted(),
+                own.muted,
             )
         });
         ui.global::<P>().set_wash_veil(veil);
@@ -59,6 +66,7 @@ impl State {
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let tint = ui.global::<Tint>();
+        let theme = look.theme;
         match art
             .as_ref()
             .filter(|_| want_accent)
@@ -68,8 +76,17 @@ impl State {
                 tint.set_c(c);
                 tint.set_on_c(on);
                 tint.set_on(true);
+                // The pastel themes are their colors, and true black is
+                // there to be black: only the accent changes on those.
+                let greys = !theme.is_kawaii() && theme != Theme::Oled;
+                ui.global::<P>()
+                    .set_cover(cover_palette::from_cover(&own, c, on, greys));
+                ui.global::<P>().set_from_cover(!own_look);
             }
-            None => tint.set_on(false),
+            None => {
+                tint.set_on(false);
+                ui.global::<P>().set_from_cover(false);
+            }
         }
     }
 

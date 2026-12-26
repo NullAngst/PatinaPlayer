@@ -30,6 +30,10 @@ impl State {
                 "l" | "L" if ui.get_mini_view() => {
                     ui.set_mini_tab(if ui.get_mini_tab() == 2 { 1 } else { 2 });
                 }
+                "l" | "L" if !self.classic() => {
+                    let open = self.b.lyrics().is_some();
+                    self.go_tab(ui, if open { 0 } else { 2 });
+                }
                 "l" | "L" => {
                     if ui.get_lyrics_open() && ui.get_side_shown() != 0 {
                         ui.set_side_tab(0);

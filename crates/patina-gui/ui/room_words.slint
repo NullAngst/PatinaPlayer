@@ -1,0 +1,238 @@
+// The Library layout's words: the tabs over the page, its title, and the
+// other sections beside it. Plain text, nothing boxed.
+
+import { IconButton, HScroll, MoreChip, PeekArea, RemoteLine, Tip } from "controls.slint";
+import { FilledIcon, Icon, Icons, P, Tint, Ui } from "theme.slint";
+import { Place } from "types.slint";
+
+// A word to click. The one that's open is lit, and can have a line under it.
+export component Word inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    in property <bool> underline;
+    in property <length> size: 15px;
+    in property <int> weight: 400;
+    in property <bool> centered;
+    callback clicked;
+    height: 44px;
+    min-width: row.min-width;
+    preferred-width: row.preferred-width;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        spacing: 6px;
+        alignment: root.centered ? center : start;
+        if root.icon != "": Rectangle {
+            width: 16px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                d: root.icon;
+                size: 16px;
+                stroke: root.active || ta.has-hover ? P.text : P.muted;
+            }
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: root.size;
+            font-weight: root.weight;
+            color: root.active || (ta.has-hover && !Ui.touch) ? P.text : P.muted;
+        }
+    }
+    if root.underline && root.active: Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Tint.accent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Library, Up next, Lyrics.
+export component RoomTabs inherits HorizontalLayout {
+    // 0 Library, 1 Up next, 2 Lyrics.
+    in property <int> shown;
+    // Along the bottom of a phone: they share the width.
+    in property <bool> spread;
+    callback go(int);
+    spacing: root.spread ? 0px : 30px;
+    for t[i] in ["Library", "Up next", "Lyrics"]: Word {
+        horizontal-stretch: root.spread ? 1 : 0;
+        text: t;
+        size: root.spread ? 14.5px : 17px;
+        weight: 600;
+        centered: root.spread;
+        underline: true;
+        active: i == root.shown;
+        clicked => { root.go(i); }
+    }
+}
+
+// One of a page's actions: an icon for the common ones, a word for the
+// rest.
+component PageAction inherits Rectangle {
+    in property <string> act;
+    in property <string> label;
+    callback clicked;
+    property <string> icon: root.act == "play" ? Icons.play
+        : (root.act == "shuffle" ? Icons.shuffle
+        : (root.act == "refresh" ? Icons.refresh : ""));
+    height: 44px;
+    width: root.icon != "" ? 40px : word.preferred-width + 20px;
+    if root.act == "play": Rectangle {
+        width: 40px;
+        height: 40px;
+        border-radius: 20px;
+        background: pta.has-hover ? Tint.hover : Tint.accent;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-action-default => { root.clicked(); }
+        FilledIcon { x: 13px; y: 12px; size: 16px; d: Icons.play; fill: Tint.on-accent; }
+        pta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+        if !Ui.touch: Tooltip { Tip { text: root.label; } }
+    }
+    if root.act != "play" && root.icon != "": IconButton {
+        width: 40px;
+        height: 40px;
+        icon: root.icon;
+        icon-size: 19px;
+        tip: root.label;
+        clicked => { root.clicked(); }
+    }
+    word := Word {
+        visible: root.icon == "";
+        x: 10px;
+        size: 14px;
+        weight: 500;
+        text: root.icon == "" ? root.label : "";
+        clicked => { root.clicked(); }
+    }
+}
+
+// The page's actions in a row, the less used ones behind the dots.
+export component PageActions inherits HorizontalLayout {
+    in property <[string]> actions;
+    in property <[string]> labels;
+    in property <[string]> more;
+    in property <[string]> more-labels;
+    callback act(string);
+    spacing: 2px;
+    for a[i] in root.actions: PageAction {
+        y: (parent.height - self.height) / 2;
+        act: a;
+        label: root.labels[i];
+        clicked => { root.act(a); }
+    }
+    if root.more.length > 0: Rectangle {
+        width: 40px;
+        height: 40px;
+        cma := ContextMenuArea {
+            Menu {
+                for a[i] in root.more: MenuItem { title: root.more-labels[i]; activated => { root.act(a); } }
+            }
+            IconButton {
+                width: 40px;
+                height: 40px;
+                icon: Icons.more;
+                filled: true;
+                tip: "More for this page";
+                clicked => { cma.show({ x: 0px, y: 42px }); }
+            }
+        }
+    }
+}
+
+// What's open, big, with the other sections beside it. Inside one of them,
+// the way back out is over it instead.
+export component RoomTitle inherits VerticalLayout {
+    in property <string> title;
+    in property <string> sub;
+    // Where Back goes, by name. Empty at the top of a section.
+    in property <string> up;
+    in property <[Place]> words;
+    // The words go with a section of their own, not with Settings and such.
+    in property <bool> show-words: true;
+    // A phone has the title in the bar over this.
+    in property <bool> untitled;
+    // Another player is shown: what the page does there.
+    in property <string> remote;
+    in property <[string]> actions;
+    in property <[string]> labels;
+    in property <[string]> more;
+    in property <[string]> more-labels;
+    in property <bool> narrow;
+    callback go(int);
+    callback back;
+    callback act(string);
+    spacing: 0px;
+    if root.remote != "": RemoteLine { text: root.remote; }
+    if root.up != "" && !root.untitled: HorizontalLayout {
+        alignment: start;
+        Word { height: 34px; text: root.up; icon: Icons.back; clicked => { root.back(); } }
+    }
+    if !root.untitled: HorizontalLayout {
+        spacing: 26px;
+        t := Text {
+            // The words beside it scroll; the title is read first.
+            min-width: min(self.preferred-width, 200px);
+            horizontal-stretch: root.up != "" || !root.show-words ? 1 : 0;
+            text: root.title;
+            font-family: P.serif;
+            font-weight: P.kawaii ? 900 : 700;
+            font-size: root.narrow ? 32px : 42px;
+            color: P.text;
+            overflow: elide;
+            vertical-alignment: center;
+            PeekArea { full: t.text; cut: t.preferred-width > t.width + 0.5px; }
+        }
+        if root.up == "" && root.show-words: HScroll {
+            y: root.narrow ? 6px : 10px;
+            horizontal-stretch: 1;
+            spacing: 22px;
+            for w in root.words: Word {
+                width: w.active ? 0px : self.preferred-width;
+                visible: !w.active;
+                text: w.label;
+                size: 16px;
+                clicked => { root.go(w.at); }
+            }
+        }
+    }
+    if root.untitled && root.show-words && root.up == "": HScroll {
+        spacing: 20px;
+        for w in root.words: Word {
+            text: w.label;
+            size: 15.5px;
+            weight: w.active ? 600 : 400;
+            active: w.active;
+            clicked => { root.go(w.at); }
+        }
+    }
+    HorizontalLayout {
+        height: root.actions.length > 0 || root.sub != "" ? 48px : 8px;
+        spacing: 12px;
+        s := Text {
+            horizontal-stretch: 1;
+            text: root.sub;
+            font-size: 14px;
+            color: P.muted;
+            overflow: elide;
+            vertical-alignment: center;
+            PeekArea { full: s.text; cut: s.preferred-width > s.width + 0.5px; }
+        }
+        PageActions {
+            actions: root.actions;
+            labels: root.labels;
+            more: root.more;
+            more-labels: root.more-labels;
+            act(a) => { root.act(a); }
+        }
+        @children
+    }
+}

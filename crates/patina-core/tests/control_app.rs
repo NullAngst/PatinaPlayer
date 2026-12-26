@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use far_host::*;
 use patina_core::browse::far::Seen;
 use patina_core::browse::{Activated, Browser, Change, Control, Item, Key, Section, SideEntry};
-use patina_core::config::{AppearanceConfig, Backdrop, SidebarMode, Station, Theme, Visualizer};
+use patina_core::config::{AppearanceConfig, Backdrop, Layout, SidebarMode, Station, Theme, Visualizer};
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Picture, Sync};
 use patina_core::{Command, PlayState, Player};
@@ -424,6 +424,7 @@ fn an_older_player_is_told_apart() {
 fn it_looks_like_the_app_it_shows() {
     let h = Host::with(|c| {
         c.appearance = AppearanceConfig {
+            layout: Layout::RecordWall,
             theme: Theme::Oled,
             sidebar_landscape: SidebarMode::Folded,
             sidebar_portrait: SidebarMode::Expanded,

@@ -149,15 +149,7 @@ impl State {
                 open_text(ui, "New playlist", "Name", "", None, "Create");
             }
             "subscribe" => {
-                self.dlg = Dlg::Feed;
-                open_text(
-                    ui,
-                    "Subscribe to a podcast",
-                    "Feed URL",
-                    "",
-                    None,
-                    "Subscribe",
-                );
+                self.open_feed(ui);
             }
             "open-groups" => self.b.set_settings_groups(true),
             "fold-groups" => self.b.set_settings_groups(false),

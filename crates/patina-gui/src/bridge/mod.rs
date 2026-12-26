@@ -33,8 +33,8 @@ use crate::art::{ArtCache, LARGE, Req, THUMB};
 use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
-    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, TagField, Tint, Ui, VolumeState,
+    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place, QueueRow,
+    Row, SheetItem, SideItem, SmartRule, SoundFacts, SourceRow, TagField, Tint, Ui, VolumeState,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -47,6 +47,7 @@ mod chrome;
 mod controlling;
 mod cover_choice;
 mod cover_color;
+mod cover_palette;
 mod desktop_panels;
 mod dialogs;
 mod eq_panel;
@@ -61,6 +62,7 @@ mod mini_queue;
 mod notes;
 mod now_playing;
 mod other_devices;
+mod places;
 mod playback;
 mod playlist_files;
 mod prompts;
@@ -76,6 +78,7 @@ mod sheet;
 mod sidebar;
 mod sleep;
 mod smart_edit;
+mod source_menu;
 mod sources;
 mod tag_form;
 mod tick;
@@ -89,12 +92,14 @@ use file_pickers::*;
 pub use install::install;
 use mini::Mini;
 use mini_queue::QueuePart;
+use places::*;
 use rows::*;
 use scrubber::*;
 use search::*;
 use sheet::*;
 use sidebar::*;
 use smart_edit::*;
+use source_menu::SourceAt;
 use tag_form::TagEdit;
 use visualizer::*;
 
@@ -227,6 +232,14 @@ pub struct State {
     amp_knobs: Vec<Rc<VecModel<AmpKnob>>>,
     amp_kinds: Vec<AmpKind>,
     side: Rc<VecModel<SideItem>>,
+    /// The same, sorted for the layouts without a sidebar.
+    words: Rc<VecModel<Place>>,
+    places: Rc<VecModel<Place>>,
+    /// The library section last open, for the Library tab.
+    library_section: Section,
+    /// The source menu, and what each row is.
+    source_rows: Rc<VecModel<SourceRow>>,
+    source_at: Vec<SourceAt>,
     queue: Rc<VecModel<QueueRow>>,
     /// The parts of it either side of the song playing.
     queue_before: Rc<QueuePart>,
@@ -375,7 +388,7 @@ pub struct State {
     blur_key: Option<(Option<PathBuf>, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
     /// is on, and the theme's ground color.
-    look_flags: (bool, bool, u32, u8),
+    look_flags: (bool, bool, u32, u8, i32),
     /// Placeholder rows went up for a section still to be read.
     loading_shown: bool,
     /// The cast and player pickers, as last filled: redrawn when a search
@@ -513,6 +526,11 @@ impl State {
             amp_knobs: Vec::new(),
             amp_kinds: Vec::new(),
             side: Rc::new(VecModel::default()),
+            words: Rc::default(),
+            places: Rc::default(),
+            library_section: Section::Albums,
+            source_rows: Rc::default(),
+            source_at: Vec::new(),
             queue_before: QueuePart::new(queue.clone(), true),
             queue_after: QueuePart::new(queue.clone(), false),
             queue,
@@ -587,7 +605,7 @@ impl State {
             covers_model: Rc::new(VecModel::default()),
             cover_file_pick: None,
             blur_key: None,
-            look_flags: (false, false, 0, 0),
+            look_flags: (false, false, 0, 0, 0),
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,

@@ -14,6 +14,43 @@ export struct SideItem {
     dot: int,
 }
 
+// Somewhere to go, in the Library and Record Wall layouts: a section, a
+// favorite, a mix. `at` is its place in the sidebar's list, which is what
+// opens it.
+export struct Place {
+    // 0 a place, 2 a heading, 4 a favorite
+    kind: int,
+    label: string,
+    icon: string,
+    count: string,
+    active: bool,
+    at: int,
+}
+
+// Where music comes from, in the source menu.
+export struct SourceRow {
+    label: string,
+    // What it is and how much it has, or what's wrong with it.
+    sub: string,
+    // 0 fine, 1 busy, 2 trouble, 3 plain
+    dot: int,
+    picked: bool,
+    // 0 none, 1 the folders, 2 a server that syncs, 3 Icecast
+    menu: int,
+}
+
+// What's done to the sound, for the Sound button's menu.
+export struct SoundFacts {
+    eq: bool,
+    amp: bool,
+    output: string,
+    // Empty when there's nothing to say.
+    bp: string,
+    level: string,
+    limit: string,
+    resample: string,
+}
+
 export struct Row {
     // 0 track, 1 album, 2 artist, 3 folder, 4 genre, 5 playlist, 6 station,
     // 7 podcast, 8 episode, 9 header, 10 info, 11 missing file, 12 setting,

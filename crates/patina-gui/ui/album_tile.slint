@@ -21,12 +21,12 @@ export component AlbumTile inherits Rectangle {
     property <length> press-y;
     border-radius: 8px * P.round;
     // No hover under a finger, as for list rows.
-    background: selected || item.marked ? P.raised : (ta.has-hover && !Ui.touch ? P.hover : transparent);
+    background: (selected && !Ui.airy) || item.marked ? P.raised : (ta.has-hover && !Ui.touch ? P.hover : transparent);
     border-width: item.marked ? 2px : 0px;
     border-color: P.verdigris;
     VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
+        padding: Ui.airy ? 10px : 8px;
+        spacing: Ui.airy ? 4px : 6px;
         Rectangle {
             height: self.width;
             Cover {
@@ -36,7 +36,8 @@ export component AlbumTile inherits Rectangle {
                 has-art: item.has-art;
                 waiting: item.wait;
                 empty-icon: item.kind == 2 ? Icons.artists : Icons.disc;
-                radius: 6px;
+                radius: Ui.airy ? 10px : 6px;
+                round: Ui.airy && item.kind == 2;
                 // Its server is away and none of it is kept: faded.
                 opacity: item.off ? 0.35 : 1.0;
             }
@@ -77,7 +78,7 @@ export component AlbumTile inherits Rectangle {
         tile-title := Text {
             text: item.title;
             overflow: elide;
-            font-size: 13px;
+            font-size: Ui.airy ? 15.5px : 13px;
             font-weight: P.kawaii ? 700 : 600;
             color: item.playing ? P.accent-text : (item.off ? P.wave : P.text);
         }
@@ -85,7 +86,7 @@ export component AlbumTile inherits Rectangle {
         tile-sub := Text {
             text: item.stars != "" ? item.sub + "  " + item.stars : item.sub;
             overflow: elide;
-            font-size: 12px;
+            font-size: Ui.airy ? 14px : 12px;
             color: item.off ? P.wave : P.muted;
         }
     }

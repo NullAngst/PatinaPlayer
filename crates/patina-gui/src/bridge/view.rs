@@ -11,14 +11,9 @@ impl State {
         ));
         let (layout, cols, acts) = self.chrome();
         ui.set_layout(layout);
+        let (acts, more) = self.split_actions(acts);
         set_strings(&self.actions, acts.iter().map(|(a, _)| ss(a)));
         set_strings(&self.action_labels, acts.iter().map(|(_, l)| ss(l)));
-        // Three fit on a phone; past that, two and the "…" menu.
-        let more = if acts.len() > 3 {
-            &acts[2..]
-        } else {
-            &acts[acts.len()..]
-        };
         set_strings(&self.more_actions, more.iter().map(|(a, _)| ss(a)));
         set_strings(&self.more_labels, more.iter().map(|(_, l)| ss(l)));
         set_strings(&self.crumbs, self.b.crumbs().iter().map(ss));
@@ -54,6 +49,10 @@ impl State {
         let level_changed = key != self.level_key;
         if level_changed {
             self.keep_scroll(ui);
+            // The lyrics are a page there, and this is another one.
+            if !self.classic() && !self.level_key.is_empty() {
+                self.b.lyrics_hide();
+            }
         }
         self.level_key = key;
         // Leaving a search (for one of its results, or back out of it)
@@ -208,13 +207,14 @@ impl State {
                 // The rows' whole height, for views where the page scrolls
                 // as one (the Amp and EQ panels on a phone). Matches
                 // ListRow's heights.
+                let row_h = ui.global::<Ui>().get_row_h();
                 let rows_h: f32 = rows
                     .iter()
                     .map(|r| match r.kind {
                         9 => 34.0,
                         12 => 54.0,
                         19 => 50.0,
-                        _ => 40.0,
+                        _ => row_h,
                     })
                     .sum();
                 if library_view && rows.len() >= CACHE_ROWS {

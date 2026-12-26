@@ -60,8 +60,9 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// didn't say, had only play, pause and the like. 3 is encrypted. 4 can
 /// play on the controller. 5 has names people choose. 6 says how it looks,
 /// 8 with everything in Appearance. 9 has players remembered. 10 lists who
-/// controls it, and long lists come as only what changed in them.
-pub const API: u32 = 10;
+/// controls it, and long lists come as only what changed in them. 11 has
+/// the layouts.
+pub const API: u32 = 11;
 
 /// What PatinaPlayer calls itself in a [`Hello`].
 const APP: &str = "PatinaPlayer";

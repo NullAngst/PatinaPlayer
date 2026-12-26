@@ -241,6 +241,13 @@ impl Config {
             on: rlim.on.unwrap_or(true),
             ceiling_db: rlim.ceiling_db.unwrap_or(-1.0).clamp(-6.0, 0.0),
         };
+        let layout = match &look.layout {
+            Some(l) => l.parse::<Layout>().map_err(|msg| ConfigError::Parse {
+                path: path.to_path_buf(),
+                msg: format!("appearance.layout: {msg}"),
+            })?,
+            None => Layout::default(),
+        };
         let theme = match look.theme {
             Some(t) => t.parse::<Theme>().map_err(|msg| ConfigError::Parse {
                 path: path.to_path_buf(),
@@ -387,6 +394,7 @@ impl Config {
                 trim_silence: pods.trim_silence.unwrap_or(false),
             },
             appearance: AppearanceConfig {
+                layout,
                 theme,
                 sidebar_landscape,
                 sidebar_portrait,

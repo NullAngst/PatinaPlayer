@@ -1,7 +1,9 @@
-//! The [appearance] section: theme, backdrop, visualizer, sidebar.
+//! The [appearance] section: layout, theme, backdrop, visualizer, sidebar.
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AppearanceConfig {
+    /// How the window is laid out.
+    pub layout: Layout,
     pub theme: Theme,
     /// The GUI's sidebar with the window wider than it's tall.
     pub sidebar_landscape: SidebarMode,
@@ -31,6 +33,7 @@ pub struct AppearanceConfig {
 impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
+            layout: Layout::default(),
             theme: Theme::default(),
             sidebar_landscape: SidebarMode::default(),
             sidebar_portrait: SidebarMode::default(),
@@ -42,6 +45,59 @@ impl Default for AppearanceConfig {
             minimal_driving: true,
             sidebar_folded: None,
         }
+    }
+}
+
+/// How the window is laid out. The terminal app has its own way.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Layout {
+    /// The player on the left, the library beside it.
+    #[default]
+    Library,
+    /// Covers edge to edge, with the player floating over them.
+    RecordWall,
+    /// The sidebar and the bottom bar, as it was up to version 4.
+    Classic,
+}
+
+impl Layout {
+    pub const ALL: [Layout; 3] = [Layout::Library, Layout::RecordWall, Layout::Classic];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Layout::Library => "library",
+            Layout::RecordWall => "record-wall",
+            Layout::Classic => "classic",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Layout::Library => "Library",
+            Layout::RecordWall => "Record Wall",
+            Layout::Classic => "Classic",
+        }
+    }
+
+    /// The GUI's number for it.
+    pub fn index(self) -> i32 {
+        match self {
+            Layout::Classic => 0,
+            Layout::Library => 1,
+            Layout::RecordWall => 2,
+        }
+    }
+}
+
+impl std::str::FromStr for Layout {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        Layout::ALL
+            .into_iter()
+            .find(|l| l.as_str().eq_ignore_ascii_case(s.trim()))
+            .ok_or_else(|| format!("unknown layout \"{s}\" (library, record-wall, classic)"))
     }
 }
 

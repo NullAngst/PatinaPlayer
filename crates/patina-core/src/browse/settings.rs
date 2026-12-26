@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use crate::audio::output::exclusive::HwDevice;
 use crate::audio::output::{Backend, BitPerfect, OutDevice, RATES, SampleFormat};
-use crate::config::{Backdrop, Config, SidebarMode, Theme, Visualizer};
+use crate::config::{Backdrop, Config, Layout, SidebarMode, Theme, Visualizer};
 use crate::control::wire::Fixed;
 use crate::dsp::resample::Quality;
 use crate::remote::{ServerKind, ServerStatus, StreamFormat};
@@ -45,6 +45,8 @@ pub enum Key {
     SourceOrder,
     Theme,
     /// The GUI's sidebar with the window wider than it's tall.
+    /// How the window is laid out.
+    Layout,
     SidebarLandscape,
     /// And taller than it's wide.
     SidebarPortrait,
@@ -770,6 +772,7 @@ mod tests {
         }
         // What works on a phone stays.
         for k in [
+            Key::Layout,
             Key::Theme,
             Key::Backend,
             Key::BufferMs,

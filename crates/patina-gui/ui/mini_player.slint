@@ -8,12 +8,13 @@
 // beside the title and the buttons.
 
 import { P, Ui, Tint, Icon, FilledIcon, Icons } from "theme.slint";
-import { NpSong, NpControls, QueueRow, VolumeState } from "types.slint";
+import { NpSong, NpControls, QueueRow, SoundFacts, VolumeState } from "types.slint";
 import { PeekArea, IconButton, SleepButton, RemoteLine, Badge, Chip } from "controls.slint";
 import { Cover, Wash, Visualizer, CoverMenu } from "cover.slint";
 import { Bar, SpeedMenu } from "fields.slint";
 import { SeekWave } from "waveform.slint";
 import { MiniList } from "mini_list.slint";
+import { SoundButton } from "sound_menu.slint";
 
 // A button in a cell of its own size, so a row of them keeps its spacing
 // and a finger has room.
@@ -291,6 +292,11 @@ export component MiniPlayer inherits Rectangle {
     in property <bool> minimal;
     // It's here for the button, not for a small window.
     in property <bool> chosen;
+    // It's a part of the window, not over it: the Library layout's player.
+    // No lists, no way out, and the sound's button.
+    in property <bool> docked;
+    in property <SoundFacts> sound;
+    callback sound-act(string);
     in property <int> vis-style;
     in property <[float]> vis-bars;
     in property <string> vis-wave;
@@ -333,13 +339,13 @@ export component MiniPlayer inherits Rectangle {
     // ----- What fits -----
     // The player and the lists beside each other.
     property <bool> wide: root.width >= 700px && root.height >= 240px;
-    property <bool> halves: root.wide && root.list-open;
+    property <bool> halves: root.wide && root.list-open && !root.docked;
     // The player's part.
     property <length> pw: root.halves ? root.width / 2 : root.width;
-    property <length> pad: root.wide ? 24px : 18px;
-    property <length> cw: min(root.pw - 2 * root.pad, root.wide ? 500px : 460px);
+    property <length> pad: root.wide ? 24px : (root.docked && root.width >= 420px ? 36px : 18px);
+    property <length> cw: min(root.pw - 2 * root.pad, root.wide ? 500px : (root.docked ? 420px : 460px));
     // Bigger buttons and type: half a big window, or fingers.
-    property <bool> big: root.wide && root.height >= 660px;
+    property <bool> big: (root.wide || root.docked) && root.height >= 660px;
     property <bool> roomy: root.big || Ui.touch;
     // Its rows, top to bottom, each with the gap over it.
     property <length> wave-h: root.big ? 66px : (Ui.touch ? 52px : 46px);
@@ -358,7 +364,7 @@ export component MiniPlayer inherits Rectangle {
     // Lyrics are read, not glanced at: the cover makes way for more of them.
     property <length> list-want: root.tab == 2 ? max(root.list-min, root.height * 0.42) : root.list-min;
     animate list-want { duration: 200ms; easing: ease-out; }
-    property <bool> under: !root.wide && root.height >= root.most + 2 * root.pad + 0.7 * root.cw + root.list-min;
+    property <bool> under: !root.wide && !root.docked && root.height >= root.most + 2 * root.pad + 0.7 * root.cw + root.list-min;
     // No room for the album, the format and the stars.
     property <bool> lean: root.height < root.most + 2 * root.pad + 150px;
     property <bool> beside: root.height < root.least + 2 * root.pad + 104px;
@@ -371,10 +377,10 @@ export component MiniPlayer inherits Rectangle {
     // How far a swipe down has the page moved.
     property <length> drag: down.swiping ? max(0px, down.current-position.y - down.pressed-position.y) : 0px;
 
-    background: P.bg;
+    background: root.docked ? transparent : P.bg;
     // Nothing under it takes a tap.
     TouchArea {}
-    if root.show-wash: Wash {
+    if root.show-wash && !root.docked: Wash {
         width: parent.width;
         height: parent.height;
         art: root.blur;
@@ -390,7 +396,7 @@ export component MiniPlayer inherits Rectangle {
         y: 0px;
         width: root.pw;
         height: root.ph;
-        enabled: Ui.touch;
+        enabled: Ui.touch && !root.docked;
         handle-swipe-down: true;
         swiped => {
             if self.current-position.y - self.pressed-position.y > min(140px, root.height / 4) {
@@ -530,8 +536,8 @@ export component MiniPlayer inherits Rectangle {
             }
             HorizontalLayout {
                 height: root.icons-h;
-                alignment: root.wide ? center : space-between;
-                spacing: root.wide ? 6px : 0px;
+                alignment: root.wide || root.docked ? center : space-between;
+                spacing: root.wide || root.docked ? 6px : 0px;
                 if root.song.love > 0: MiniButton {
                     y: parent.height - self.height;
                     icon: Icons.heart;
@@ -539,6 +545,15 @@ export component MiniPlayer inherits Rectangle {
                     filled: root.song.love == 2;
                     active: root.song.love == 2;
                     clicked => { root.do("love"); }
+                }
+                if root.docked: SoundButton {
+                    y: parent.height - self.height;
+                    width: Ui.touch ? 44px : 38px;
+                    height: self.width;
+                    icon-size: Ui.touch ? 21px : 18px;
+                    facts: root.sound;
+                    minimal: root.minimal;
+                    act(a) => { root.sound-act(a); }
                 }
                 MiniButton {
                     y: parent.height - self.height;
@@ -574,6 +589,12 @@ export component MiniPlayer inherits Rectangle {
                     active: root.list-open;
                     clicked => { root.list-open = !root.list-open; }
                 }
+                if root.docked: MiniButton {
+                    y: parent.height - self.height;
+                    icon: Icons.mini;
+                    tip: "Mini Player";
+                    clicked => { root.do("mini"); }
+                }
                 // Out: by name where there's room.
                 if root.named: Rectangle { width: 2px; }
                 if root.named: Chip {
@@ -582,7 +603,7 @@ export component MiniPlayer inherits Rectangle {
                     icon: Icons.exit;
                     clicked => { root.do("exit"); }
                 }
-                if !root.named: MiniButton {
+                if !root.named && !root.docked: MiniButton {
                     y: parent.height - self.height;
                     icon: root.chosen ? Icons.exit : Icons.chevron-down;
                     icon-size: root.chosen ? 18px : 22px;
@@ -652,9 +673,9 @@ export component MiniPlayer inherits Rectangle {
                     }
                     MiniButton {
                         width: 32px;
-                        icon: root.chosen ? Icons.exit : Icons.chevron-down;
-                        tip: root.exit-label;
-                        clicked => { root.do("exit"); }
+                        icon: root.docked ? Icons.mini : (root.chosen ? Icons.exit : Icons.chevron-down);
+                        tip: root.docked ? "Mini Player" : root.exit-label;
+                        clicked => { root.do(root.docked ? "mini" : "exit"); }
                     }
                 }
                 // Its icons line up with the text over them, not their edges.
