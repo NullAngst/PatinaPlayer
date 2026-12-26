@@ -4,6 +4,9 @@
 use super::controlling::EXIT_FIRST;
 use super::*;
 
+/// What the row for this device's own sound is called.
+pub(super) const OWN_SOUND: &str = "This device's own sound";
+
 impl State {
     /// Play on: this device or one on the network. Looks again each time,
     /// listing what was found before until the new answer's in.
@@ -28,7 +31,11 @@ impl State {
         if self.b.cast_looking() {
             rows.push(CastRow::Looking);
         }
+        rows.push(CastRow::Patina);
         rows.push(CastRow::Snapcast);
+        if self.b.is_far() {
+            rows.push(CastRow::OwnSound);
+        }
         let here = self.there().unwrap_or_else(|| "This device".into());
         let items = rows.iter().map(|r| {
             ss(match r {
@@ -39,6 +46,8 @@ impl State {
                 }
                 CastRow::To(t) => self.b.cast_label(t),
                 CastRow::Looking => "Looking for devices…".to_string(),
+                CastRow::Patina => "A PatinaPlayer, by address…".to_string(),
+                CastRow::OwnSound => format!("{OWN_SOUND}…"),
                 CastRow::Snapcast => "A Snapcast server, by address…".to_string(),
             })
         });
@@ -49,7 +58,10 @@ impl State {
     pub(super) fn cast_pick(&mut self, ui: &AppWindow, row: CastRow) {
         match row {
             CastRow::Here => self.b.cast_to(None),
+            CastRow::To(t) if self.b.needs_code(&t) => return self.ask_play_code(ui, t, false),
             CastRow::To(t) => self.b.cast_to(Some(t)),
+            CastRow::Patina => return self.ask_play_addr(ui),
+            CastRow::OwnSound => return self.open_own_sound(ui),
             // Still looking: leave the list up.
             CastRow::Looking => {
                 self.dlg = Dlg::Cast(Vec::new());
@@ -75,13 +87,13 @@ impl State {
         ui.invoke_focus_root();
     }
 
-    /// Control another player: the ones that answer on the network.
+    /// Control a device: the ones that answer on the network.
     pub(super) fn open_players(&mut self, ui: &AppWindow) {
         if self.b.is_far() {
             return self.b.note(EXIT_FIRST);
         }
         self.b.look_for_players();
-        ui.set_dlg_title(ss("Control another player"));
+        ui.set_dlg_title(ss("Control a device"));
         ui.set_dlg_new_first(false);
         self.dlg = Dlg::Players(Vec::new());
         self.players_shown = u64::MAX;
@@ -135,7 +147,7 @@ impl State {
                 let last = last.map(|p| p.addr.clone()).unwrap_or_default();
                 open_text(
                     ui,
-                    "Control another player",
+                    "Control a device",
                     "Address: host or host:port",
                     &last,
                     Some(("Its code", "")),
@@ -157,6 +169,7 @@ impl State {
     /// Every tick: pickers whose search finished.
     pub(super) fn other_devices_tick(&mut self, ui: &AppWindow) {
         self.fill_cast();
+        self.fill_own_sound();
         self.fill_players();
         let known = |r: &&PlayerRow| matches!(r, PlayerRow::Found(f) if f.known);
         ui.set_dlg_known(match &self.dlg {

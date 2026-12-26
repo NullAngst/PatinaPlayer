@@ -326,6 +326,7 @@ pub fn install(
     on!(on_trim_toggle, |s, _u| s.b.toggle_trim());
     on!(on_dlg_accept, |s, u| s.dlg_accept(&u));
     on!(on_cast_clicked, |s, u| s.open_cast(&u));
+    on!(on_remote_clicked, |s, u| s.open_remote_menu(&u));
     on!(on_smart_name_edited, |s, _u, t| {
         if let Some(e) = &mut s.smart_edit {
             e.name = t.to_string();

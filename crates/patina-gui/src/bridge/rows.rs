@@ -243,6 +243,8 @@ impl State {
                             st.key,
                             SettingKey::RemoteCode
                                 | SettingKey::ControlAnother
+                                | SettingKey::PlayOnDevice
+                                | SettingKey::EndGuest
                                 | SettingKey::ShowOut(_)
                         ) =>
                     {

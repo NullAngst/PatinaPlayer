@@ -141,6 +141,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 InputPurpose::PlayerCode { .. } => {
                     "Its code (Settings, Remote control, on that one)"
                 }
+                InputPurpose::PlayAddr => "PatinaPlayer to play on: host or host:port",
+                InputPurpose::PlayCode { .. } => {
+                    "Its code (on its screen, or in its Settings, Remote control)"
+                }
                 InputPurpose::Sleep if app.snap.sleep.is_some() => {
                     "Sleep timer (empty turns it off)"
                 }
@@ -252,6 +256,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     }
                     CastRow::To(t) => app.b.cast_label(t),
                     CastRow::Looking => "Looking for devices…".to_string(),
+                    CastRow::Patina => "A PatinaPlayer, by address…".to_string(),
+                    CastRow::OwnSound => "This device's own sound…".to_string(),
                     CastRow::Snapcast => "A Snapcast server, by address…".to_string(),
                 })
                 .collect();
@@ -265,6 +271,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 false,
             );
         }
+        Modal::PickOwnDevice { options, selected } => {
+            let title = "This device's own sound. Enter picks";
+            draw_pick(f, app, area, title, options, *selected, false);
+        }
         Modal::PickPlayer { rows, selected, .. } => {
             let names: Vec<String> = rows
                 .iter()
@@ -275,7 +285,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     PlayerRow::Type => "By address…".to_string(),
                 })
                 .collect();
-            let title = "Control another player. Enter picks, x forgets";
+            let title = "Control a device. Enter picks, x forgets";
             draw_pick(f, app, area, title, &names, *selected, false);
         }
         Modal::PickRate {

@@ -142,6 +142,12 @@ pub enum InputPurpose {
         addr: String,
         name: String,
     },
+    /// The address of a device to play on, then its code.
+    PlayAddr,
+    PlayCode {
+        addr: String,
+        name: String,
+    },
     /// The sleep timer: a length, a time, or "end".
     Sleep,
 }
@@ -213,6 +219,11 @@ pub enum Modal {
         selected: usize,
         shown: u64,
     },
+    /// This device's own output, while another player is controlled.
+    PickOwnDevice {
+        options: Vec<String>,
+        selected: usize,
+    },
     /// Another player to control. `shown` as above.
     PickPlayer {
         rows: Vec<PlayerRow>,
@@ -228,8 +239,12 @@ pub enum CastRow {
     To(patina_core::cast::Target),
     /// Still looking: not a choice.
     Looking,
+    /// Type the address of a PatinaPlayer that lets others play on it.
+    Patina,
     /// Type a snapserver's address.
     Snapcast,
+    /// Where this device's own sound goes, while another one is controlled.
+    OwnSound,
 }
 
 pub struct App {

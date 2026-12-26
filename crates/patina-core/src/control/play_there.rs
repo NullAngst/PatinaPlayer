@@ -231,8 +231,11 @@ impl Way {
 #[derive(Default)]
 struct Cover {
     of: Option<PathBuf>,
-    found: Arc<Mutex<Option<(String, Vec<u8>)>>>,
+    found: Arc<Mutex<Option<Picture>>>,
 }
+
+/// What tells it from others, and its file's bytes.
+type Picture = (String, Vec<u8>);
 
 impl Cover {
     /// Tells the cover of what `player` plays from others. Empty until

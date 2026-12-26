@@ -77,7 +77,7 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         ),
         (
             "Ctrl+R / Ctrl+X",
-            "Control another player: its app takes over this screen / exit remote control",
+            "Control a device: its app takes over this screen / exit remote control",
         ),
         (
             "Ctrl+Z",

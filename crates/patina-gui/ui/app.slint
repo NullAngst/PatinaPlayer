@@ -478,6 +478,7 @@ export component AppWindow inherits Window {
         else if a == "mute" { root.toggle-mute(); }
         else if a == "love" { root.love-clicked(); }
         else if a == "cast" { root.cast-clicked(); }
+        else if a == "remote" { root.remote-clicked(); }
         else if a == "info" { root.info-button(); }
         else if a == "vis" { root.vis-next(); }
         else if a == "mini" { root.mini-open(); }
@@ -635,6 +636,8 @@ export component AppWindow inherits Window {
     in property <bool> casting;
     in property <string> cast-name;
     callback cast-clicked;
+    // Controlling a device, playing on one, letting others play here.
+    callback remote-clicked;
     // Another player's app shows here, controlled from this one.
     in property <bool> remote;
     // Its name, and what the open page does there: "Browsing on Den".

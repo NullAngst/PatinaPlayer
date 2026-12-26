@@ -382,7 +382,7 @@ Plex is a server kind like the others: its music libraries are copied into the i
 
 Run the whole app on another device from here: its library, playlists, radio, queue, EQ and settings. It takes on that player's Appearance settings, at this window's own size. A phone, a desktop window and a terminal can each control any of the others.
 
-- To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control another player in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
+- To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control a device in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
 - Control player on startup picks a remembered player to control as soon as the app starts. If it doesn't answer within 12 seconds, or you tap or press a key, the app stays on this device.
 - It comes up in the other device's theme and in your own layout, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
 - While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
@@ -484,7 +484,7 @@ HEADS UP IF YOU'VE USED THE TERMINAL APP BEFORE: Space in a list now picks the r
 | < / > | Import a playlist file or a smart playlist file / export the selection or view as M3U8 |
 | } | Export the selected or open smart playlist's rules, to import elsewhere |
 | Ctrl+T | Play on another device: a Chromecast, a DLNA renderer, a Snapcast server, or the player controlling this one |
-| Ctrl+R / Ctrl+X | Control another player, whose app takes over this screen / exit remote control |
+| Ctrl+R / Ctrl+X | Control a device: another player, whose app takes over this screen / exit remote control |
 | Ctrl+Z | Undo: put back what was just deleted or taken out (for 10 seconds) |
 | : | Command palette: find any command by name and run it |
 | o / O | Sort Albums or Songs / reverse Songs |

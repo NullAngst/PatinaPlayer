@@ -68,6 +68,7 @@ mod playback;
 mod playlist_files;
 mod prompts;
 mod queue_panel;
+mod remote_menu;
 mod row_art;
 mod row_menu;
 mod rows;
@@ -176,6 +177,16 @@ enum Dlg {
     PlayerCode(String, String),
     /// Typing a player's address and code.
     PlayerAddr,
+    /// The remote button's list.
+    Remote(Vec<remote_menu::RemoteRow>),
+    /// Where this device's own sound goes, while the window shows another
+    /// player.
+    Own(Vec<remote_menu::OwnRow>),
+    /// The code of a device to play on, for this device's own player or
+    /// the one on screen.
+    PlayCode(patina_core::cast::Target, bool),
+    /// Typing the address and code of one.
+    PlayAddr,
 }
 
 /// A row of the Play on picker.
@@ -184,7 +195,11 @@ enum CastRow {
     Here,
     To(patina_core::cast::Target),
     Looking,
+    /// A PatinaPlayer, by address.
+    Patina,
     Snapcast,
+    /// Where this device's own sound goes, while another one is controlled.
+    OwnSound,
 }
 
 /// A row of the player picker.
@@ -243,7 +258,7 @@ pub struct State {
     /// The page Up next was opened from, in the library or not.
     page_before: Section,
     /// A seek the player may not have done yet: the song, where to, and when.
-    seeking: Option<(Option<patina_core::EntryId>, Duration, Instant)>,
+    seeking: Option<(Option<patina_core::queue::EntryId>, Duration, Instant)>,
     /// The source menu, and what each row is.
     source_rows: Rc<VecModel<SourceRow>>,
     source_at: Vec<SourceAt>,

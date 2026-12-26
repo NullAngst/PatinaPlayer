@@ -28,8 +28,20 @@ impl App {
         if self.b.cast_looking() {
             rows.push(CastRow::Looking);
         }
+        rows.push(CastRow::Patina);
         rows.push(CastRow::Snapcast);
+        if self.b.is_far() {
+            rows.push(CastRow::OwnSound);
+        }
         rows
+    }
+
+    /// The code of a device to play on.
+    pub(super) fn ask_play_code(&mut self, addr: String, name: String) {
+        self.modal = Modal::Input {
+            purpose: InputPurpose::PlayCode { addr, name },
+            buf: String::new(),
+        };
     }
 
     /// The picker's rows follow the search as devices answer.
@@ -55,7 +67,17 @@ impl App {
     pub(super) fn cast_pick(&mut self, row: Option<CastRow>) {
         match row {
             Some(CastRow::Here) => self.b.cast_to(None),
+            Some(CastRow::To(t)) if self.b.needs_code(&t) => {
+                self.ask_play_code(t.addr, t.name);
+            }
             Some(CastRow::To(t)) => self.b.cast_to(Some(t)),
+            Some(CastRow::Patina) => {
+                self.modal = Modal::Input {
+                    purpose: InputPurpose::PlayAddr,
+                    buf: String::new(),
+                }
+            }
+            Some(CastRow::OwnSound) => self.pick_own_device(),
             // Still looking: leave the list up.
             Some(CastRow::Looking) => self.open_cast(),
             Some(CastRow::Snapcast) => {

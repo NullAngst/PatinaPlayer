@@ -83,7 +83,11 @@ impl State {
             Control::Action(_)
                 if matches!(
                     st.key,
-                    SettingKey::RemoteCode | SettingKey::ControlAnother | SettingKey::ShowOut(_)
+                    SettingKey::RemoteCode
+                        | SettingKey::ControlAnother
+                        | SettingKey::PlayOnDevice
+                        | SettingKey::EndGuest
+                        | SettingKey::ShowOut(_)
                 ) =>
             {
                 "measure"
@@ -115,10 +119,14 @@ impl State {
         if key == SettingKey::ControlAnother {
             return self.open_players(ui);
         }
+        if key == SettingKey::PlayOnDevice {
+            return self.open_cast(ui);
+        }
         match key {
             SettingKey::PlexSignIn
             | SettingKey::SnapRefresh
             | SettingKey::SnapListen(_)
+            | SettingKey::EndGuest
             | SettingKey::ShowOut(_) => {
                 return self.b.change_setting(&key, Change::Toggle);
             }

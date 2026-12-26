@@ -318,7 +318,7 @@ export component MiniPlayer inherits Rectangle {
     out property <bool> listing: root.halves || root.under;
     out property <length> row-h: Ui.touch || root.halves ? 56px : 50px;
     // "go-album", "cover-find" and the like, and what the buttons do:
-    // "play", "next", "love", "cast", "info", "exit"...
+    // "play", "next", "love", "cast", "remote", "info", "exit"...
     callback act(string);
     callback do(string);
     callback seek(float);
@@ -372,7 +372,7 @@ export component MiniPlayer inherits Rectangle {
     property <length> side: min(root.cw, max(root.under ? 110px : 0px, root.height - root.rows - 2 * root.pad - (root.under ? root.list-want : 0px)));
     property <length> ph: root.under ? root.rows + root.side + 2 * root.pad : root.height;
     property <length> time-w: root.big ? 44px : 36px;
-    property <bool> named: root.wide && root.chosen && root.cw >= 420px;
+    property <bool> named: root.wide && root.chosen && root.cw >= 470px;
     property <string> exit-label: root.chosen ? "Exit Mini Player" : "Close Now Playing";
     // How far a swipe down has the page moved.
     property <length> drag: down.swiping ? max(0px, down.current-position.y - down.pressed-position.y) : 0px;
@@ -561,6 +561,13 @@ export component MiniPlayer inherits Rectangle {
                     tip: root.c.cast != "" ? "Playing on " + root.c.cast : "Play on another device";
                     active: root.c.cast != "";
                     clicked => { root.do("cast"); }
+                }
+                MiniButton {
+                    y: parent.height - self.height;
+                    icon: Icons.remote;
+                    tip: root.remote-name != "" ? "Controlling " + root.remote-name : "Control a device, or play on one";
+                    active: root.remote-name != "";
+                    clicked => { root.do("remote"); }
                 }
                 Rectangle {
                     y: parent.height - self.height;
