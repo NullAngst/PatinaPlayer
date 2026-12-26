@@ -53,6 +53,8 @@ struct Session {
     last: Instant,
     /// The controller's id and name, once it has said who it is.
     who: Option<(String, String)>,
+    /// It's here to play its own music, so it's no controller.
+    plays: bool,
 }
 
 /// A player controlling this one. Not a [`Session`]: it can have a few,
@@ -187,10 +189,17 @@ impl Door {
 
     /// The controller at the other end of pairing `id` says who it is. As
     /// [`Self::heard_from`].
-    pub fn introduce(&self, id: &str, who: &str, name: &str) -> Result<(), &'static str> {
+    pub fn introduce(
+        &self,
+        id: &str,
+        who: &str,
+        name: &str,
+        plays: bool,
+    ) -> Result<(), &'static str> {
         if let Some(s) = self.sessions.locked().get_mut(id)
             && !who.is_empty()
         {
+            s.plays = plays;
             // It ends up on a screen, which may be a terminal.
             s.who = Some((who.to_string(), tidy(name)));
         }
@@ -202,7 +211,8 @@ impl Door {
     /// is why it can't be: its place is taken, or it was shown out.
     pub fn heard_from(&self, id: &str) -> Result<(), &'static str> {
         let all = self.sessions.locked();
-        let Some((who, name)) = all.get(id).and_then(|s| s.who.as_ref()) else {
+        let controls = all.get(id).filter(|s| !s.plays);
+        let Some((who, name)) = controls.and_then(|s| s.who.as_ref()) else {
             return Ok(());
         };
         if self.shown_out.locked().contains(who) {
@@ -245,6 +255,12 @@ impl Door {
     pub fn who(&self, id: &str) -> Option<String> {
         let all = self.sessions.locked();
         all.get(id)?.who.as_ref().map(|(who, _)| who.clone())
+    }
+
+    /// Who plays from the other end of pairing `id`: an id and a name.
+    pub fn player(&self, id: &str) -> Option<(String, String)> {
+        let all = self.sessions.locked();
+        all.get(id).filter(|s| s.plays)?.who.clone()
     }
 
     /// The controller at the other end of pairing `id` is done.
@@ -359,6 +375,7 @@ impl Door {
                 standing: Standing::New,
                 last: Instant::now(),
                 who: None,
+                plays: false,
             },
         );
     }
@@ -405,7 +422,7 @@ mod tests {
         let ip = IpAddr::from([127, 0, 0, 1]);
         let (_, id) = d.pair(&share, ip).unwrap();
         d.proved(&id);
-        let _ = d.introduce(&id, who, "Phone\u{1b}[2J");
+        let _ = d.introduce(&id, who, "Phone\u{1b}[2J", false);
         id
     }
 
@@ -439,7 +456,7 @@ mod tests {
         assert!(here(&d).is_empty());
 
         // A stranger isn't one.
-        let _ = d.introduce("no such pairing", "c", "C");
+        let _ = d.introduce("no such pairing", "c", "C", false);
         assert!(here(&d).is_empty());
     }
 

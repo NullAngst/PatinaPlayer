@@ -197,6 +197,10 @@ pub enum Key {
     CastSnapcast,
     /// Let other players control this one.
     RemoteEnabled,
+    /// Let them play their own music on this device.
+    PlayHere,
+    /// Whoever does now: its row ends that.
+    EndGuest,
     /// What this player is called on the other device.
     PlayerName,
     /// Make up a new remote control code.
@@ -205,6 +209,8 @@ pub enum Key {
     ShowOut(String),
     /// Find another player to control. The window does it.
     ControlAnother,
+    /// Find another device to play on. The window does it.
+    PlayOnDevice,
     /// Which one to control as soon as the app starts.
     ControlOnStart,
     /// Play on whoever starts controlling this one.
@@ -464,6 +470,8 @@ pub struct Live {
     pub remote_port: Option<u16>,
     /// The players controlling this one.
     pub controllers: Vec<crate::cast::Target>,
+    /// Who plays on this device from another one.
+    pub guest: Option<String>,
     /// The snapserver's rooms, for the Snapcast page.
     pub snap: SnapLive,
 }
@@ -530,6 +538,7 @@ struct Ctx<'a> {
     outputs: &'a [OutDevice],
     remote_port: Option<u16>,
     controllers: &'a [crate::cast::Target],
+    guest: Option<&'a str>,
     snap: &'a SnapLive,
 }
 
@@ -550,6 +559,7 @@ pub fn rows(
         outputs,
         remote_port,
         controllers,
+        guest,
         snap,
     } = live;
     let lastfm = lastfm.as_ref();
@@ -566,6 +576,7 @@ pub fn rows(
         outputs: &outputs,
         remote_port,
         controllers: &controllers,
+        guest: guest.as_deref(),
         snap: &snap,
     };
     let mut v: Vec<(Option<&'static str>, Setting)> = Vec::new();

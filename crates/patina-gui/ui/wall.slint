@@ -335,8 +335,8 @@ export component WallBar inherits Rectangle {
                     BarButton { large: true; icon: Icons.prev; filled: true; tip: "Back"; clicked => { root.do("prev"); } }
                     RoundPlay { y: (parent.height - self.height) / 2; size: root.low ? 50px : 62px; ground: WallInk.text; ink: WallInk.ground; playing: root.c.playing; clicked => { root.do("play"); } }
                     BarButton { large: true; icon: Icons.next; filled: true; tip: "Next"; clicked => { root.do("next"); } }
-                    if root.roomy: BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? 0 : 1); } }
-                    if root.roomy: BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? 0 : 2); } }
+                    if root.roomy: BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? -1 : 1); } }
+                    if root.roomy: BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? -1 : 2); } }
                 }
             }
         }
@@ -387,8 +387,8 @@ export component WallBar inherits Rectangle {
                 height: 48px;
                 PlaceButton { size: 20px; label: root.place; open: root.places-open; clicked => { root.places(); } }
                 Rectangle { horizontal-stretch: 1; }
-                BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? 0 : 1); } }
-                BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? 0 : 2); } }
+                BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? -1 : 1); } }
+                BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? -1 : 2); } }
                 BarButton { icon: root.searching ? Icons.close : Icons.search; tip: "Search"; clicked => { root.search(); } }
             }
         }

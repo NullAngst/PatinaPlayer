@@ -43,12 +43,15 @@ pub(super) struct RawNetwork {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawCast {
     pub(super) snapcast: Option<String>,
+    #[serde(default)]
+    pub(super) player: Vec<RawPlayer>,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawRemote {
     pub(super) enabled: Option<bool>,
+    pub(super) play_here: Option<bool>,
     pub(super) name: Option<String>,
     pub(super) port: Option<u16>,
     pub(super) code: Option<String>,

@@ -51,8 +51,9 @@ impl State {
             look.backdrop_strength,
             layout.index(),
         );
+        // An open album's page on the wall is in its own cover's color.
         let everywhere =
-            room || !wall && look.backdrop == patina_core::config::Backdrop::Everywhere;
+            room || look.backdrop == patina_core::config::Backdrop::Everywhere && !open;
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();

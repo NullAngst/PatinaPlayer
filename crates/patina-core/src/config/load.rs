@@ -45,6 +45,24 @@ impl Default for Config {
     }
 }
 
+/// Players as they're in the file, each address once.
+fn known_players(all: impl IntoIterator<Item = RawPlayer>) -> Vec<KnownPlayer> {
+    let mut players: Vec<KnownPlayer> = Vec::new();
+    for p in all {
+        let addr = p.addr.trim().to_string();
+        let name = crate::control::name::tidy(&p.name);
+        if addr.is_empty() || players.iter().any(|q| q.addr == addr) {
+            continue;
+        }
+        players.push(KnownPlayer {
+            name: if name.is_empty() { addr.clone() } else { name },
+            addr,
+            code: p.code.trim().to_string(),
+        });
+    }
+    players
+}
+
 impl Config {
     /// Parse config text. `path` is only used in error messages.
     pub fn parse(text: &str, path: &Path) -> Result<Self, ConfigError> {
@@ -432,13 +450,15 @@ impl Config {
                     None => crate::ipod::Target::default(),
                 },
             },
-            cast: CastConfig {
-                snapcast: raw
-                    .cast
-                    .unwrap_or_default()
-                    .snapcast
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty()),
+            cast: {
+                let c = raw.cast.unwrap_or_default();
+                CastConfig {
+                    snapcast: c
+                        .snapcast
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty()),
+                    players: known_players(c.player),
+                }
             },
             remote: {
                 use crate::control::name::tidy;
@@ -448,20 +468,10 @@ impl Config {
                     addr,
                     code: r.control_code.unwrap_or_default(),
                 });
-                let mut players: Vec<KnownPlayer> = Vec::new();
-                for p in r.player.into_iter().chain(before) {
-                    let (addr, name) = (p.addr.trim().to_string(), tidy(&p.name));
-                    if addr.is_empty() || players.iter().any(|q| q.addr == addr) {
-                        continue;
-                    }
-                    players.push(KnownPlayer {
-                        name: if name.is_empty() { addr.clone() } else { name },
-                        addr,
-                        code: p.code.trim().to_string(),
-                    });
-                }
+                let players = known_players(r.player.into_iter().chain(before));
                 RemoteConfig {
                     enabled: r.enabled.unwrap_or(false),
+                    play_here: r.play_here.unwrap_or(false),
                     name: tidy(&r.name.unwrap_or_default()),
                     port: r.port.filter(|&p| p != 0).unwrap_or(REMOTE_PORT),
                     code: r.code.unwrap_or_default().trim().to_string(),

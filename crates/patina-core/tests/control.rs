@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use patina_core::audio::output::{Backend, OutputConfig};
-use patina_core::control::{App, Ask, Client, Cmd, Server};
+use patina_core::control::{App, Ask, Client, Cmd, Control, Server};
 use patina_core::{Command, PlayState, Player, PlayerConfig};
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
@@ -33,6 +33,10 @@ fn app() -> (App, crossbeam_channel::Receiver<Ask>) {
     (app, rx)
 }
 
+fn control(player: Player, app: App) -> Option<Control> {
+    Some(Control { player, app })
+}
+
 /// A player with nothing to play, and a server on it.
 fn quiet(code: &str) -> (Player, Server, crossbeam_channel::Receiver<Ask>) {
     let player = Player::spawn(PlayerConfig {
@@ -43,7 +47,7 @@ fn quiet(code: &str) -> (Player, Server, crossbeam_channel::Receiver<Ask>) {
         ..Default::default()
     });
     let (app, rx) = app();
-    let server = Server::start(player.clone(), 0, "den", code, app).unwrap();
+    let server = Server::start(0, "den", code, control(player.clone(), app), None).unwrap();
     (player, server, rx)
 }
 
@@ -291,7 +295,7 @@ fn another_player_steers_this_one() {
         start: 0,
     });
     let (app, rx) = app();
-    let server = Server::start(player.clone(), 0, "den", "424242", app).unwrap();
+    let server = Server::start(0, "den", "424242", control(player.clone(), app), None).unwrap();
     let addr = format!("127.0.0.1:{}", server.port());
 
     // The wrong code gets nowhere.
@@ -345,7 +349,14 @@ fn a_new_code_and_a_restart_take_effect_at_once() {
         ..Default::default()
     });
     let (app, _rx) = app();
-    let server = Server::start(player.clone(), 0, "den", "111111", app.clone()).unwrap();
+    let server = Server::start(
+        0,
+        "den",
+        "111111",
+        control(player.clone(), app.clone()),
+        None,
+    )
+    .unwrap();
     let port = server.port();
     let addr = format!("127.0.0.1:{port}");
     let c = Client::new(&addr, "111111").unwrap();
@@ -361,13 +372,19 @@ fn a_new_code_and_a_restart_take_effect_at_once() {
     assert_eq!(let_in(&c), Ok(()));
 
     drop(server);
-    let again = Server::start(player.clone(), port, "den", "222222", app.clone())
-        .expect("the port should be free as soon as the old server is dropped");
+    let again = Server::start(
+        port,
+        "den",
+        "222222",
+        control(player.clone(), app.clone()),
+        None,
+    )
+    .expect("the port should be free as soon as the old server is dropped");
     // The same code still works, without asking the person for it again.
     // The connection there was may have to fail first, as it's gone.
     wait_for("the same code to do", || let_in(&c).is_ok());
     drop(again);
-    let again = Server::start(player, port, "den", "333333", app).unwrap();
+    let again = Server::start(port, "den", "333333", control(player, app), None).unwrap();
     wait_for("the old code to be refused", || {
         let_in(&c).is_err_and(|e| e == "wrong code")
     });

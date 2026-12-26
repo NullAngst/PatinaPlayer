@@ -126,7 +126,7 @@ impl State {
     }
 
     pub(super) fn source_pick(&mut self, i: usize) {
-        if self.b.section == Section::Queue {
+        if self.b.section != self.library_section {
             // What's picked is what the library shows, so go and see it.
             self.b.switch_soon(self.library_section);
         }

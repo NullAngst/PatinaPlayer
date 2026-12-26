@@ -45,7 +45,8 @@ impl Browser {
         }
     }
 
-    pub(super) fn apply_output(&self) {
+    pub(super) fn apply_output(&mut self) {
+        self.output_moved = true;
         let o = &self.config.output;
         self.player.send(Command::SetOutput {
             backend: o.backend,
@@ -54,7 +55,8 @@ impl Browser {
         });
     }
 
-    pub(super) fn apply_output_format(&self) {
+    pub(super) fn apply_output_format(&mut self) {
+        self.output_moved = true;
         let o = &self.config.output;
         self.player.send(Command::SetOutputFormat {
             rate: o.rate,
@@ -62,6 +64,17 @@ impl Browser {
             format: o.format,
             dither: o.dither,
         });
+    }
+
+    /// Have what others play on this device follow the output it's set to.
+    pub(super) fn move_others(&mut self) {
+        if !std::mem::take(&mut self.output_moved) {
+            return;
+        }
+        self.moved_to = self.player.output_config();
+        if let (Some(r), Some(cfg)) = (&self.receiver, &self.moved_to) {
+            r.set_output(cfg.clone());
+        }
     }
 
     /// Look up the devices the output can play to again, for Settings and

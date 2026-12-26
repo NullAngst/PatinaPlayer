@@ -159,7 +159,9 @@ export component AppWindow inherits Window {
     changed queue-panel => { if self.queue-panel { self.side-tab = 2; } }
     // The Library layout's tabs: the lyrics and the queue are pages there.
     property <bool> page-lyrics: !root.classic && root.lyrics-open && !root.np-open;
-    property <int> room-tab: root.page-lyrics ? 2 : (root.layout == 2 ? 1 : 0);
+    // 3 on a page that's none of them, such as Settings.
+    property <int> room-tab: root.page-lyrics ? 2 : (root.layout == 2 ? 1 : (root.in-library ? 0 : 3));
+    in property <bool> in-library: true;
     callback go-tab(int);
     // Its menus: 0 none, 1 the sources, 2 the places behind the dots.
     in-out property <int> menu;
@@ -449,7 +451,8 @@ export component AppWindow inherits Window {
     in property <int> backdrop: 0;
     in property <float> backdrop-strength: 0.6;
     property <bool> wash-np: (root.backdrop >= 1 || !root.classic) && root.np-has-blur;
-    property <bool> wash-all: ((root.backdrop == 2 && !root.wall) || root.room) && root.np-has-blur;
+    // Set from Rust, with the colors that go on it.
+    property <bool> wash-all: P.wash && root.np-has-blur;
     // The Mini Player: Now Playing over the whole window, with nothing
     // around it. Picked with its button, and what a small window and a
     // phone have for Now Playing anyway.

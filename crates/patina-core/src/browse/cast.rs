@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use super::Browser;
+use super::play_there;
 use super::settings::Control;
 use crate::cast::{Kind, Target};
 use crate::config;
@@ -39,8 +40,13 @@ impl Browser {
             return;
         }
         let (tx, rx) = crossbeam_channel::bounded(1);
+        let me = self.remote_server.as_ref().map(|s| s.id().to_string());
         std::thread::spawn(move || {
-            let _ = tx.send(crate::cast::discover(LOOK));
+            let players = std::thread::spawn(move || crate::control::discover(LOOK, me.as_deref()));
+            let mut all = crate::cast::discover(LOOK);
+            let players = players.join().unwrap_or_default();
+            all.extend(players.iter().filter(|p| p.plays).map(play_there::target));
+            let _ = tx.send(all);
         });
         self.cast_job = Some(rx);
         self.cast_generation += 1;
@@ -51,12 +57,14 @@ impl Browser {
         self.far_looking().unwrap_or(self.cast_job.is_some())
     }
 
-    /// Devices to play on: whoever is controlling this player, those
-    /// found, the snapserver typed in Settings, and the one playing now, if
+    /// Devices to play on: whoever is controlling this player, other
+    /// PatinaPlayers, those found, the snapserver typed in Settings, and the one playing now, if
     /// it's gone quiet on the network.
     pub fn cast_targets(&self) -> Vec<Target> {
         let mut v = self.controllers.clone();
-        v.extend_from_slice(&self.cast_found);
+        v.extend(self.play_devices());
+        let found = self.cast_found.iter();
+        v.extend(found.filter(|t| t.kind != Kind::Patina).cloned());
         let typed = self
             .config
             .cast
@@ -104,8 +112,14 @@ impl Browser {
         far!(self, CastTo { t });
         let now = self.casting();
         if now == t {
+            self.there_call = None;
             return;
         }
+        if let Some(t) = t.as_ref().filter(|t| t.kind == Kind::Patina) {
+            // It goes on where it is until that one answers.
+            return self.play_on_known(t);
+        }
+        self.leave_there();
         let was = self.lent.take();
         match &t {
             Some(t) if t.kind == Kind::Controller => {

@@ -240,6 +240,10 @@ pub struct State {
     places: Rc<VecModel<Place>>,
     /// The library section last open, for the Library tab.
     library_section: Section,
+    /// The page Up next was opened from, in the library or not.
+    page_before: Section,
+    /// A seek the player may not have done yet: the song, where to, and when.
+    seeking: Option<(Option<patina_core::EntryId>, Duration, Instant)>,
     /// The source menu, and what each row is.
     source_rows: Rc<VecModel<SourceRow>>,
     source_at: Vec<SourceAt>,
@@ -536,6 +540,8 @@ impl State {
             words: Rc::default(),
             places: Rc::default(),
             library_section: Section::Albums,
+            page_before: Section::Albums,
+            seeking: None,
             source_rows: Rc::default(),
             source_at: Vec::new(),
             queue_before: QueuePart::new(queue.clone(), true),

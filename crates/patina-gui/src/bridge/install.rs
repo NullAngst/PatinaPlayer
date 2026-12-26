@@ -293,8 +293,11 @@ pub fn install(
         .send(Command::CycleRepeat));
     on!(on_seek, |s, u, f| {
         if let Some(d) = s.snap.duration {
-            s.b.player
-                .send(Command::Seek(d.mul_f64(f.clamp(0.0, 1.0) as f64)));
+            let to = d.mul_f64(f.clamp(0.0, 1.0) as f64);
+            s.b.player.send(Command::Seek(to));
+            s.seeking = Some((s.snap.current, to, Instant::now()));
+            // Now, not at the next look: the bar was let go of.
+            u.set_position(f.clamp(0.0, 1.0));
         }
     });
     on!(on_set_volume, |s, u, f| s

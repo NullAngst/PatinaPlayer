@@ -217,21 +217,33 @@ pub fn set_players(path: &Path, remote: &RemoteConfig) -> Result<bool, ConfigErr
         }
         let start = remote.control_on_start.as_deref().unwrap_or_default();
         t.insert("control_on_start", toml_edit::value(start));
-        let mut arr = toml_edit::ArrayOfTables::new();
-        for p in &remote.players {
-            let mut t = toml_edit::Table::new();
-            t.insert("name", toml_edit::value(&p.name));
-            t.insert("addr", toml_edit::value(&p.addr));
-            t.insert("code", toml_edit::value(&p.code));
-            arr.push(t);
-        }
-        if arr.is_empty() {
-            t.remove("player");
-        } else {
-            t.insert("player", toml_edit::Item::ArrayOfTables(arr));
-        }
+        put_players(t, &remote.players);
         Ok(true)
     })
+}
+
+/// Replace the players this one has played on.
+pub fn set_play_devices(path: &Path, players: &[KnownPlayer]) -> Result<bool, ConfigError> {
+    edit(path, |doc| {
+        put_players(table(doc, "cast")?, players);
+        Ok(true)
+    })
+}
+
+fn put_players(t: &mut toml_edit::Table, players: &[KnownPlayer]) {
+    let mut arr = toml_edit::ArrayOfTables::new();
+    for p in players {
+        let mut t = toml_edit::Table::new();
+        t.insert("name", toml_edit::value(&p.name));
+        t.insert("addr", toml_edit::value(&p.addr));
+        t.insert("code", toml_edit::value(&p.code));
+        arr.push(t);
+    }
+    if arr.is_empty() {
+        t.remove("player");
+    } else {
+        t.insert("player", toml_edit::Item::ArrayOfTables(arr));
+    }
 }
 
 /// Replace the server list with `servers`, in order.

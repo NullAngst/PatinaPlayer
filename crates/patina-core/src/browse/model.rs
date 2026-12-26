@@ -580,6 +580,7 @@ pub struct SettingsState<'a> {
     pub remote_port: Option<u16>,
     /// The players controlling this one.
     pub controllers: &'a [crate::cast::Target],
+    pub guest: Option<String>,
     pub snap: super::settings::SnapLive,
     /// Settings groups that are open; the rest are folded.
     pub open_groups: &'a std::collections::HashSet<String>,
@@ -720,6 +721,7 @@ pub fn build(ctx: &Ctx, source: &Source) -> Result<(String, Vec<Item>), String> 
                     outputs: st.outputs.to_vec(),
                     remote_port: st.remote_port,
                     controllers: st.controllers.to_vec(),
+                    guest: st.guest.clone(),
                     snap: st.snap.clone(),
                 },
             );

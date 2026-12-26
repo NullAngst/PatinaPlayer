@@ -1,4 +1,5 @@
-//! The sound of the player being controlled, played on this device.
+//! The sound of another player, played on this device: the one that's
+//! controlled from here, or one that plays here ([`super::play_here`]).
 //!
 //! It arrives in pieces, with a little kept ahead of what's playing for
 //! when the network takes its time. The same renderer and outputs play it
@@ -69,6 +70,26 @@ impl Speaker {
             Some(wait) if !wait.is_zero() => Err(wait),
             _ => Ok(((self.ahead - left).as_secs_f64() * f64::from(RATE)) as usize),
         }
+    }
+
+    /// Use another output from here on.
+    pub fn set_output(&mut self, cfg: OutputConfig) {
+        let now = &self.cfg;
+        let same = (now.backend, &now.device, now.buffer_ms, now.resampler)
+            == (cfg.backend, &cfg.device, cfg.buffer_ms, cfg.resampler);
+        self.cfg = OutputConfig { cast: None, ..cfg };
+        if !same {
+            self.open = None;
+        }
+    }
+
+    /// [`Self::play`], unless it came before: its sender didn't hear that
+    /// it had.
+    pub fn play_once(&mut self, p: &Piece) -> Result<(), String> {
+        if !p.pcm.is_empty() && p.end() <= self.next {
+            return Ok(());
+        }
+        self.play(p)
     }
 
     pub fn play(&mut self, p: &Piece) -> Result<(), String> {

@@ -61,6 +61,8 @@ mod go_to;
 mod levels;
 mod library_admin;
 mod outputs;
+mod play_here;
+mod play_there;
 mod playlists;
 mod podcasts;
 mod queue;
@@ -260,6 +262,17 @@ pub struct Browser {
     /// sound.
     controllers: Vec<crate::cast::Target>,
     lent: Option<cast::Lent>,
+    /// Another PatinaPlayer called on to play there, and the one this
+    /// plays on.
+    there_call: Option<play_there::Calling>,
+    there: Option<play_there::There>,
+    /// Plays what others send here, while they may, and who does.
+    receiver: Option<Arc<crate::control::Receiver>>,
+    guest: Option<play_here::Guest>,
+    /// The output was set to another one: whatever plays here besides this
+    /// player goes there too.
+    output_moved: bool,
+    moved_to: Option<crate::audio::output::OutputConfig>,
     /// Bumped when either list changes or a search starts or ends.
     pub cast_generation: u64,
     /// Other players controlling this one: the server, what it asks the
@@ -439,6 +452,12 @@ impl Browser {
             cast_check: None,
             controllers: Vec::new(),
             lent: None,
+            there_call: None,
+            there: None,
+            receiver: None,
+            guest: None,
+            output_moved: false,
+            moved_to: None,
             cast_generation: 0,
             remote_server: None,
             remote_asks: unbounded(),
@@ -563,6 +582,9 @@ impl Browser {
         self.poll_lyrics();
         self.poll_ipod();
         self.poll_cast();
+        self.poll_play_there();
+        self.poll_play_here();
+        self.move_others();
         self.poll_players();
         self.answer_controllers();
         self.poll_sources();

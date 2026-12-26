@@ -89,23 +89,22 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         ),
     );
 
+    // The Record Wall always has it on Now Playing, so it can't be off.
+    let wall = layout == Layout::RecordWall;
+    let backdrops = &Backdrop::ALL[usize::from(wall)..];
     push(
         "Appearance",
         Setting {
-            disabled: match layout {
-                Layout::Classic => None,
-                Layout::Library => Some("The Library layout always shows it"),
-                Layout::RecordWall => Some("The Record Wall has it in the Mini Player"),
-            },
+            disabled: (layout == Layout::Library).then_some("The Library layout always shows it"),
             key: Key::Backdrop,
             label: "Cover backdrop".into(),
             help: "The playing song's cover, blurred, washed over the theme: behind Now Playing, or behind the views too. Window only, not the TUI.",
             control: Control::Choice {
-                options: Backdrop::ALL
+                options: backdrops
                     .iter()
                     .map(|b| (b.as_str().to_string(), b.label().to_string()))
                     .collect(),
-                index: Backdrop::ALL
+                index: backdrops
                     .iter()
                     .position(|b| *b == cfg.appearance.backdrop)
                     .unwrap_or(0),

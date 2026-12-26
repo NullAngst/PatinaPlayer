@@ -49,6 +49,8 @@ impl Browser {
                 addr: p.addr.clone(),
                 known: true,
                 here: now.is_some() || self.players_looking(),
+                controls: true,
+                plays: now.is_some_and(|f| f.plays),
             }
         });
         before.chain(found.iter().filter(new).cloned()).collect()
@@ -60,7 +62,7 @@ impl Browser {
             && let Ok(found) = rx.try_recv()
         {
             self.control_job = None;
-            self.control_found = found;
+            self.control_found = found.into_iter().filter(|f| f.controls).collect();
             self.control_generation += 1;
         }
     }

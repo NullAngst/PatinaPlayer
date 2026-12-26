@@ -1,5 +1,6 @@
-//! The player being controlled: a small HTTP server that lets others in
-//! who have its code, and passes what they ask on to the app.
+//! What others on the network come in by: a small HTTP server for whoever
+//! has this player's code. It passes what they ask on to the app, for
+//! those who control it, and to the [`Receiver`], for those who play here.
 
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -13,10 +14,11 @@ use serde::Serialize;
 use super::door::Door;
 use super::envelope::{SEALED, pack_answer, unpack_request};
 use super::pictures::Pictures;
+use super::play_here::Receiver;
 use super::sealed::Keys;
 use super::{
-    BUSY, Cmd, FULL, Hello, IDLE, MAX_CONTROLLERS, Order, Pair, Reply, SERVICE, STRANGER_MAX, Sync,
-    WRONG_CODE,
+    BUSY, Cmd, FULL, Hello, IDLE, MAX_CONTROLLERS, Order, PLAY_ONLY, Pair, Reply, SERVICE,
+    STRANGER_MAX, Sync, WRONG_CODE,
 };
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
@@ -78,16 +80,49 @@ const ANSWER: Duration = Duration::from_secs(20);
 /// How long writing an answer may be stuck.
 const WRITE: Duration = Duration::from_secs(20);
 
-struct ServerCtx {
+/// What it takes to let others control this player.
+pub struct Control {
+    pub player: Player,
+    pub app: App,
+}
+
+/// The same, as the server has it.
+struct Controlled {
     player: Player,
     pictures: Pictures,
+    app: App,
+}
+
+struct ServerCtx {
+    /// None when it's only for playing on.
+    control: Option<Controlled>,
+    /// None when it's only for controlling.
+    play: Mutex<Option<Arc<Receiver>>>,
     door: Door,
     name: Mutex<String>,
-    app: App,
     stop: Arc<AtomicBool>,
 }
 
 impl ServerCtx {
+    /// What it says of itself to anyone who asks.
+    fn hello(&self) -> Hello {
+        Hello {
+            play: self.play.locked().is_some(),
+            ..Hello::from(&self.name.locked(), "")
+        }
+    }
+
+    /// What it announces on the network, to list it as what it is.
+    fn traits(&self) -> [(&'static str, &'static str); 2] {
+        let said = |yes| if yes { "1" } else { "0" };
+        [
+            ("control", said(self.control.is_some())),
+            ("play", said(self.play.locked().is_some())),
+        ]
+    }
+}
+
+impl Controlled {
     /// Hand the app something to do.
     fn tell(&self, ask: Ask) {
         let _ = self.app.asks.send(ask);
@@ -121,23 +156,27 @@ pub struct Server {
 
 impl Server {
     /// Listen on `port` (0 for any free one) on every address, and say so
-    /// on the network, as `name`.
+    /// on the network, as `name`. For controlling this player, for playing
+    /// on this device, or both.
     pub fn start(
-        player: Player,
         port: u16,
         name: &str,
         code: &str,
-        app: App,
+        control: Option<Control>,
+        play: Option<Arc<Receiver>>,
     ) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("0.0.0.0", port))?;
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
         let ctx = Arc::new(ServerCtx {
-            pictures: Pictures::new(player.clone(), app.library.clone()),
-            player,
+            control: control.map(|Control { player, app }| Controlled {
+                pictures: Pictures::new(player.clone(), app.library.clone()),
+                player,
+                app,
+            }),
+            play: Mutex::new(play),
             door: Door::new(code),
             name: Mutex::new(name.into()),
-            app,
             stop: stop.clone(),
         });
         let ctx2 = ctx.clone();
@@ -151,7 +190,7 @@ impl Server {
         let id = format!("patinaplayer-{}", crate::random::hex::<8>());
         let mdns = mdns_sd::ServiceDaemon::new().ok();
         if let Some(d) = &mdns {
-            announce(d, &id, name, port);
+            announce(d, &id, name, port, ctx.traits());
         }
         log::info!("remote control: listening on port {port}");
         Ok(Server {
@@ -175,8 +214,25 @@ impl Server {
     /// Go by another name from now on.
     pub fn set_name(&self, name: &str) {
         *self.ctx.name.locked() = name.into();
+        self.announce();
+    }
+
+    /// Let others play here from now on, or not any more. Whoever controls
+    /// this player stays.
+    pub fn set_play(&self, play: Option<Arc<Receiver>>) {
+        *self.ctx.play.locked() = play;
+        self.announce();
+    }
+
+    /// Others can control this player.
+    pub fn controls(&self) -> bool {
+        self.ctx.control.is_some()
+    }
+
+    fn announce(&self) {
         if let Some(d) = &self.mdns {
-            announce(d, &self.id, name, self.port);
+            let name = self.ctx.name.locked().clone();
+            announce(d, &self.id, &name, self.port, self.ctx.traits());
         }
     }
 
@@ -193,7 +249,8 @@ impl Server {
 
     /// Who's controlling this player now, as devices to play on.
     pub fn controllers(&self) -> Vec<Target> {
-        if self.ctx.app.away.load(Ordering::Relaxed) {
+        let control = self.ctx.control.as_ref();
+        if control.is_none_or(|c| c.app.away.load(Ordering::Relaxed)) {
             return Vec::new();
         }
         let all = self.ctx.door.controllers().into_iter();
@@ -212,10 +269,23 @@ pub(super) fn controller(id: String, name: String) -> Target {
 
 /// Say on the network that the player `id` is here, or that it has another
 /// name now.
-fn announce(daemon: &mdns_sd::ServiceDaemon, id: &str, name: &str, port: u16) {
+fn announce(
+    daemon: &mdns_sd::ServiceDaemon,
+    id: &str,
+    name: &str,
+    port: u16,
+    [control, play]: [(&str, &str); 2],
+) {
     let host = format!("{id}.local.");
-    let said = mdns_sd::ServiceInfo::new(SERVICE, id, &host, "", port, &[("name", name)][..])
-        .and_then(|info| daemon.register(info.enable_addr_auto()));
+    let said = mdns_sd::ServiceInfo::new(
+        SERVICE,
+        id,
+        &host,
+        "",
+        port,
+        &[("name", name), control, play][..],
+    )
+    .and_then(|info| daemon.register(info.enable_addr_auto()));
     if let Err(e) = said {
         log::info!("remote control: can't announce it on the network: {e}");
     }
@@ -264,7 +334,7 @@ fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
         let Some(mut req) = conn.head() else { return };
         let answer = match req.path.as_str() {
             // Who's there: no code needed, so a list can show the name.
-            "/api/hello" => Err(json(&Hello::from(&ctx.name.locked(), ""))),
+            "/api/hello" => Err(json(&ctx.hello())),
             "/api/pair" => {
                 if conn.body(&mut req, STRANGER_MAX).is_none() {
                     return;
@@ -347,7 +417,7 @@ fn unseal(
     };
     ctx.door.proved(id);
     let (status, kind, body) = match unpack_request(said) {
-        Some(req) => route(&req, id, ctx),
+        Some(req) => route(req, id, ctx),
         None => text("400 Bad Request", ""),
     };
     match keys.reply(n, pack_answer(status, kind, body)) {
@@ -357,7 +427,65 @@ fn unseal(
 }
 
 /// Do what someone with the code asks, by way of pairing `id`.
-fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
+fn route(req: Request, id: &str, ctx: &ServerCtx) -> Answer {
+    let playing = req.path == "/api/play" || req.path.starts_with("/api/play/");
+    if req.path == "/api/hello" {
+        return greet(&req, id, ctx);
+    }
+    if playing {
+        return play(req, id, ctx);
+    }
+    match &ctx.control {
+        Some(c) => control(&req, id, ctx, c),
+        // One that played here says goodbye too.
+        None if req.path == "/api/bye" => {
+            ctx.door.leave(id);
+            json(&serde_json::json!({ "ok": true }))
+        }
+        None => text("405 Method Not Allowed", PLAY_ONLY),
+    }
+}
+
+/// Someone with the code says who it is, and what it's here for.
+fn greet(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
+    let who = match serde_json::from_slice::<Hello>(&req.body) {
+        Ok(who) => who,
+        Err(e) => return text("400 Bad Request", e.to_string()),
+    };
+    if ctx.control.is_none() && !who.play {
+        return text("405 Method Not Allowed", PLAY_ONLY);
+    }
+    match ctx.door.introduce(id, &who.id, &who.name, who.play) {
+        Ok(()) => json(&ctx.hello()),
+        Err(why) => not_here(why),
+    }
+}
+
+/// Play what another player sends.
+fn play(req: Request, id: &str, ctx: &ServerCtx) -> Answer {
+    // Not under the lock: an answer to sound waits until there's room.
+    let receiver = ctx.play.locked().clone();
+    let Some(receiver) = receiver else {
+        return text("501 Not Implemented", "nothing plays here from others");
+    };
+    let Some((who, name)) = ctx.door.player(id) else {
+        return text("410 Gone", "pair again");
+    };
+    match receiver.answer(req, (&who, &name), &ctx.stop) {
+        Ok(v) => json(&v),
+        Err((status, why)) => text(status, why),
+    }
+}
+
+fn not_here(why: &'static str) -> Answer {
+    match why {
+        FULL => text("423 Locked", why),
+        _ => text("403 Forbidden", why),
+    }
+}
+
+/// Do what a controller asks.
+fn control(req: &Request, id: &str, ctx: &ServerCtx, here: &Controlled) -> Answer {
     let reply = |r: Option<Reply>| match r {
         // The code changed while this waited for its answer, and that can
         // have the new one in it: only for whoever made it.
@@ -367,33 +495,22 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
     };
     let bad = |e: serde_json::Error| text("400 Bad Request", e.to_string());
     // Asked every time, so it goes for whoever was in already too.
-    if ctx.app.away.load(Ordering::Relaxed) && req.path != "/api/hello" {
+    if here.app.away.load(Ordering::Relaxed) {
         return text("409 Conflict", BUSY);
     }
-    let not_here = |why: &'static str| match why {
-        FULL => text("423 Locked", why),
-        _ => text("403 Forbidden", why),
-    };
     if let Err(why) = ctx.door.heard_from(id) {
         return not_here(why);
     }
     let from = || ctx.door.who(id).unwrap_or_default();
     match (req.method.as_str(), req.path.as_str()) {
-        ("POST", "/api/hello") => match serde_json::from_slice::<Hello>(&req.body) {
-            Ok(who) => match ctx.door.introduce(id, &who.id, &who.name) {
-                Ok(()) => json(&Hello::from(&ctx.name.locked(), "")),
-                Err(why) => not_here(why),
-            },
-            Err(e) => bad(e),
-        },
         ("POST", "/api/bye") => {
             ctx.door.leave(id);
             // The app may be playing on it.
-            ctx.app.waker.wake();
+            here.app.waker.wake();
             json(&serde_json::json!({ "ok": true }))
         }
         ("POST", "/api/state") => match serde_json::from_slice::<Sync>(&req.body) {
-            Ok(sync) => reply(ctx.ask(None, sync, from())),
+            Ok(sync) => reply(here.ask(None, sync, from())),
             Err(e) => bad(e),
         },
         ("POST", "/api/cmd") => {
@@ -405,16 +522,16 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
             // in the middle of reading a long list.
             let cmd = match cmd.direct() {
                 Some(c) => {
-                    ctx.player.send(c);
+                    here.player.send(c);
                     None
                 }
                 None => Some(cmd),
             };
             if let Some(sync) = sync {
-                return reply(ctx.ask(cmd, sync, from()));
+                return reply(here.ask(cmd, sync, from()));
             }
             if cmd.is_some() {
-                ctx.tell(Ask {
+                here.tell(Ask {
                     cmd,
                     sync: None,
                     from: from(),
@@ -422,22 +539,22 @@ fn route(req: &Request, id: &str, ctx: &ServerCtx) -> Answer {
             }
             json(&serde_json::json!({ "ok": true }))
         }
-        ("GET", "/api/art") => match ctx.pictures.get(req) {
+        ("GET", "/api/art") => match here.pictures.get(req) {
             Some((bytes, kind)) => ("200 OK", kind, bytes),
             None => text("404 Not Found", ""),
         },
         ("POST", "/api/art") => {
             let target = req.param("target").unwrap_or_default();
             match serde_json::from_slice::<CoverTarget>(&target) {
-                Ok(t) => json(&ctx.pictures.save(&t, &req.body)),
+                Ok(t) => json(&here.pictures.save(&t, &req.body)),
                 Err(e) => bad(e),
             }
         }
-        ("GET", "/api/scope") => ("200 OK", SEALED, sound(req, ctx.player.scope())),
+        ("GET", "/api/scope") => ("200 OK", SEALED, sound(req, here.player.scope())),
         ("GET", "/api/stream") => {
             let (from, frames) = (number(req, "from"), number(req, "frames"));
             let piece = ctx.door.who(id).and_then(|who| {
-                let outlet = ctx.player.outlet();
+                let outlet = here.player.outlet();
                 outlet.take(&who, from, frames as usize, &ctx.stop)
             });
             match piece {

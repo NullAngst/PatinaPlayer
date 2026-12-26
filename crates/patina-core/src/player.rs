@@ -372,8 +372,8 @@ impl Player {
         &self.scope
     }
 
-    /// What goes out, for a player controlling this one.
-    pub(crate) fn outlet(&self) -> &Outlet {
+    /// What goes out, for another device to play.
+    pub(crate) fn outlet(&self) -> &Arc<Outlet> {
         &self.outlet
     }
 
@@ -765,11 +765,11 @@ impl Core {
     /// Tell the ways out which of them is used now.
     fn set_out_cast(&self) {
         let cast = self.cfg.output.cast.as_ref();
-        let controller = cast.filter(|t| t.kind == crate::cast::Kind::Controller);
-        if cast.is_none() || controller.is_some() {
+        let elsewhere = cast.filter(|t| t.has_outlet());
+        if cast.is_none() || elsewhere.is_some() {
             crate::cast::end();
         }
-        self.shared.outlet.give(controller.map(|t| t.addr.clone()));
+        self.shared.outlet.give(elsewhere.map(|t| t.addr.clone()));
     }
 
     /// The output stopped under us. Most often the device changed: a
@@ -1073,6 +1073,9 @@ impl Core {
             None => pos,
         };
         let playing = self.state == PlayState::Playing;
+        // Said before the fade: a seek bar let go of would go back to the
+        // old place for as long as that takes.
+        self.snapshot.locked().position = pos;
         self.fade_out_and_wait();
         let entry = self.playing().map_or(self.heading.0, |s| s.entry);
         self.clear_segments(entry, pos);

@@ -12,6 +12,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
         cfg,
         remote_port,
         controllers,
+        guest,
         ..
     } = *c;
     let mut push = |group: &'static str, s: Setting| v.push((Some(group), s));
@@ -23,6 +24,16 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             label: "Remote control".into(),
             help: "Let PatinaPlayer on a phone or another computer on this network control this one: the whole app, settings too. It has to give the code below, which also encrypts what they say to each other.",
             control: Control::Toggle(cfg.remote.enabled),
+        },
+    );
+    push(
+        "Remote control",
+        Setting {
+            disabled: None,
+            key: Key::PlayHere,
+            label: "Let others play here".into(),
+            help: "PatinaPlayer on another device can pick this one under Play on, and play its own music out of it, with the code below. This player's own music pauses meanwhile.",
+            control: Control::Toggle(cfg.remote.play_here),
         },
     );
     push(
@@ -41,10 +52,11 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Remote control",
         Setting {
-            disabled: (!cfg.remote.enabled).then_some("Needs remote control on"),
+            disabled: (!cfg.remote.enabled && !cfg.remote.play_here)
+                .then_some("Needs one of the two switches above on"),
             key: Key::RemoteCode,
             label: match (cfg.remote.code.as_str(), remote_port) {
-                ("", _) => "Remote control code".into(),
+                ("", _) => "Code".into(),
                 (c, Some(p)) => format!("Code {c}, port {p}"),
                 (c, None) => format!(
                     "Code {c} (not listening: is port {} taken?)",
@@ -67,12 +79,34 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             },
         );
     }
+    if let Some(name) = guest {
+        push(
+            "Remote control",
+            Setting {
+                disabled: None,
+                key: Key::EndGuest,
+                label: name.into(),
+                help: "Is playing on this device now.",
+                control: Control::Action("Disconnect"),
+            },
+        );
+    }
+    push(
+        "Remote control",
+        Setting {
+            disabled: None,
+            key: Key::PlayOnDevice,
+            label: "Play on a device".into(),
+            help: "Play this player's music out of another device: one with \"Let others play here\" on, the TV app, the Docker version, a Chromecast, DLNA or Snapcast.",
+            control: Control::Action("Find devices"),
+        },
+    );
     push(
         "Remote control",
         Setting {
             disabled: None,
             key: Key::ControlAnother,
-            label: "Control another player".into(),
+            label: "Control a device".into(),
             help: "Use PatinaPlayer on another device from here. Its app takes this one's place until you exit. It needs remote control on, and its code.",
             control: Control::Action("Find players"),
         },

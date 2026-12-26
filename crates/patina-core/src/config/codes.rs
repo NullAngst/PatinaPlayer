@@ -5,10 +5,11 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-impl RemoteConfig {
+impl Config {
     fn has_codes(&self) -> bool {
-        let theirs = self.players.iter().map(|p| &p.code);
-        theirs.chain([&self.code]).any(|c| !c.is_empty())
+        let known = self.remote.players.iter().chain(&self.cast.players);
+        let theirs = known.map(|p| &p.code);
+        theirs.chain([&self.remote.code]).any(|c| !c.is_empty())
     }
 }
 
@@ -16,9 +17,10 @@ impl RemoteConfig {
 pub(super) fn has_codes(doc: &toml_edit::DocumentMut) -> bool {
     let remote = doc.get("remote");
     let code = |k| remote?.get(k)?.as_str();
-    let players = remote.and_then(|r| r.get("player")?.as_array_of_tables());
-    let theirs = players
+    let players = |of| doc.get(of)?.get("player")?.as_array_of_tables();
+    let theirs = ["remote", "cast"]
         .into_iter()
+        .filter_map(players)
         .flatten()
         .map(|p| p.get("code")?.as_str());
     let mut codes = theirs.chain(["code", "control_code"].map(code)).flatten();
@@ -28,8 +30,8 @@ pub(super) fn has_codes(doc: &toml_edit::DocumentMut) -> bool {
 /// Close the file at `path` to everyone else if it has codes in it. It's
 /// written that way since 4.5.0, but may have been here for longer, or been
 /// edited by hand.
-pub fn close_to_others(path: &Path, remote: &RemoteConfig) -> std::io::Result<()> {
-    if !remote.has_codes() {
+pub fn close_to_others(path: &Path, config: &Config) -> std::io::Result<()> {
+    if !config.has_codes() {
         return Ok(());
     }
     let mode = std::fs::metadata(path)?.permissions().mode();

@@ -1,5 +1,5 @@
 //! Playing to another device: a Chromecast, a DLNA renderer, a Snapcast
-//! server, or the player that's controlling this one.
+//! server, another PatinaPlayer, or the player that's controlling this one.
 //!
 //! The sound still comes out of this app's own player, after the EQ, the
 //! amp and the leveling, so everything keeps working as it does on the
@@ -13,7 +13,9 @@
 //! - Snapcast takes it over TCP: a snapserver with a TCP source in server
 //!   mode (`source = tcp://0.0.0.0:4953?name=Patina&mode=server`), the
 //!   format left at its default 48000:16:2.
-//! - A controller gets it by way of the remote control ([`controller`]).
+//! - A controller gets it by way of the remote control ([`controller`]),
+//!   and so does another PatinaPlayer that lets others play on it
+//!   ([`crate::control::play_there`]).
 //!
 //! Chromecasts and DLNA renderers buffer a few seconds before they play,
 //! so pause and skip take that long to be heard. Snapcast's delay is its
@@ -54,6 +56,8 @@ pub enum Kind {
     Snapcast,
     /// A player controlling this one.
     Controller,
+    /// A PatinaPlayer that lets others play on it.
+    Patina,
 }
 
 impl Kind {
@@ -63,6 +67,7 @@ impl Kind {
             Kind::Dlna => "DLNA",
             Kind::Snapcast => "Snapcast",
             Kind::Controller => "Remote control",
+            Kind::Patina => "PatinaPlayer",
         }
     }
 }
@@ -72,7 +77,7 @@ impl Kind {
 pub struct Target {
     pub kind: Kind,
     pub name: String,
-    /// "host:port" for a Chromecast or a snapserver; the device
+    /// "host:port" for a Chromecast, a snapserver or a PatinaPlayer; the device
     /// description URL for a DLNA renderer; a controller's id.
     pub addr: String,
 }
@@ -97,6 +102,12 @@ impl Target {
             name: format!("Snapcast on {}", host_of(&full)),
             addr: full,
         })
+    }
+
+    /// Its sound goes through an [`controller::Outlet`], and something else
+    /// takes it from there.
+    pub fn has_outlet(&self) -> bool {
+        matches!(self.kind, Kind::Controller | Kind::Patina)
     }
 
     /// One line for a picker.
@@ -298,7 +309,7 @@ impl Session {
                 Sink::Http(bc)
             }
             // Has an output of its own: nothing to connect to.
-            Kind::Controller => return Err(format!("{} isn't there", target.name)),
+            Kind::Controller | Kind::Patina => return Err(format!("{} isn't there", target.name)),
         };
         let s = Arc::new(Session {
             target: target.clone(),

@@ -294,6 +294,12 @@ pub struct CastState {
     pub controllers: Vec<Target>,
     pub found: Vec<Target>,
     pub looking: bool,
+    /// Those of them that take a code nobody has given yet.
+    pub locked: Vec<String>,
+    /// The PatinaPlayers among them, with where they are now.
+    pub players: Vec<Target>,
+    /// Who plays on the controlled device from another one.
+    pub guest: Option<String>,
 }
 
 /// The EQ or the amp: what plays, the preset it's from, whose it is.

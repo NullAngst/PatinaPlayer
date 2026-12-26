@@ -19,6 +19,8 @@ pub struct CastConfig {
     /// A snapserver typed in, "host" or "host:port". Ones that announce
     /// themselves on the network are found without it.
     pub snapcast: Option<String>,
+    /// The PatinaPlayers this one has played on, the last one first.
+    pub players: Vec<KnownPlayer>,
 }
 
 /// Remote control, both ways: other players controlling this one, and
@@ -27,6 +29,8 @@ pub struct CastConfig {
 pub struct RemoteConfig {
     /// Let other players on the network control this one.
     pub enabled: bool,
+    /// Let them play their own music on this device.
+    pub play_here: bool,
     /// What this player is called on the other device. Empty for the
     /// device's own name: see [`Self::player_name`].
     pub name: String,
@@ -70,6 +74,7 @@ impl Default for RemoteConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            play_here: false,
             name: String::new(),
             port: REMOTE_PORT,
             code: String::new(),

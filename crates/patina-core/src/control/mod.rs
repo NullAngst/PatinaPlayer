@@ -27,6 +27,12 @@
 //!   one controlling it ([`crate::cast::controller`]).
 //! - `POST /api/hello`: who's controlling it. The body is a [`Hello`].
 //! - `POST /api/bye`: it's done.
+//! - `POST /api/play` and what's under it: another player's sound, to play
+//!   here ([`play_here`]).
+//!
+//! The last is the other way round: whoever does that has the music, and
+//! this device is only where it comes out. A device can take either, or
+//! both, each with a switch of its own.
 //!
 //! What the messages mean to the app is in [`crate::browse::far`].
 //!
@@ -40,6 +46,8 @@ pub mod link;
 pub mod name;
 mod pace;
 mod pictures;
+pub mod play_here;
+pub mod play_there;
 mod sealed;
 mod server;
 mod speaker;
@@ -51,7 +59,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 pub use self::client::{Client, Found, discover, named};
-pub use self::server::{App, Ask, Server, Waker};
+pub use self::play_here::Receiver;
+pub use self::play_there::PlayThere;
+pub use self::server::{App, Ask, Control, Server, Waker};
 pub use crate::browse::far::{Cmd, Reply, Sync};
 
 /// The version of the commands and answers. It goes up whenever one
@@ -61,8 +71,8 @@ pub use crate::browse::far::{Cmd, Reply, Sync};
 /// play on the controller. 5 has names people choose. 6 says how it looks,
 /// 8 with everything in Appearance. 9 has players remembered. 10 lists who
 /// controls it, and long lists come as only what changed in them. 11 has
-/// the layouts.
-pub const API: u32 = 11;
+/// the layouts. 12 has devices to play on.
+pub const API: u32 = 12;
 
 /// What PatinaPlayer calls itself in a [`Hello`].
 const APP: &str = "PatinaPlayer";
@@ -77,6 +87,8 @@ pub const BUSY: &str = "it's in remote control mode itself";
 pub const MAX_CONTROLLERS: usize = 5;
 /// What it says to one more.
 pub const FULL: &str = "five devices control it already";
+/// What a device says that only plays what others send it.
+pub const PLAY_ONLY: &str = "it only plays what others send it: pick it under Play on";
 /// And to one it was made to end it with, from its Settings.
 pub const SHOWN_OUT: &str = "it was ended over there";
 /// How a player that didn't answer is told from one that said no.
@@ -98,6 +110,10 @@ pub struct Hello {
     /// to tell two with the same name apart.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
+    /// It's here to play its own music there, not to control the player.
+    /// Said by the player: others may do that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub play: bool,
 }
 
 impl Hello {
@@ -108,6 +124,7 @@ impl Hello {
             name: name.into(),
             api: API,
             id: id.into(),
+            play: false,
         }
     }
 }

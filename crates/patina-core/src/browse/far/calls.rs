@@ -221,6 +221,11 @@ cmds! {
         any ToggleTrim() => |b| b.toggle_trim();
         any LookForCastTargets() => |b| b.look_for_cast_targets();
         any CastTo(t: Option<Target>) => |b| b.cast_to(t);
+        any PlayOnDevice(addr: String, code: String, name: String) => |b| {
+            b.play_on_device(&addr, &code, &name)
+        };
+        any ForgetPlayDevice(addr: String) => |b| b.forget_play_device(&addr);
+        any EndGuest() => |b| b.end_guest();
         any Undo() => |b| b.undo();
 
         // ----- Mixes -----

@@ -73,10 +73,23 @@ impl State {
         }
         let now = self.b.section;
         if now != Section::Queue {
-            self.library_section = now;
+            self.page_before = now;
         }
+        let mut in_library = false;
         let mut words = Vec::new();
         let mut places = Vec::new();
+        if self.on_wall() {
+            // The wall has no other word for it.
+            if let Some(e) = self.side.row_data(0) {
+                places.push(Place {
+                    label: e.label,
+                    icon: e.icon,
+                    active: e.active,
+                    at: 0,
+                    ..Default::default()
+                });
+            }
+        }
         let mut last = Vec::new();
         // Up to the first gap are the library's own sections.
         let mut head = true;
@@ -118,6 +131,7 @@ impl State {
             if section == Some(Section::Ipod)
                 || (head && !section.is_some_and(|s| APART.contains(&s)))
             {
+                in_library |= section == Some(now);
                 words.push(place);
             } else if section == Some(Section::Downloads) || (group.is_none() && !head) {
                 last.push(place);
@@ -139,6 +153,12 @@ impl State {
             ..Default::default()
         });
         places.append(&mut last);
+        // Settings and the rest of the menu aren't the library: its tab
+        // leads back out of them.
+        if in_library {
+            self.library_section = now;
+        }
+        ui.set_in_library(in_library);
         ui.set_at_word(words.iter().any(|w| w.active));
         update_model(&self.words, words);
         update_model(&self.places, places);
@@ -151,7 +171,8 @@ impl State {
         }));
     }
 
-    /// One of the tabs: 0 Library, 1 Up next, 2 Lyrics.
+    /// One of the tabs: 0 Library, 1 Up next, 2 Lyrics. -1 shuts the one
+    /// that's open, for whatever was there before it.
     pub(super) fn go_tab(&mut self, ui: &AppWindow, tab: i32) {
         ui.set_np_open(false);
         if tab == 2 {
@@ -164,12 +185,14 @@ impl State {
         if from_lyrics {
             self.b.lyrics_hide();
         }
-        match (tab, self.b.section) {
-            (1, Section::Queue) => {}
-            (1, _) => self.b.switch_soon(Section::Queue),
-            (_, Section::Queue) => self.b.switch_soon(self.library_section),
+        let now = self.b.section;
+        match tab {
+            -1 if from_lyrics => {}
+            -1 if now == Section::Queue => self.b.switch_soon(self.page_before),
+            0 if now != self.library_section => self.b.switch_soon(self.library_section),
             // Library again, in it already: back out to the top.
-            _ if !from_lyrics => self.b.pop_to(1),
+            0 if !from_lyrics => self.b.pop_to(1),
+            1 if now != Section::Queue => self.b.switch_soon(Section::Queue),
             _ => {}
         }
     }
