@@ -21,8 +21,13 @@ import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import android.service.media.MediaBrowserService;
@@ -39,6 +44,12 @@ import java.util.Set;
  * lock screen, Bluetooth buttons and Android Auto talk to, audio focus,
  * and pausing when headphones come out. All of it follows what the Rust
  * player reports through {@link Native#onState}.
+ *
+ * It keeps the phone awake while it plays, and its Wi-Fi too if another
+ * device has a part in it. Music that comes out of this phone's own speaker
+ * does the first by itself, but music it sends to another device, or that
+ * another one sends here, stops a while after the screen goes off without
+ * that.
  *
  * It's a MediaBrowserService so Android Auto takes it for a music app and
  * drives its session: next and previous on the car's screen and wheel
@@ -114,7 +125,18 @@ public class PlaybackService extends MediaBrowserService {
     private static final int ICON_SHUFFLE_ON = 0xe043;
     private static final int ICON_SHUFFLE_OFF = 0xfe044;
 
+    /**
+     * How long a pause stays in the foreground. Once it has left that,
+     * Android 12 and later only let it back after a tap here, so a Play
+     * from another device, or the end of a call, couldn't bring the music
+     * back. Android's own advice is ten minutes.
+     */
+    private static final long LINGER_MS = 10 * 60 * 1000;
+
     private static PlaybackService running;
+    // Android was asked to start it, and wants it in the foreground before
+    // anything else: stopping it sooner crashes the app.
+    private static boolean starting;
     // The latest state, kept for when the service is (re)created.
     private static String title = "", artist = "", album = "", artPath = "";
     private static long duration, position, positionAt;
@@ -122,6 +144,9 @@ public class PlaybackService extends MediaBrowserService {
     // 0 can't be hearted, 1 not hearted, 2 hearted.
     private static int loved;
     private static boolean shuffle;
+    // Another device has a part in it: the music comes from there or goes
+    // there, so a pause has to stay in touch too.
+    private static boolean linked;
     // The car's queue screen: part of the queue around the song playing.
     private static List<MediaSession.QueueItem> queue = new ArrayList<>();
     private static long queueActive = -1;
@@ -135,6 +160,15 @@ public class PlaybackService extends MediaBrowserService {
     private Bitmap art;
     // Started (not just bound by a car), so it outlives the car unbinding.
     private boolean started;
+    // A car, or another app that browses, is connected.
+    private boolean bound;
+    // Paused, and still in the foreground: for LINGER_MS, and then rested.
+    private boolean lingers;
+    private boolean rested;
+    private PowerManager.WakeLock awake;
+    private WifiManager.WifiLock wifi;
+    private final Handler later = new Handler(Looper.getMainLooper());
+    private final Runnable rest = this::rest;
 
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
         @Override
@@ -148,24 +182,35 @@ public class PlaybackService extends MediaBrowserService {
 
     /** From Native.onState, on the main thread. */
     static void update(Context ctx, String t, String ar, String al, String artFile,
-                       long durMs, long posMs, int st, int love, boolean shuf) {
+                       long durMs, long posMs, int st, int love, boolean shuf,
+                       boolean link) {
         boolean wasStopped = state == Native.STOPPED;
         title = t; artist = ar; album = al; artPath = artFile;
-        loved = love; shuffle = shuf;
+        loved = love; shuffle = shuf; linked = link;
         duration = durMs; position = posMs; positionAt = SystemClock.elapsedRealtime();
         state = st;
         NowPlayingWidget.show(ctx, t, ar, artFile, st, durMs, posMs);
         if (running != null) {
             running.refresh();
-        } else if (st == Native.PLAYING || (wasStopped && st == Native.PAUSED)) {
-            // Starting playback, from the app in front, which Android allows.
-            Intent i = new Intent(ctx, PlaybackService.class);
-            if (Build.VERSION.SDK_INT >= 26) {
-                ctx.startForegroundService(i);
-            } else {
-                ctx.startService(i);
-            }
+        } else if (!starting && (st == Native.PLAYING || (wasStopped && st == Native.PAUSED))) {
+            start(ctx);
         }
+    }
+
+    /**
+     * Android lets an app start this while it's in front. In the back it
+     * mostly can't, and another device can press Play then: the music
+     * plays for as long as Android leaves the app alone, and the next
+     * report tries again.
+     */
+    private static boolean start(Context ctx) {
+        try {
+            ctx.startForegroundService(new Intent(ctx, PlaybackService.class));
+            starting = true;
+        } catch (RuntimeException e) {
+            android.util.Log.w("PatinaPlayer", "can't keep playing in the back", e);
+        }
+        return starting;
     }
 
     /** From Native.onQueue, on the main thread. */
@@ -195,26 +240,80 @@ public class PlaybackService extends MediaBrowserService {
 
     static void stop(Context ctx) {
         state = Native.STOPPED;
+        linked = false;
         NowPlayingWidget.show(ctx, title, artist, artPath, Native.STOPPED, 0, 0);
         if (running != null) {
-            running.stopForeground(STOP_FOREGROUND_REMOVE);
-            running.stopSelf();
+            running.end();
+            if (running.bound) {
+                // The car stays connected, and would press buttons on a
+                // player that's gone.
+                running.playWithoutWindow();
+            }
         }
+    }
+
+    /** Nothing plays: out of the foreground, and gone unless a car is connected. */
+    private void end() {
+        hold(false);
+        stopLingering();
+        if (starting) {
+            // onStartCommand comes first, and does this then.
+            return;
+        }
+        started = false;
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    /** Start the player for the car, unless the window or a car has one. */
+    private void playWithoutWindow() {
+        try {
+            Native.initWithoutWindow(this);
+        } catch (Throwable t) {
+            android.util.Log.e("PatinaPlayer", "can't start the player for the car", t);
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent i) {
+        bound = true;
+        return super.onBind(i);
+    }
+
+    @Override
+    public void onRebind(Intent i) {
+        bound = true;
+        super.onRebind(i);
+    }
+
+    @Override
+    public boolean onUnbind(Intent i) {
+        bound = false;
+        super.onUnbind(i);
+        // So the next car gets to onRebind.
+        return true;
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
         running = this;
-        // Started by a car with the app closed: no player yet. Start one
-        // without the window.
-        if (!Native.ready()) {
-            try {
-                Native.initWithoutWindow(this);
-            } catch (Throwable t) {
-                android.util.Log.e("PatinaPlayer", "can't start the player for the car", t);
-            }
+        PowerManager power = getSystemService(PowerManager.class);
+        awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "patinaplayer:playing");
+        awake.setReferenceCounted(false);
+        WifiManager w = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        if (w != null) {
+            // Low latency only works with the app in front and the screen
+            // on, and this is for when they aren't. From 34 on the other
+            // one is the same thing.
+            wifi = w.createWifiLock(Build.VERSION.SDK_INT >= 34
+                ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "patinaplayer");
+            wifi.setReferenceCounted(false);
         }
+        // Started by a car with the app closed, or its window: no player
+        // yet, or none any more.
+        playWithoutWindow();
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         NotificationManager nm = getSystemService(NotificationManager.class);
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Playback",
@@ -311,6 +410,10 @@ public class PlaybackService extends MediaBrowserService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         started = true;
+        starting = false;
+        // Android wants this within seconds of the start, whatever has
+        // happened since: paused, or stopped again already.
+        foreground(notification());
         if (intent != null && ACTION.equals(intent.getAction())) {
             Native.command(intent.getIntExtra("cmd", Native.TOGGLE), 0);
         }
@@ -319,9 +422,7 @@ public class PlaybackService extends MediaBrowserService {
     }
 
     private void refresh() {
-        if (state == Native.PLAYING && !focusHeld) {
-            focusHeld = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        } else if (state == Native.STOPPED && focusHeld) {
+        if (state == Native.STOPPED && focusHeld) {
             audio.abandonAudioFocusRequest(focus);
             focusHeld = false;
         }
@@ -372,36 +473,106 @@ public class PlaybackService extends MediaBrowserService {
         session.setPlaybackState(pb.build());
 
         Notification n = notification();
-        if (state == Native.STOPPED) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
-        } else if (state == Native.PLAYING) {
-            // A car only binds the service. Start it too, so it keeps
-            // playing when the car lets go; the car's command is what
-            // lets it start from the background.
-            if (!started) {
-                started = true;
-                Intent self = new Intent(this, PlaybackService.class);
-                try {
-                    if (Build.VERSION.SDK_INT >= 26) {
-                        startForegroundService(self);
-                    } else {
-                        startService(self);
-                    }
-                } catch (RuntimeException e) {
-                    started = false;
-                }
-            }
+        // What the other device plays has ended there. It may go on.
+        boolean waits = state == Native.PAUSED || (linked && started && !rested);
+        if (state == Native.PLAYING) {
+            play(n);
+        } else if (waits) {
+            pause(n);
+        } else {
+            end();
+        }
+    }
+
+    private void play(Notification n) {
+        stopLingering();
+        hold(true);
+        // A car only binds the service. Start it too, so it keeps playing
+        // when the car lets go; the car's command is what lets it start
+        // from the background.
+        if (!started) {
+            started = start(this);
+        }
+        foreground(n);
+        // Last: from Android 15 on, only an app in front or with a
+        // foreground service gets it.
+        if (!focusHeld) {
+            focusHeld = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+    }
+
+    private void pause(Notification n) {
+        if (rested) {
+            getSystemService(NotificationManager.class).notify(NOTE_ID, n);
+            return;
+        }
+        if (!lingers) {
+            lingers = true;
+            later.postDelayed(rest, LINGER_MS);
+        }
+        // The other device takes a silent one for gone.
+        if (!linked) {
+            hold(false);
+        } else if (!awake.isHeld()) {
+            hold(true);
+        }
+        foreground(n);
+    }
+
+    private void stopLingering() {
+        lingers = false;
+        rested = false;
+        later.removeCallbacks(rest);
+    }
+
+    /**
+     * Paused for long: the notification stays, so it can be resumed from
+     * there, but Android may stop the app if it needs the memory.
+     */
+    private void rest() {
+        lingers = false;
+        rested = true;
+        hold(false);
+        if (state == Native.PAUSED) {
+            stopForeground(STOP_FOREGROUND_DETACH);
+            getSystemService(NotificationManager.class).notify(NOTE_ID, notification());
+        } else if (state == Native.STOPPED) {
+            end();
+        }
+    }
+
+    /** Into the foreground, if Android lets it: after a long pause it may not. */
+    private void foreground(Notification n) {
+        try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             } else {
                 startForeground(NOTE_ID, n);
             }
-        } else {
-            // Paused: the notification stays, so it can be resumed from
-            // there, but Android may stop the app if it needs the memory.
-            stopForeground(STOP_FOREGROUND_DETACH);
+        } catch (RuntimeException e) {
+            android.util.Log.w("PatinaPlayer", "can't keep playing in the back", e);
             getSystemService(NotificationManager.class).notify(NOTE_ID, n);
+        }
+    }
+
+    /**
+     * Keep the phone awake, or let it go, and its Wi-Fi with it while
+     * another device has a part in the music. Each report while
+     * it plays starts the time anew, so nothing that goes wrong here can
+     * keep a phone awake all night.
+     */
+    private void hold(boolean on) {
+        if (on) {
+            awake.acquire(LINGER_MS);
+        } else if (awake.isHeld()) {
+            awake.release();
+        }
+        // Songs from here, or read well ahead, don't need it, and it takes
+        // battery.
+        if (wifi != null && on && linked) {
+            wifi.acquire();
+        } else if (wifi != null && wifi.isHeld()) {
+            wifi.release();
         }
     }
 
@@ -424,7 +595,7 @@ public class PlaybackService extends MediaBrowserService {
         boolean playing = state == Native.PLAYING;
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_patina)
-            .setContentTitle(title)
+            .setContentTitle(title.isEmpty() ? "PatinaPlayer" : title)
             .setContentText(artist)
             .setSubText(album)
             .setLargeIcon(art)
@@ -446,6 +617,8 @@ public class PlaybackService extends MediaBrowserService {
     @Override
     public void onDestroy() {
         running = null;
+        stopLingering();
+        hold(false);
         unregisterReceiver(noisy);
         if (focusHeld) {
             audio.abandonAudioFocusRequest(focus);

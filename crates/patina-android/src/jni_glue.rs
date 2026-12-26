@@ -22,6 +22,7 @@ use jni::objects::{
 use jni::sys::{jboolean, jint, jlong};
 use patina_core::audio::output::aaudio::{self, AndroidDevice};
 use patina_core::browse::auto::CarArt;
+use patina_core::control::play_here::Press;
 use patina_core::{Command, Player};
 use patina_gui::platform::{self, Picked, Prompt, PromptEvent};
 
@@ -57,6 +58,9 @@ const PICK_PATIENCE: Duration = Duration::from_secs(15 * 60);
 static VM: OnceLock<JavaVM> = OnceLock::new();
 static NATIVE: OnceLock<GlobalRef> = OnceLock::new();
 static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
+/// While another device plays on this one: the buttons pressed for it,
+/// until whoever holds the app passes them on.
+static GUEST: Mutex<Option<Vec<Press>>> = Mutex::new(None);
 /// The pick waiting on Java's answer: what it's for, and where to send it.
 static PICK: Mutex<Option<(jint, mpsc::Sender<Picked>)>> = Mutex::new(None);
 /// The permission to read music, as Java last reported it.
@@ -66,6 +70,36 @@ static NEWLY_GRANTED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_player(p: Player) {
     *PLAYER.locked() = Some(p);
+}
+
+/// Whether another device plays on this one now. Its buttons are for that
+/// one then. Gives what was pressed since the last time.
+pub fn guest_plays(on: bool) -> Vec<Press> {
+    let mut g = GUEST.locked();
+    let pressed = g.take().unwrap_or_default();
+    if on {
+        *g = Some(Vec::new());
+    }
+    pressed
+}
+
+/// A button for whoever plays on this device from another one. False if
+/// nobody does.
+fn press_for_guest(cmd: jint) -> bool {
+    let mut g = GUEST.locked();
+    let Some(pressed) = &mut *g else {
+        return false;
+    };
+    match cmd {
+        PLAY => pressed.push(Press::Play),
+        PAUSE | STOP => pressed.push(Press::Pause),
+        TOGGLE => pressed.push(Press::Toggle),
+        NEXT => pressed.push(Press::Next),
+        BACK => pressed.push(Press::Previous),
+        // Its queue, its hearts and its place in the song are out of reach.
+        _ => {}
+    }
+    true
 }
 
 /// True once after the permission to read music is granted, so the app
@@ -173,6 +207,9 @@ pub extern "system" fn Java_dev_patina_player_Native_command<'local>(
     cmd: jint,
     arg: jlong,
 ) {
+    if press_for_guest(cmd) {
+        return;
+    }
     if cmd == LOVE {
         // Hearting goes through the library and Last.fm, which whoever
         // holds the player (the window, or the car's player) does.
@@ -597,7 +634,8 @@ pub fn prompt(id: u64, p: &Prompt) -> bool {
     .is_some()
 }
 
-/// What's playing, for the media session and notification.
+/// What's playing, for the media session and notification. `linked`: the
+/// music comes from another device, or goes to one.
 #[allow(clippy::too_many_arguments)]
 pub fn on_state(
     title: &str,
@@ -609,6 +647,7 @@ pub fn on_state(
     state: jint,
     loved: jint,
     shuffle: bool,
+    linked: bool,
 ) {
     with_java(|env, class| {
         let t = env.new_string(title)?;
@@ -618,7 +657,7 @@ pub fn on_state(
         env.call_static_method(
             class,
             "onState",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJIIZ)V",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJIIZZ)V",
             &[
                 JValue::Object(&t),
                 JValue::Object(&ar),
@@ -629,6 +668,7 @@ pub fn on_state(
                 JValue::Int(state),
                 JValue::Int(loved),
                 JValue::Bool(u8::from(shuffle)),
+                JValue::Bool(u8::from(linked)),
             ],
         )?;
         Ok(())

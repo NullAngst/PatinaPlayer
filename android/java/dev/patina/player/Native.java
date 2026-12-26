@@ -66,10 +66,13 @@ final class Native {
     /**
      * Called by PlaybackService when Android starts it with no window: a
      * car connected with the app closed. Starts the player without the
-     * window; opening the app later takes the same player over.
+     * window; opening the app later takes the same player over. Does
+     * nothing while there's a player already.
      */
     static void initWithoutWindow(Context c) {
         if (ready) {
+            // The window ran in this process, and may have closed since.
+            startHeadless(c.getFilesDir().getPath());
             return;
         }
         System.loadLibrary("patina_android");
@@ -167,13 +170,14 @@ final class Native {
     /**
      * What's playing, for the media session and the notification. loved is
      * 0 when the song can't be hearted (nothing playing, radio), 1 not
-     * hearted, 2 hearted.
+     * hearted, 2 hearted. linked: the music comes from another device, or
+     * goes to one.
      */
     static void onState(String title, String artist, String album, String artPath,
                         long durationMs, long positionMs, int state, int loved,
-                        boolean shuffle) {
+                        boolean shuffle, boolean linked) {
         main.post(() -> PlaybackService.update(app, title, artist, album, artPath,
-            durationMs, positionMs, state, loved, shuffle));
+            durationMs, positionMs, state, loved, shuffle, linked));
     }
 
     /**
