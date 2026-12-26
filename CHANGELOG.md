@@ -2,7 +2,7 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
-## 2026.12.25 - Android windows keep the top of the app in view
+## 2026.12.25 - v4.9.0 - Android windows keep the top of the app in view
 
 * Fixed the top of the app hiding under the window's bar on Android, in desktop mode or any other window. The app starts right under the bar now, and moves back up when it fills the screen again.
 
