@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, select, unbounded};
-use notify::{RecursiveMode, Watcher};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::left_out::LeftOut;
 use super::scan::{self, ScanStats, Step};
@@ -84,6 +84,9 @@ pub struct LibraryService {
 /// How long the folders have to stay quiet before a change is scanned.
 /// Copying an album fires hundreds of events; this turns them into one scan.
 const DEBOUNCE: Duration = Duration::from_millis(1500);
+/// And how long a change waits at most, with something else (a download)
+/// writing there all the time.
+const DEBOUNCE_MAX: Duration = Duration::from_secs(30);
 
 /// During a long scan, how soon what's been read shows, and how long it
 /// takes at most until the next.
@@ -152,11 +155,15 @@ struct Worker {
     roots: Vec<PathBuf>,
     /// The disk each root was on at its last full scan.
     disks: HashMap<PathBuf, u64>,
-    watcher: Option<notify::RecommendedWatcher>,
+    /// Look for changes while running.
+    watch: bool,
+    watcher: Option<RecommendedWatcher>,
     fs_tx: Sender<notify::Result<notify::Event>>,
     fs_rx: Receiver<notify::Result<notify::Event>>,
     pending: BTreeSet<PathBuf>,
     last_fs_event: Option<Instant>,
+    /// The first of them not scanned yet.
+    first_fs_event: Option<Instant>,
 }
 
 impl Worker {
@@ -176,33 +183,44 @@ impl Worker {
             cancel,
             roots: Vec::new(),
             disks: HashMap::new(),
+            watch: false,
             watcher: None,
             fs_tx,
             fs_rx,
             pending: BTreeSet::new(),
             last_fs_event: None,
+            first_fs_event: None,
         }
+    }
+
+    /// How long until what changed is scanned. None with nothing to scan.
+    fn scan_in(&self) -> Option<Duration> {
+        let quiet = DEBOUNCE.saturating_sub(self.last_fs_event?.elapsed());
+        let most = DEBOUNCE_MAX.saturating_sub(self.first_fs_event?.elapsed());
+        Some(quiet.min(most))
     }
 
     fn run(mut self) {
         loop {
-            let timeout = match self.last_fs_event {
-                Some(t) => DEBOUNCE.saturating_sub(t.elapsed()),
-                None => Duration::from_secs(3600),
-            };
+            let timeout = self.scan_in().unwrap_or(Duration::from_secs(3600));
             select! {
                 recv(self.cmds) -> cmd => match cmd {
                     Ok(Cmd::Quit) | Err(_) => return,
                     Ok(Cmd::SetFolders(folders)) => self.set_folders(folders),
-                    Ok(Cmd::Rescan) => self.full_scan(),
+                    Ok(Cmd::Rescan) => {
+                        // A drive that wasn't there before isn't watched yet.
+                        self.start_watching();
+                        self.full_scan();
+                    }
                 },
                 recv(self.fs_rx) -> ev => {
                     if let Ok(ev) = ev { self.fs_event(ev) }
                 },
                 default(timeout) => {}
             }
-            if self.last_fs_event.is_some_and(|t| t.elapsed() >= DEBOUNCE) {
+            if self.scan_in().is_some_and(|t| t.is_zero()) {
                 self.last_fs_event = None;
+                self.first_fs_event = None;
                 self.scan_pending();
             }
             if self.cancel.load(Ordering::Relaxed) {
@@ -231,11 +249,9 @@ impl Worker {
         self.lib.left_out = left_out;
         // Canonical paths, so a root given as ~/Music/ and one given
         // through a symlink still match what inotify reports.
-        let roots: Vec<PathBuf> = roots
-            .into_iter()
-            .map(|r| std::fs::canonicalize(&r).unwrap_or(r))
-            .collect();
+        let roots: Vec<PathBuf> = roots.into_iter().map(|r| real_path(&r)).collect();
         self.roots = roots.clone();
+        self.watch = watch;
         match scan::sync_sources(&mut self.lib.conn, &roots) {
             Ok(_) => {}
             Err(e) => return self.error(e.to_string()),
@@ -244,35 +260,40 @@ impl Worker {
 
         // Watch before scanning, so nothing that changes during a long
         // first scan is missed.
+        self.start_watching();
+        self.full_scan();
+    }
+
+    /// Watch the folders that are there now.
+    fn start_watching(&mut self) {
         self.watcher = None;
         self.status.locked().watching = false;
-        if watch && !roots.is_empty() {
-            let tx = self.fs_tx.clone();
-            match notify::recommended_watcher(move |ev| {
-                let _ = tx.send(ev);
-            }) {
-                Ok(mut w) => {
-                    let mut ok = true;
-                    for r in &roots {
-                        if !r.is_dir() {
-                            continue;
-                        }
-                        if let Err(e) = w.watch(r, RecursiveMode::Recursive) {
-                            ok = false;
-                            self.error(format!(
-                                "can't watch {} ({e}). If this is a large library, raise \
-                                 fs.inotify.max_user_watches.",
-                                r.display()
-                            ));
-                        }
-                    }
-                    self.status.locked().watching = ok;
-                    self.watcher = Some(w);
-                }
-                Err(e) => self.error(format!("can't start the folder watcher: {e}")),
+        if !self.watch || self.roots.is_empty() {
+            return;
+        }
+        let tx = self.fs_tx.clone();
+        let tell = move |ev| {
+            let _ = tx.send(ev);
+        };
+        // A scan doesn't go into symlinked folders either.
+        let how = notify::Config::default().with_follow_symlinks(false);
+        let mut w = match RecommendedWatcher::new(tell, how) {
+            Ok(w) => w,
+            Err(e) => return self.error(format!("can't start the folder watcher: {e}")),
+        };
+        let mut ok = true;
+        for r in self.roots.iter().filter(|r| r.is_dir()) {
+            if let Err(e) = w.watch(r, RecursiveMode::Recursive) {
+                ok = false;
+                self.error(format!(
+                    "can't watch {} ({e}). If this is a large library, raise \
+                     fs.inotify.max_user_watches.",
+                    r.display()
+                ));
             }
         }
-        self.full_scan();
+        self.status.locked().watching = ok;
+        self.watcher = Some(w);
     }
 
     fn full_scan(&mut self) {
@@ -401,7 +422,9 @@ impl Worker {
                 self.pending.insert(r);
             }
         }
-        self.last_fs_event = Some(Instant::now());
+        let now = Instant::now();
+        self.last_fs_event = Some(now);
+        self.first_fs_event.get_or_insert(now);
     }
 
     /// True when the root containing `p` still exists, on the disk it was
@@ -458,7 +481,88 @@ impl Worker {
     }
 }
 
+/// `p` with its symlinks followed, also when what they lead to isn't there:
+/// a drive that's unplugged is still the same library folder.
+fn real_path(p: &Path) -> PathBuf {
+    /// As many as Linux follows.
+    const LINKS_MAX: usize = 40;
+    let mut p = p.to_path_buf();
+    for _ in 0..LINKS_MAX {
+        if let Ok(real) = std::fs::canonicalize(&p) {
+            return real;
+        }
+        // The part that's a link to nowhere, if there is one.
+        let link = p.ancestors().find_map(|a| {
+            let to = std::fs::read_link(a).ok()?;
+            let rest = p.strip_prefix(a).ok()?;
+            Some(a.parent()?.join(to).join(rest))
+        });
+        match link {
+            Some(next) => p = next,
+            None => break,
+        }
+    }
+    // As far as it's there, for a link that goes by way of "..".
+    let there = p.ancestors().find_map(|a| {
+        let rest = p.strip_prefix(a).ok()?;
+        Some(std::fs::canonicalize(a).ok()?.join(rest))
+    });
+    there.unwrap_or(p)
+}
+
 /// The disk `p` is on.
 fn disk(p: &Path) -> Option<u64> {
     std::fs::metadata(p).ok().map(|m| m.dev())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn worker() -> Worker {
+        Worker::new(
+            Library::open_in_memory().unwrap(),
+            unbounded().1,
+            unbounded().0,
+            Default::default(),
+            Default::default(),
+        )
+    }
+
+    #[test]
+    fn a_change_doesnt_wait_for_ever_for_quiet() {
+        let mut w = worker();
+        assert_eq!(w.scan_in(), None);
+        let now = Instant::now();
+        w.last_fs_event = Some(now);
+        w.first_fs_event = Some(now);
+        assert!(w.scan_in().unwrap() > DEBOUNCE / 2);
+        w.first_fs_event = now.checked_sub(DEBOUNCE_MAX);
+        assert_eq!(w.scan_in(), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_link_to_a_drive_thats_away_is_the_same_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(d.path()).unwrap();
+        let (home, usb) = (base.join("home"), base.join("usb"));
+        std::fs::create_dir_all(usb.join("Music")).unwrap();
+        std::fs::create_dir(&home).unwrap();
+        std::os::unix::fs::symlink("../usb", home.join("drive")).unwrap();
+        std::os::unix::fs::symlink(home.join("drive/Music"), home.join("Music")).unwrap();
+        let links = [home.join("Music"), home.join("drive/Music")];
+        let real = usb.join("Music");
+        for away in [false, true] {
+            if away {
+                std::fs::rename(&usb, base.join("unplugged")).unwrap();
+            }
+            for l in &links {
+                // To the letter, as the database has it.
+                assert_eq!(real_path(l).as_os_str(), real.as_os_str(), "{away}");
+            }
+        }
+        let round = home.join("round");
+        std::os::unix::fs::symlink(&round, &round).unwrap();
+        assert_eq!(real_path(&round), round);
+    }
 }
