@@ -136,4 +136,9 @@ PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" PKG_CONFIG_PATH="" \
 
 make -j"$JOBS"
 make install
+if [ "$ABI" = armeabi-v7a ]; then
+    # The Rust bindings to this one check a size that only 64-bit has, and
+    # stop. They leave out a header that isn't there, and nothing uses it.
+    rm -f -- "$PREFIX/include/libavutil/hwcontext_vulkan.h"
+fi
 printf '%s\n' "Static FFmpeg for Android installed in $PREFIX"
