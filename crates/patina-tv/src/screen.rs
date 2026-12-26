@@ -40,13 +40,16 @@ pub struct Shown {
     pub length_ms: u64,
 }
 
+/// A stage, and the cover it was made for.
+type Made = (String, Stage);
+
 pub struct Screen {
     ui: TvWindow,
     tv: Rc<RefCell<Tv>>,
     /// Which cover the stage was made for: None for the waiting screen.
     on_stage: Option<String>,
     waiting: Image,
-    made: (Sender<(String, Stage)>, Receiver<(String, Stage)>),
+    made: (Sender<Made>, Receiver<Made>),
     looked: Option<Instant>,
     moved: Instant,
     spot: usize,

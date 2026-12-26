@@ -9,6 +9,7 @@
 #   assets/patinaplayer-small.svg    a simpler drawing for 16 to 32 px
 #   assets/android-foreground.svg    the Android launcher's foreground layer
 #   assets/android-monochrome.svg    the same, one colour, for themed icons
+#   assets/banner.svg                the wide one, for the README and a TV
 #
 # Needs rsvg-convert (librsvg2-bin on Debian and Ubuntu, librsvg2-tools on
 # Fedora, librsvg on Arch).
@@ -52,3 +53,11 @@ xhdpi:96:216
 xxhdpi:144:324
 xxxhdpi:192:432
 EOF
+
+# Android TV: the banner in the row of apps, 320 by 180 px at xhdpi.
+for d in xhdpi:320:180 xxxhdpi:640:360; do
+    IFS=: read -r density w h <<<"$d"
+    out="$ROOT/android-tv/res/drawable-$density/banner.png"
+    rsvg-convert -w "$w" -h "$h" -- "$A/banner.svg" >"$out"
+    printf '%s\n' "${out#"$ROOT"/}"
+done

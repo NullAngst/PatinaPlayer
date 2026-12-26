@@ -338,6 +338,7 @@ fn settings_rows_and_bit_perfect() {
                 outputs: Vec::new(),
                 remote_port: None,
                 controllers: Vec::new(),
+                guest: None,
                 snap: Default::default(),
             },
         )

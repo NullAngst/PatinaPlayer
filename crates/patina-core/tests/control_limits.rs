@@ -469,7 +469,7 @@ fn no_command_brings_it_down() {
     ];
     let words = [
         "q", "name", "query", "exclude", "url", "user", "secret", "token", "old", "server", "was",
-        "text",
+        "text", "addr", "code",
     ];
     let body = |cmd: &str, n: usize| {
         let mut o = serde_json::Map::new();

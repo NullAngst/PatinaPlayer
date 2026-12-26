@@ -2,6 +2,8 @@
 
 PatinaPlayer is a music player for Linux and Android, for people who have their own music and want one good place to play all of it.
 
+![PatinaPlayer: a copper cassette behind green waves](assets/banner.svg)
+
 ![PatinaPlayer in its Library layout: the player on the left, a grid of albums beside it](assets/screenshots/library.webp)
 
 Maybe your music is a folder of FLACs. Maybe it's a Navidrome box in the closet, or a Plex server, or some of each. PatinaPlayer puts it all in one library and plays it from your desktop, your phone or a terminal. It's free and open source. There's no account to make, there are no ads, and it doesn't collect anything about you.
@@ -19,6 +21,8 @@ Maybe your music is a folder of FLACs. Maybe it's a Navidrome box in the closet,
 **It remembers what you listened to.** Every play and rating is kept, and you can look back at any month: how long you listened, what you played most, what was new to you. Sort your folders, rename everything, and all of that follows the files.
 
 **It's the whole player on every device.** The phone app has the same views, playlists, EQ and themes as the desktop. The terminal app does nearly all of it from the keyboard. Any of them can run any other one, so your phone can be the remote for the computer by the stereo.
+
+**It plays wherever your speakers are.** Send the music on your computer or phone to your TV, to a server in the closet with the stereo plugged into it, or to any other device that has PatinaPlayer. You pick it from the button under the volume bar.
 
 **It leaves you alone.** Delete something by mistake and you press Undo, instead of answering "Are you sure?" every time. Lyrics show when you ask for them. It stays quick, too: with 85,000 songs in the library, a search takes less than a tenth of a second.
 
@@ -55,6 +59,7 @@ From any of them, Ctrl+M opens the Mini Player, which fits whatever size you dra
 - Show [lyrics](#now-playing-lyrics-and-the-mini-player) that follow the song.
 - Fix [tags and covers](#covers-pictures-and-tags) for a song or a whole album.
 - Shape the sound with an [EQ, volume leveling and old hardware](#the-sound-chain).
+- Play on [your TV, a server, or another PatinaPlayer](#play-on-a-device).
 - Play on [Chromecasts, network speakers and Snapcast rooms](#other-devices).
 - Be a [remote control](#remote-control) for the player on another device.
 - Work with [Android Auto](#on-android), media keys and your desktop's media controls.
@@ -65,7 +70,7 @@ From any of them, Ctrl+M opens the Mini Player, which fits whatever size you dra
 
 ## Getting it
 
-Everything is on the [Releases](https://github.com/NullAngst/PatinaPlayer/releases/latest) page. On Linux, take the Flatpak if you want updates to come on their own, or the AppImage if you want one file and nothing to install. On a phone, take the APK.
+Everything is on the [Releases](https://github.com/NullAngst/PatinaPlayer/releases/latest) page. On Linux, take the Flatpak if you want updates to come on their own, or the AppImage if you want one file and nothing to install. On a phone, take the APK. For a TV or a server there's a small version that plays what your computer or phone sends it.
 
 ### The Flatpak
 
@@ -94,7 +99,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
-3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.0.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
+3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.1.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
 4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
@@ -103,12 +108,34 @@ FFmpeg is built into it, audio only, so your distro's FFmpeg doesn't matter. Pip
 
 ### The APK
 
-Download `PatinaPlayer-<version>-arm64.apk` from Releases on your phone.
+Download `PatinaPlayer-<version>-arm64.apk` from Releases on your phone. The one with AndroidTV in its name is [for a TV](#the-tv-app).
 
 1. Open it. Android asks to let your browser (or file manager) install apps; allow it for that one app.
 2. Open PatinaPlayer and allow music and notifications when asked.
 
 It's arm64 only, which covers every phone from the last several years.
+
+### The TV app
+
+It turns a TV, or a box plugged into one, into something your computer or phone can play on. The cover and the song fill the screen while it plays. It has no library of its own.
+
+![The TV app: waiting, with its PIN in big numbers, and playing, with the cover and the song](assets/screenshots/tv.webp)
+
+You need Android TV or Google TV on Android 9 or later. It works on 32-bit boxes, like the Onn and Chromecast ones, and on 64-bit ones.
+
+1. On the TV, install Downloader from the Play Store, since the TV's own browser is no help here.
+2. Let Downloader install apps: Settings, Privacy or Apps, Security & restrictions, Unknown sources. Where that is depends on the TV.
+3. In Downloader, type the address of the [latest release](https://github.com/NullAngst/PatinaPlayer/releases/latest), pick `PatinaPlayer-<version>-AndroidTV.apk` and install it.
+4. Open PatinaPlayer on the TV. It shows a PIN.
+5. On your computer or phone, press the remote button under the volume bar, pick **Play on a device**, then the TV, and type the PIN. It's remembered from then on.
+
+Change the PIN to one you like with **Change the PIN**: up and down change a number, and OK saves it. While something plays, up or down on the TV's remote shows the PIN again. OK pauses, left and right skip, and Back leaves with the music still playing.
+
+### In Docker
+
+For a server with speakers plugged into it. You set a key in the compose file, and play on the server from your computer or phone with that key. It can also be a whole player with your library on it, which you control from the app.
+
+The image is `ghcr.io/nullangst/patinaplayer`. [docker/README.md](docker/README.md) has the steps for Portainer, Fleetling and plain Docker, and [docker/compose.yaml](docker/compose.yaml) is the file to paste.
 
 ### FreeBSD
 
@@ -371,9 +398,26 @@ Plex is a server kind like the others: its music libraries are copied into the i
 - **Staying connected.** The app checks the server every 30 seconds. A missed check is asked again on a fresh connection before the server shows as offline, and a call that drops halfway is tried once more, so a phone moving between Wi-Fi and mobile data doesn't knock it offline. Plex's smart playlists come across too, read-only, and are read again every half hour since their songs change on their own.
 - **Plex Pass features**, a switch per server, off by default: mixes from Plex's sonic analysis (songs that sound alike, rather than Last.fm's or genre tags' idea of alike), lyrics from Plex, and loudness from Plex's analysis, so leveling doesn't have to measure every song. They need Plex Pass on the server's owner's account; the row says when the server doesn't have it. With the switch off, or no Plex Pass, mixes, lyrics and leveling work the way they do for every other server.
 
+### Play on a device
+
+Your music, out of another device's speakers. This player keeps the queue and does the work, and the other one only plays what it's sent. It can be the TV app, the Docker version, or PatinaPlayer on any other computer or phone.
+
+1. On the device with the speakers, turn on **Let others play here**: it's in Settings under Remote control, and behind the remote button under the volume bar. It shows a code. The TV app and the Docker version have it on already.
+2. On the one with the music, press the remote button and pick **Play on a device** (Ctrl+T in the terminal app).
+3. Pick the device and type its code or PIN. If it isn't on the list, enter its address.
+
+Now your music plays there. Pick This device in the same list to bring it back.
+
+- The two are about a third of a second apart, so a pause or a skip is heard almost at once.
+- What the other device was playing itself pauses, and one device at a time can play on it. Playing something there, or **Stop ... playing here** behind its remote button, takes it back: your music pauses, and is on your own speakers again.
+- The code is the one for remote control too. Letting others play here doesn't let them control it: that's a switch of its own.
+- The sound goes over encrypted, after your EQ, amp stack and leveling, as 16-bit 48 kHz stereo. For bit-perfect, play on the device itself or [control it](#remote-control).
+
+**Play on a device or control a device?** Play on a device is for the music that's here. Control a device is for the music that's over there: you see its library, and it keeps playing when you close your app.
+
 ### Other devices
 
-- **Play on** another device: the cast button on the player, or the last entry in the output picker (Ctrl+T in the terminal app, which then shows where it's playing in the status bar). It lists Chromecasts, DLNA renderers (network speakers, AV receivers, TVs, Kodi) and Snapcast servers found on the network, and while another player is controlling this one, that player too. The sound still comes from this app's player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades all carry on. Chromecasts and DLNA renderers fetch it from the app as a live 48 kHz WAV stream; a snapserver gets it over TCP. Pick This device to come back.
+- **Play on** another device: the cast button on the player, or the last entry in the output picker (Ctrl+T in the terminal app, which then shows where it's playing in the status bar). Besides [other PatinaPlayers](#play-on-a-device), it lists Chromecasts, DLNA renderers (network speakers, AV receivers, TVs, Kodi) and Snapcast servers found on the network, and while another player is controlling this one, that player too. The sound still comes from this app's player, after the EQ, the amp stack and leveling, so the queue, gapless and crossfades all carry on. Chromecasts and DLNA renderers fetch it from the app as a live 48 kHz WAV stream; a snapserver gets it over TCP. Pick This device to come back.
 - For Snapcast, nothing has to change on the snapserver. When you pick it, PatinaPlayer asks the snapserver over its control API (port 1705, or 1780) for a TCP source on port 4953 and adds one called "Patina" if there isn't one, then checks it can connect, and says what's wrong if it can't. Then turn rooms on from the Snapcast page (below), or set them to the Patina stream in Snapweb or the Snapcast app. A source added that way lasts until the snapserver restarts, and PatinaPlayer adds it again the next time. To keep it for good, put `source = tcp://0.0.0.0:4953?name=Patina&mode=server` in the `[stream]` section of the `snapserver.conf` the snapserver actually reads (in Docker, the one mounted into the container), and publish port 4953 if it runs in Docker. A snapserver that doesn't announce itself goes in by address, from the same list or the Snapcast page.
 - **Listening to Snapcast**: the Snapcast page also lists the snapserver's streams (all but Patina's own). Listen here plays one on this device and puts it in Radio as a station, `snapcast://host:1704/<stream>`, to come back to. PatinaPlayer connects as one more snapclient and plays what the server sends: FLAC, Ogg, PCM or Opus. It doesn't keep in step with the rooms the way a real snapclient does, so it runs about a buffer's length (a second, by default) ahead of them, and Snapweb's volume for it does nothing; the app's own volume does. It shows in Snapweb as "<your machine> (PatinaPlayer)" and never in PatinaPlayer's own room list, so it can't end up playing itself. Playing to a snapserver and listening to it at once would loop the sound, so Listen here stops playing to that one first. Icecast is the other way round from Snapcast: an Icecast server is something you listen to, so it's under Sources.
 - **Snapcast rooms**: the Snapcast page lists the snapclients the snapserver knows. Turn one on and PatinaPlayer plays in that room, with nothing else changing: a room that shares a Snapcast group with others is moved into a group of its own first, so the others keep what they were playing. Turning it off puts it back on the stream it had. If the snapserver has no stream but Patina's, PatinaPlayer adds a silent one called "Patina-idle" (a TCP source on port 4954 that nothing sends to) and parks the room there, so its own volume and mute stay as they were. Like the Patina stream, it lasts until the snapserver restarts. Each room has its own volume there too. Turning the first room on starts playing on that snapserver if PatinaPlayer isn't already. It all goes through the snapserver's control API (`Group.SetClients`, `Group.SetStream`, `Client.SetVolume`).
@@ -387,6 +431,7 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 - It comes up in the other device's theme and in your own layout, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
 - While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
 - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
+- **This device's own sound**, behind the remote button, is where this device's own music goes while you control another: one of its outputs, or a device to play on. Everything else in the window is the other player's.
 - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
 - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
 - Whoever controls this player is listed in Settings, Remote control, each with a Disconnect button, and a note says so when someone starts to. Disconnect ends that one's remote control and leaves the others alone. It can come back with the code; New code shuts out whoever had the old one.
@@ -582,9 +627,14 @@ display = "auto"         # auto (Wayland when there is one) or x11; read at star
 
 [cast]
 snapcast = ""            # a snapserver that doesn't announce itself: "host" or "host:port"
+# [[cast.player]]        # the players this one has played on; the app keeps this list
+# name = "Living room TV"
+# addr = "192.168.1.6:7373"
+# code = "12345678"
 
 [remote]
 enabled = false          # let other players on the network control this one
+play_here = false        # let them play their music on this one
 name = ""                # what it's called on other devices; empty for the device's own name
 port = 7373
 code = ""                # made up when you first turn it on
@@ -702,7 +752,9 @@ On Android all of it lives in the app's private storage.
 - In the terminal app, smart playlists are typed rules, not a form of drop-downs. The dialog checks them as you type and the examples are one click away, but it's still a small language to learn. The window's rows go one group deep; anything deeper is text there too.
 - FFmpeg doesn't check certificates on HTTPS radio and podcast streams. Server, Last.fm and lyrics calls go through the app's own HTTP client, which does.
 - Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. A player controlling this one is about a third of a second behind. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
-- Whoever has the remote control code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music and no other files. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
+- The TV app and the Docker version are new in 5.1.0. The TV app has run on a computer, not yet on a real TV box, and the Docker version hasn't been tried with a real sound card yet.
+- Playing on another PatinaPlayer sends 16-bit 48 kHz stereo, whatever the file is, so it's never bit-perfect.
+- With remote control on, whoever has the code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music and no other files. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
 - Crossfeed is a simple bs2b-style crossfeed, not a measured head model. Width, balance and crossfeed only touch stereo; anything with more channels passes through untouched.
 
 ## When it crashes

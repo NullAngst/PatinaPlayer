@@ -34,6 +34,7 @@ You don't need to release to check it. The parts that drift are the actions it u
 - The builds themselves are in `.github/workflows/build.yml`, a reusable workflow. `appimage.yml` (Release) and `test-build.yml` (Test build) only call it, so a change to a build goes in `build.yml` once. Before a release, run Test build on the branch: it's the same builds with nothing published.
 - `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`, `actions/setup-java`, `actions/attest`, `vmactions/freebsd-vm` and `Swatinem/rust-cache` are all on major-version tags, so they get fixes on their own. When GitHub announces a new major (a deprecation warning shows on the run's summary page), bump the number in `.github/workflows/*.yml`.
 - The APK attestation needs `id-token: write` and `attestations: write` on the publish job. If GitHub changes what it asks for, the Attest the APK step says so.
+- The Docker image goes on ghcr.io with the workflow's own token, so there's no secret for it. If the run warns that the package is private, see "Making a release" in [Releases_Readme.md](Releases_Readme.md).
 - Check the release key secrets are still there (Settings, Secrets and variables, Actions): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `FLATPAK_GPG_KEY_BASE64` for the Flatpak. KEEP A COPY OF THE KEYSTORE OUTSIDE GITHUB. Lose it and every phone has to uninstall to get the next version. The same goes for the Flatpak's key: lose it and nobody's copy updates until they add the remote again.
 
 ## 4.5. The Flatpak
@@ -153,6 +154,28 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 6. Going back to a view should land where it was scrolled to (`scroll_mem` in `bridge/view.rs`, keyed by the level). After a Slint update, check the ListView still takes `content-y` set from code when its rows have just changed.
 7. Synced lyrics, centered: the playing line should sit in the middle of the panel and the view slide smoothly from line to line. The panel and the Mini Player's Lyrics tab find the line by its `y` (`mid` in `lyrics.slint`); if a Slint update stops `changed y` firing for a line in a layout, the lyrics stop scrolling.
 
+## 5.7. Play on a device
+
+1. Turn on Let others play here on one computer (Settings, Remote control). On another, press the remote button under the volume bar, Play on a device, pick it and type the code. Its speakers should play within a second, the song and cover should show on a TV, and pause should be heard almost at once.
+2. While that's going on, press Stop ... playing here on the one with the speakers. The other should say so and pause, with the sound back on its own speakers.
+3. Play something on the one with the speakers first, then play on it from the other. Its own song should pause and stay where it was. It lets go of the sound card for that (`Command::LetGo` in `crates/patina-core/src/player.rs`).
+4. `cargo test -p patina-core --test play_on_device` does all of it with stand-ins for the speakers. It also checks that a device that only lets others play can't be controlled.
+5. While controlling another player, the remote button has This device's own sound. Pick another output there: the one being controlled should keep its own.
+
+## 5.8. The TV app
+
+1. Install it on a TV box, open it, and play on it from a phone. The cover should fill the left side, and the TV's remote should pause and skip.
+2. Change the PIN with the arrows and OK. The phone should have to type the new one.
+3. Press Back while it plays: the music goes on, and it's in the TV's own list of what's playing. Press Home and put the TV to sleep, and see whether it goes on after ten minutes. TV makers differ in how hard they stop apps; `adb logcat -s PatinaPlayerTV` says what happened.
+4. It's drawn by Slint's software renderer, since Skia has no ready-made build for 32-bit Android. If the picture stutters on a slow box, look at what `crates/patina-tv/src/screen.rs` redraws. The big blurred cover is made once per song.
+5. To look at the screen without a TV: `cargo run -p patina-tv --bin patina-tv-preview`.
+
+## 5.9. The Docker image
+
+1. Pull `latest` on a server and look at its log: it lists the sound cards and says which one it plays on. Play on it, then restart the container and play again.
+2. The base is Debian 13 (`trixie`) in `docker/Dockerfile`. When it's old stable, move both `FROM` lines to the next one and run Test build, which starts the image in all three modes (`docker/smoke-test.sh`).
+3. `CONTROL_PLAY: control` needs the same remote control version as the app. If the app says one of them has to be updated, pull the image again.
+
 ## 5.16. The FreeBSD build
 
 1. On each release, check the FreeBSD job's log. Its prepare and run steps print each command before running it and stop at the first that fails, so when the job is red, open "Run 'prepare' in VM" (then "Run 'run' in VM") and the last `+` line above the error is the one that failed. The first lines of prepare give the FreeBSD version, the VM's free disk and its memory; a build that dies partway with no clear error is usually one of those running out. `vmactions/freebsd-vm@v1` runs whichever FreeBSD release it defaults to, so a new FreeBSD comes in by itself. If a package was renamed (`pkg install` fails), fix its name in `.github/workflows/build.yml`, in `packaging/build-freebsd.sh` and in the README.
@@ -162,7 +185,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.0.0` for `v5.0.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.1.0` for `v5.1.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
@@ -224,7 +247,7 @@ With a real iPod, every few months is enough: plug it in, send an album, eject, 
 
 ## 7.5. The icon
 
-The SVGs in `assets/` are the source of every icon; the PNGs are rendered from them. After changing an SVG, run `bash packaging/make-icons.sh` and commit the PNGs it writes. It needs `rsvg-convert`.
+The SVGs in `assets/` are the source of every icon; the PNGs are rendered from them. After changing an SVG, run `bash packaging/make-icons.sh` and commit the PNGs it writes. It needs `rsvg-convert`. `assets/banner.svg` is the wide one, for the README and the TV's row of apps.
 
 Once in a while, after a release:
 
