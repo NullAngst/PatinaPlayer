@@ -3,6 +3,7 @@
 
 pub mod amp;
 pub mod art;
+mod art_trim;
 pub mod artist_art;
 pub mod atomic_write;
 pub mod audio;
