@@ -7,16 +7,22 @@ Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 * BREAKING: Control a device, which was called remote control, needs v5.1.0 on both devices. An older one can't control this one or be controlled by it.
 * Added Play on a device: your music comes out of another device's speakers, and this one stays in charge of it. It works with PatinaPlayer on another computer or phone, the new TV app and the new Docker version. Pick it under Play on, and type the code the other one shows. It's remembered after that.
 * Added Let others play here, in Settings under Remote control, for the device with the speakers. It's off until you turn it on, and it doesn't let anybody control the player.
-* Added a remote button under the volume bar, in Library and the Mini Player. It has Control a device, Play on a device and Let others play here, so you can choose where the sound goes from Now Playing.
+* Added a remote button: under the volume bar in Library and the Mini Player, in Classic's bottom bar, and as Other devices in the lists of places. It has Control a device, Play on a device and Let others play here, so you can choose where the sound goes from Now Playing.
 * Added This device's own sound, behind the remote button while you control another player. It picks the output, or the device to play on, for the music of the device in your hands. All of that used to go to the other one.
 * Added an app for Android TV and Google TV, as an APK of its own for 32-bit and 64-bit boxes. It shows the cover and the song on the whole screen, and the TV's remote can pause and skip. Its PIN is in big numbers on the screen, and you can change it with the arrow keys.
 * Added a Docker image, `ghcr.io/nullangst/patinaplayer`, for a server with speakers plugged into it. `CONTROL_PLAY` in the compose file makes it something to play on, a whole player to control, or both. The steps are in https://github.com/NullAngst/PatinaPlayer/blob/main/docker/README.md
-* Added Now Playing to the Record Wall's list of places. It opens the Mini Player.
+* Added Now Playing, Up next and Lyrics to the Record Wall's list of places. Now Playing opens the Mini Player.
 * Changed the icon, everywhere: it's a copper cassette behind green waves now.
-* Changed the name of what the remote does today to Control a device, to tell it from Play on a device. It works as it did.
+* Changed the name of remote control to Control a device, to tell it from Play on a device. It works as it did.
+* Changed what a long pause does: after 30 seconds the sound card is let go, so other programs can have it and a laptop uses less power.
+* Changed how PatinaPlayer works through big libraries: moving folders, downloading a lot at once and counting plays are faster, and controlling another player uses less data.
 * Fixed the Library tab in the Library layout, which stayed on Settings after you'd been there. It goes back to your library from any page now.
 * Fixed the Record Wall's seek bar jumping back to the old place for a moment after you moved it.
 * Fixed Cover backdrop set to Everywhere, which did nothing on the Record Wall.
+* Fixed the row of buttons under the volume bar running out of its place in a narrow window.
+* Fixed messages about this device not showing while you control another one, such as the device you play on going away.
+* Fixed long names in windows and lists pushing other things out of view, and lists too low for a finger on a touch screen.
+* Fixed text and handles that were too faint over the cover backdrop, and error messages in Kawaii Light.
 
 Why: The computer with the music and the speakers you want to hear it on are often in different rooms. Remote control could only play what the other device has, so a TV or a server with nothing on it had no part in this. Now anything with speakers can be a place to play.
 

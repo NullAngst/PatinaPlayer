@@ -20,6 +20,11 @@ const UP_FRONT: [&str; 11] = [
     "genre-mix",
 ];
 
+/// Places that aren't in the sidebar.
+pub(super) const OTHER_DEVICES: i32 = -1;
+pub(super) const UP_NEXT: i32 = -2;
+pub(super) const LYRICS: i32 = -3;
+
 /// The places behind the dots that are in the sidebar's first group.
 const APART: [Section; 2] = [Section::Queue, Section::Downloads];
 
@@ -66,12 +71,26 @@ impl State {
             .partition(|(a, _)| UP_FRONT.contains(a))
     }
 
+    /// What the library's own part of the sidebar has: all up to the
+    /// first gap.
+    fn library_sections(&self) -> Vec<Section> {
+        let head = self.b.sidebar.iter().map_while(|e| match e {
+            SideEntry::Section(s) => Some(*s),
+            _ => None,
+        });
+        head.filter(|s| !APART.contains(s)).collect()
+    }
+
     /// The words and the menu, from the sidebar's entries.
     pub(super) fn sync_places(&mut self, ui: &AppWindow) {
+        let now = self.b.section;
         if self.classic() {
+            // Kept for the layouts that have a Library tab.
+            if self.library_sections().contains(&now) {
+                self.library_section = now;
+            }
             return;
         }
-        let now = self.b.section;
         if now != Section::Queue {
             self.page_before = now;
         }
@@ -89,6 +108,26 @@ impl State {
                     ..Default::default()
                 });
             }
+            // Its player only has buttons for these where there's room.
+            let icons = ui.global::<Icons>();
+            for (label, icon, at, tab) in [
+                ("Up next", icons.get_queue(), UP_NEXT, now == Section::Queue),
+                (
+                    "Lyrics",
+                    icons.get_lyrics(),
+                    LYRICS,
+                    self.b.lyrics().is_some(),
+                ),
+            ] {
+                places.push(Place {
+                    label: ss(label),
+                    icon,
+                    active: tab,
+                    at,
+                    ..Default::default()
+                });
+            }
+            places.push(other_devices(ui));
         }
         let mut last = Vec::new();
         // Up to the first gap are the library's own sections.
@@ -153,6 +192,9 @@ impl State {
             ..Default::default()
         });
         places.append(&mut last);
+        if !self.on_wall() {
+            places.push(other_devices(ui));
+        }
         // Settings and the rest of the menu aren't the library: its tab
         // leads back out of them.
         if in_library {
@@ -195,6 +237,16 @@ impl State {
             1 if now != Section::Queue => self.b.switch_soon(Section::Queue),
             _ => {}
         }
+    }
+}
+
+/// The remote button's list, as a place.
+fn other_devices(ui: &AppWindow) -> Place {
+    Place {
+        label: ss("Other devices"),
+        icon: ui.global::<Icons>().get_remote(),
+        at: OTHER_DEVICES,
+        ..Default::default()
     }
 }
 

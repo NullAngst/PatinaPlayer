@@ -143,7 +143,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 }
                 InputPurpose::PlayAddr => "PatinaPlayer to play on: host or host:port",
                 InputPurpose::PlayCode { .. } => {
-                    "Its code (on its screen, or in its Settings, Remote control)"
+                    "Its code or PIN (on its screen, or in its Settings, Remote control)"
                 }
                 InputPurpose::Sleep if app.snap.sleep.is_some() => {
                     "Sleep timer (empty turns it off)"

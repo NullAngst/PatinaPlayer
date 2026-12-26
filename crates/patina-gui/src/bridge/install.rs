@@ -280,7 +280,12 @@ pub fn install(
             s.b.clear_queue();
         }
     });
-    on!(on_play_pause, |s, u| s.b.player.send(Command::TogglePause));
+    on!(on_play_pause, |s, u| {
+        if s.snap.track.is_none() && s.b.player.queue().is_empty() {
+            s.b.note("Play something first");
+        }
+        s.b.player.send(Command::TogglePause);
+    });
     on!(on_prev, |s, u| s.b.player.send(Command::Back));
     on!(on_next, |s, u| s.b.player.send(Command::Next));
     on!(on_toggle_shuffle, |s, u| s

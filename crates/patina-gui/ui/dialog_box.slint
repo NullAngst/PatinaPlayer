@@ -34,6 +34,8 @@ export component DialogBox inherits Rectangle {
     in property <[string]> dlg-items;
     // The first ones of those have an x that takes them off the list.
     in property <int> dlg-known;
+    // A row of a list to pick from, high enough for a finger.
+    property <length> row-h: Ui.touch ? 46px : 38px;
     in property <string> dlg-label1;
     in property <string> dlg-label2;
     in property <string> dlg-label3;
@@ -103,6 +105,7 @@ export component DialogBox inherits Rectangle {
             spacing: 14px;
             Text {
                 text: root.dlg-title;
+                wrap: word-wrap;
                 font-family: P.serif;
                 font-weight: P.kawaii ? 900 : 700;
                 font-size: 19px;
@@ -257,13 +260,13 @@ export component DialogBox inherits Rectangle {
 
             // Playlists to pick from. Scrolls once there are many.
             if root.dialog == 2: ListView {
-                height: min(root.dlg-items.length * 38px, 380px, root.scope-height - 180px);
+                height: min(root.dlg-items.length * root.row-h, 380px, root.scope-height - 180px);
                 for it[i] in root.dlg-items: Rectangle {
-                    height: 38px;
+                    height: root.row-h;
                     property <bool> known: i < root.dlg-known;
                     Rectangle {
                         y: 1px;
-                        height: 36px;
+                        height: root.row-h - 2px;
                         border-radius: 6px * P.round;
                         background: dta.has-hover ? P.raised : transparent;
                         pick := Text {
@@ -425,7 +428,7 @@ export component DialogBox inherits Rectangle {
                 spacing: 8px;
                 padding-top: 4px;
                 Chip {
-                    text: root.dialog == 4 ? "Close" : "Cancel";
+                    text: root.dialog == 4 || root.dialog == 2 ? "Close" : "Cancel";
                     h: 36px;
                     clicked => { root.dlg-cancel(); }
                 }

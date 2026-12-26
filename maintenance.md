@@ -154,28 +154,6 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 6. Going back to a view should land where it was scrolled to (`scroll_mem` in `bridge/view.rs`, keyed by the level). After a Slint update, check the ListView still takes `content-y` set from code when its rows have just changed.
 7. Synced lyrics, centered: the playing line should sit in the middle of the panel and the view slide smoothly from line to line. The panel and the Mini Player's Lyrics tab find the line by its `y` (`mid` in `lyrics.slint`); if a Slint update stops `changed y` firing for a line in a layout, the lyrics stop scrolling.
 
-## 5.7. Play on a device
-
-1. Turn on Let others play here on one computer (Settings, Remote control). On another, press the remote button under the volume bar, Play on a device, pick it and type the code. Its speakers should play within a second, the song and cover should show on a TV, and pause should be heard almost at once.
-2. While that's going on, press Stop ... playing here on the one with the speakers. The other should say so and pause, with the sound back on its own speakers.
-3. Play something on the one with the speakers first, then play on it from the other. Its own song should pause and stay where it was. It lets go of the sound card for that (`Command::LetGo` in `crates/patina-core/src/player.rs`).
-4. `cargo test -p patina-core --test play_on_device` does all of it with stand-ins for the speakers. It also checks that a device that only lets others play can't be controlled.
-5. While controlling another player, the remote button has This device's own sound. Pick another output there: the one being controlled should keep its own.
-
-## 5.8. The TV app
-
-1. Install it on a TV box, open it, and play on it from a phone. The cover should fill the left side, and the TV's remote should pause and skip.
-2. Change the PIN with the arrows and OK. The phone should have to type the new one.
-3. Press Back while it plays: the music goes on, and it's in the TV's own list of what's playing. Press Home and put the TV to sleep, and see whether it goes on after ten minutes. TV makers differ in how hard they stop apps; `adb logcat -s PatinaPlayerTV` says what happened.
-4. It's drawn by Slint's software renderer, since Skia has no ready-made build for 32-bit Android. If the picture stutters on a slow box, look at what `crates/patina-tv/src/screen.rs` redraws. The big blurred cover is made once per song.
-5. To look at the screen without a TV: `cargo run -p patina-tv --bin patina-tv-preview`.
-
-## 5.9. The Docker image
-
-1. Pull `latest` on a server and look at its log: it lists the sound cards and says which one it plays on. Play on it, then restart the container and play again.
-2. The base is Debian 13 (`trixie`) in `docker/Dockerfile`. When it's old stable, move both `FROM` lines to the next one and run Test build, which starts the image in all three modes (`docker/smoke-test.sh`).
-3. `CONTROL_PLAY: control` needs the same remote control version as the app. If the app says one of them has to be updated, pull the image again.
-
 ## 5.16. The FreeBSD build
 
 1. On each release, check the FreeBSD job's log. Its prepare and run steps print each command before running it and stop at the first that fails, so when the job is red, open "Run 'prepare' in VM" (then "Run 'run' in VM") and the last `+` line above the error is the one that failed. The first lines of prepare give the FreeBSD version, the VM's free disk and its memory; a build that dies partway with no clear error is usually one of those running out. `vmactions/freebsd-vm@v1` runs whichever FreeBSD release it defaults to, so a new FreeBSD comes in by itself. If a package was renamed (`pkg install` fails), fix its name in `.github/workflows/build.yml`, in `packaging/build-freebsd.sh` and in the README.
@@ -206,6 +184,31 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 4. The colors that come from a cover are made in `bridge/cover_palette.rs` (Library) and `bridge/wall_colors.rs` (an album on the wall). Text has to stay readable on every cover: `cargo test -p patina-gui wall_colors` checks the contrast on a range of colors. If a cover of yours comes out hard to read, add its color to that test first.
 5. Scroll the Record Wall quickly on a big library, on the slowest device you have. It only makes the covers near the screen, at the size they're shown (`bridge/wall.rs`). If it stutters or memory keeps growing, look at `wall_range` there.
 6. A new view or button has to be reachable in all three. Views come from the same list everywhere: the sidebar shows it in Classic, and `bridge/places.rs` sorts it into the words at the top, the "…" menu and the wall's list of places. A new kind of server also needs a line in `source_menu.slint` under Add music and in `source_add` in `bridge/source_menu.rs`.
+
+## 5.20. Play on a device
+
+1. Turn on Let others play here on one computer (Settings, Remote control). On another, press the remote button under the volume bar, Play on a device, pick it and type the code. Its speakers should play within a second, the song and cover should show on a TV, and pause should be heard almost at once.
+2. While that's going on, press Stop ... playing here on the one with the speakers. The other should say so and pause, with the sound back on its own speakers.
+3. Play something on the one with the speakers first, then play on it from the other. Its own song should pause and stay where it was. It lets go of the sound card for that (`Command::LetGo` in `crates/patina-core/src/player.rs`).
+4. `cargo test -p patina-core --test play_on_device` does all of it with stand-ins for the speakers. It also checks that a device that only lets others play can't be controlled.
+5. While controlling another player, the remote button has This device's own sound. Pick another output there: the one being controlled should keep its own.
+
+## 5.21. The TV app
+
+1. Install it on a TV box, open it, and play on it from a phone. The cover should fill the left side, and the TV's remote should pause and skip.
+2. Change the PIN with the arrows and OK. The phone should have to type the new one.
+3. Press Back while it plays: the music goes on, and it's in the TV's own list of what's playing. Press Home and put the TV to sleep, and see whether it goes on after ten minutes. TV makers differ in how hard they stop apps; `adb logcat -s PatinaPlayerTV` says what happened.
+4. It's drawn by Slint's software renderer, since Skia has no ready-made build for 32-bit Android. If the picture stutters on a slow box, look at what `crates/patina-tv/src/screen.rs` redraws. The big blurred cover is made once per song.
+5. `TARGET_SDK` is held at 36 in `packaging/build-apk.sh`. From 37 on, Android asks for a permission before an app may talk to the local network, and neither app asks for it yet. Add that before raising it.
+6. Only the part of the picture that changed is copied to the TV's screen (`crates/patina-tv/src/android/window.rs`). If old numbers or bits of a song's name stay behind after a Slint update, look there first.
+7. To look at the screen without a TV: `cargo run -p patina-tv --bin patina-tv-preview`.
+
+## 5.22. The Docker image
+
+1. Pull `latest` on a server and look at its log: it lists the sound cards and says which one it plays on. Play on it, then restart the container and play again.
+2. The base is Debian 13 (`trixie`) in `docker/Dockerfile`. When it's old stable, move both `FROM` lines to the next one and run Test build, which starts the image in all three modes (`docker/smoke-test.sh`).
+3. Run it with `CONTROL_PLAY: both`, control it and press New code in its Settings. Restart the container: the new code should still work, until `PATINA_KEY` is set to something else.
+4. `CONTROL_PLAY: control` needs the same remote control version as the app. If the app says one of them has to be updated, pull the image again.
 
 ## 6. ListenBrainz and Last.fm
 

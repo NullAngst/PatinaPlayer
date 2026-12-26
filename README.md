@@ -125,11 +125,11 @@ You need Android TV or Google TV on Android 9 or later. It works on 32-bit boxes
 
 1. On the TV, install Downloader from the Play Store, since the TV's own browser is no help here.
 2. Let Downloader install apps: Settings, Privacy or Apps, Security & restrictions, Unknown sources. Where that is depends on the TV.
-3. In Downloader, type the address of the [latest release](https://github.com/NullAngst/PatinaPlayer/releases/latest), pick `PatinaPlayer-<version>-AndroidTV.apk` and install it.
+3. In Downloader, type `github.com/NullAngst/PatinaPlayer/releases/latest`, pick `PatinaPlayer-<version>-AndroidTV.apk` and install it.
 4. Open PatinaPlayer on the TV. It shows a PIN.
-5. On your computer or phone, press the remote button under the volume bar, pick **Play on a device**, then the TV, and type the PIN. It's remembered from then on.
+5. On your computer or phone, press the remote button, pick **Play on a device**, then the TV, and type the PIN. It's remembered from then on.
 
-Change the PIN to one you like with **Change the PIN**: up and down change a number, and OK saves it. While something plays, up or down on the TV's remote shows the PIN again. OK pauses, left and right skip, and Back leaves with the music still playing.
+Change the PIN to one you like with **Change the PIN**: up and down change a number, left and right go to the next, and OK saves it. You can do that while nothing plays there. While something plays, up or down on the TV's remote shows the PIN again. Keep the app open on the TV when you want to start playing on it. OK pauses, left and right skip, and Back leaves with the music still playing.
 
 ### In Docker
 
@@ -402,15 +402,16 @@ Plex is a server kind like the others: its music libraries are copied into the i
 
 Your music, out of another device's speakers. This player keeps the queue and does the work, and the other one only plays what it's sent. It can be the TV app, the Docker version, or PatinaPlayer on any other computer or phone.
 
-1. On the device with the speakers, turn on **Let others play here**: it's in Settings under Remote control, and behind the remote button under the volume bar. It shows a code. The TV app and the Docker version have it on already.
-2. On the one with the music, press the remote button and pick **Play on a device** (Ctrl+T in the terminal app).
+1. On the device with the speakers, turn on **Let others play here**: it's in Settings under Remote control, and behind the remote button. It shows a code. The TV app and the Docker version have it on already.
+2. On the one with the music, press the remote button and pick **Play on a device**. The button is under the volume bar in Library and the Mini Player, and in the bottom bar in Classic. In the Record Wall it's Other devices, in the list of places. In the terminal app, press Ctrl+T.
 3. Pick the device and type its code or PIN. If it isn't on the list, enter its address.
 
 Now your music plays there. Pick This device in the same list to bring it back.
 
 - The two are about a third of a second apart, so a pause or a skip is heard almost at once.
 - What the other device was playing itself pauses, and one device at a time can play on it. Playing something there, or **Stop ... playing here** behind its remote button, takes it back: your music pauses, and is on your own speakers again.
-- The code is the one for remote control too. Letting others play here doesn't let them control it: that's a switch of its own.
+- The code is the one for remote control too. Letting others play here doesn't let them control it: that's a switch of its own. With both switches on, the one code opens both.
+- A device that's gone for good can be taken out by hand: its code is under `[[cast.player]]` in `config.toml`.
 - The sound goes over encrypted, after your EQ, amp stack and leveling, as 16-bit 48 kHz stereo. For bit-perfect, play on the device itself or [control it](#remote-control).
 
 **Play on a device or control a device?** Play on a device is for the music that's here. Control a device is for the music that's over there: you see its library, and it keeps playing when you close your app.
@@ -431,7 +432,7 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 - It comes up in the other device's theme and in your own layout, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
 - While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
 - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
-- **This device's own sound**, behind the remote button, is where this device's own music goes while you control another: one of its outputs, or a device to play on. Everything else in the window is the other player's.
+- **This device's own sound**, behind the remote button (the last row of Ctrl+T in the terminal app, outputs only), is where this device's own music goes while you control another: one of its outputs, or a device to play on. Everything else in the window is the other player's.
 - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
 - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
 - Whoever controls this player is listed in Settings, Remote control, each with a Disconnect button, and a note says so when someone starts to. Disconnect ends that one's remote control and leaves the others alone. It can come back with the code; New code shuts out whoever had the old one.
@@ -528,7 +529,7 @@ HEADS UP IF YOU'VE USED THE TERMINAL APP BEFORE: Space in a list now picks the r
 | Ctrl+P | Send the selection, the picked rows or the whole view to the iPod |
 | < / > | Import a playlist file or a smart playlist file / export the selection or view as M3U8 |
 | } | Export the selected or open smart playlist's rules, to import elsewhere |
-| Ctrl+T | Play on another device: a Chromecast, a DLNA renderer, a Snapcast server, or the player controlling this one |
+| Ctrl+T | Play on a device: another PatinaPlayer, a TV, a Chromecast, a DLNA renderer, a Snapcast server, or the player controlling this one |
 | Ctrl+R / Ctrl+X | Control a device: another player, whose app takes over this screen / exit remote control |
 | Ctrl+Z | Undo: put back what was just deleted or taken out (for 10 seconds) |
 | : | Command palette: find any command by name and run it |
@@ -754,7 +755,7 @@ On Android all of it lives in the app's private storage.
 - Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. A player controlling this one is about a third of a second behind. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
 - The TV app and the Docker version are new in 5.1.0. The TV app has run on a computer, not yet on a real TV box, and the Docker version hasn't been tried with a real sound card yet.
 - Playing on another PatinaPlayer sends 16-bit 48 kHz stereo, whatever the file is, so it's never bit-perfect.
-- With remote control on, whoever has the code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music and no other files. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
+- With remote control on, whoever has the code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music, and no other files unless it adds a folder. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
 - Crossfeed is a simple bs2b-style crossfeed, not a measured head model. Width, balance and crossfeed only touch stereo; anything with more channels passes through untouched.
 
 ## When it crashes

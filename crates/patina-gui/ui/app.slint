@@ -638,6 +638,8 @@ export component AppWindow inherits Window {
     callback cast-clicked;
     // Controlling a device, playing on one, letting others play here.
     callback remote-clicked;
+    // Whoever plays on this device now.
+    in property <string> guest-name;
     // Another player's app shows here, controlled from this one.
     in property <bool> remote;
     // Its name, and what the open page does there: "Browsing on Den".
@@ -919,7 +921,7 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             padding-left: root.classic ? (root.tight ? 12px : 24px) : root.pad;
-                            padding-right: root.classic ? (root.tight ? 12px : 24px) : (root.tight ? 6px : root.pad - 11px);
+                            padding-right: root.classic ? (root.tight ? 12px : 24px) : root.wall ? root.pad : (root.tight ? 6px : root.pad - 11px);
                             padding-top: root.head-pad;
                             spacing: root.tiny ? 4px : (root.classic ? 8px : 14px);
                             if root.beside: RoomTabs {
@@ -1186,6 +1188,7 @@ export component AppWindow inherits Window {
                             shut => { root.back(); keys.focus(); }
                         }
                         lv := VerticalLayout {
+                            y: 0px;
                             width: body.width;
                             height: max(body.height, self.min-height);
                             padding-left: root.wall-split ? root.win-w * 0.5 : root.pad;
@@ -1738,6 +1741,12 @@ export component AppWindow inherits Window {
                                 Chip { text: "To playlist"; clicked => { root.queue-save(); } }
                                 Chip { text: "Clear"; danger: true; clicked => { root.queue-clear(); } }
                             }
+                            if root.queue.length == 0: Text {
+                                text: "The queue is empty. Play something, or add it with Add to queue." + (P.kawaii ? "  (｡•‿•｡)" : "");
+                                color: P.muted;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
                             qlist := ListView {
                                 vertical-stretch: 1;
                                 // In a holder, as the list's rows are: the
@@ -1761,12 +1770,6 @@ export component AppWindow inherits Window {
                                     drag-to(d) => { if d != 0 { root.queue-drag(i, i + d); } keys.focus(); }
                                 }
                                 }
-                            }
-                            if root.queue.length == 0: Text {
-                                text: "The queue is empty. Play something, or add it with Add to queue." + (P.kawaii ? "  (｡•‿•｡)" : "");
-                                color: P.muted;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
                             }
                         }
                         }
@@ -1889,6 +1892,8 @@ export component AppWindow inherits Window {
                 bp-clicked() => { root.bp-clicked(); }
                 bp-tone: root.bp-tone;
                 cast-clicked() => { root.cast-clicked(); }
+                remote-clicked() => { root.remote-clicked(); }
+                guest-name: root.guest-name;
                 cast-name: root.cast-name;
                 casting: root.casting;
                 compact: root.compact;
@@ -2109,6 +2114,7 @@ export component AppWindow inherits Window {
                 speed: root.speed-label,
                 tempo: root.speed-tempo,
                 trim: root.speed-trim,
+                guest: root.guest-name,
                 status: root.status-line,
             };
             position: root.position;
@@ -2164,6 +2170,7 @@ export component AppWindow inherits Window {
                 speed: root.speed-label,
                 tempo: root.speed-tempo,
                 trim: root.speed-trim,
+                guest: root.guest-name,
                 status: root.status-line,
             };
             position: root.position;
@@ -2236,6 +2243,7 @@ export component AppWindow inherits Window {
                 speed: root.speed-label,
                 tempo: root.speed-tempo,
                 trim: root.speed-trim,
+                guest: root.guest-name,
                 status: root.status-line,
             };
             position: root.position;
@@ -2262,7 +2270,7 @@ export component AppWindow inherits Window {
             TouchArea { clicked => { root.menu = 0; keys.focus(); } }
             if root.menu == 1: SourceMenu {
                 x: root.wall ? (root.tight ? 8px : root.pad - 14px) : parent.width - self.width - (root.tight ? 8px : root.pad + 40px);
-                y: root.wall ? (root.win-w >= 820px ? 82px : 64px) : parent.top;
+                y: root.wall ? (root.win-w >= 720px ? 82px : 64px) : parent.top;
                 width: min(380px, parent.width - 16px);
                 room: parent.least;
                 rows: root.sources;
@@ -2313,6 +2321,7 @@ export component AppWindow inherits Window {
                 speed: root.speed-label,
                 tempo: root.speed-tempo,
                 trim: root.speed-trim,
+                guest: root.guest-name,
                 status: root.status-line,
             };
             position: root.position;
@@ -2655,7 +2664,8 @@ export component AppWindow inherits Window {
                 text: root.toast;
                 wrap: word-wrap;
                 vertical-alignment: center;
-                color: root.toast-error ? P.copper : P.text;
+                // Kawaii Light's orange is too faint to read on its pink.
+                color: root.toast-error && !(P.kawaii && P.light) ? P.copper : P.text;
             }
             if root.toast-undo: Chip {
                 // Its own width: left unset, it took the note's whole

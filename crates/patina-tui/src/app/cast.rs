@@ -57,7 +57,15 @@ impl App {
                 shown,
             } = &mut self.modal
             {
-                *selected = (*selected).min(rows.len().saturating_sub(1));
+                // On the same device still, wherever that is in the list now.
+                let was = match r.get(*selected) {
+                    Some(CastRow::To(t)) => Some(t.clone()),
+                    _ => None,
+                };
+                let same = rows
+                    .iter()
+                    .position(|r| matches!((r, &was), (CastRow::To(x), Some(t)) if x == t));
+                *selected = same.unwrap_or((*selected).min(rows.len().saturating_sub(1)));
                 *r = rows;
                 *shown = generation;
             }

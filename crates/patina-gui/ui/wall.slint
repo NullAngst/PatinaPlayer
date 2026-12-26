@@ -240,7 +240,8 @@ component SongName inherits VerticalLayout {
         text: root.c.status != "" ? root.c.status : root.song.artist;
         font-size: 15px;
         overflow: elide;
-        color: root.c.status != "" ? P.copper : WallInk.muted;
+        color: root.c.status != "" ? WallInk.accent : WallInk.muted;
+        TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
     }
 }
 
@@ -345,7 +346,7 @@ export component WallBar inherits Rectangle {
         x: line.x + line.width + root.gap;
         width: root.h;
         height: root.h;
-        BarButton { x: 0px; y: 0px; width: parent.width; height: parent.height; icon-size: 28px; icon: root.searching ? Icons.close : Icons.search; tip: "Search"; clicked => { root.search(); } }
+        BarButton { x: 0px; y: 0px; width: parent.width; height: parent.height; icon-size: 28px; icon: root.searching ? Icons.close : Icons.search; tip: root.searching ? "Close search" : "Search"; clicked => { root.search(); } }
     }
 
     // A phone: all of it in one card.
@@ -389,7 +390,7 @@ export component WallBar inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 BarButton { icon: Icons.queue; tip: "Up next"; active: root.tab == 1; clicked => { root.go(root.tab == 1 ? -1 : 1); } }
                 BarButton { icon: Icons.lyrics; tip: "Lyrics"; active: root.tab == 2; clicked => { root.go(root.tab == 2 ? -1 : 2); } }
-                BarButton { icon: root.searching ? Icons.close : Icons.search; tip: "Search"; clicked => { root.search(); } }
+                BarButton { icon: root.searching ? Icons.close : Icons.search; tip: root.searching ? "Close search" : "Search"; clicked => { root.search(); } }
             }
         }
     }
@@ -420,11 +421,8 @@ component BigPlace inherits Rectangle {
 
 component SmallPlaces inherits VerticalLayout {
     in property <[Place]> places;
-    in property <bool> remote;
-    in property <string> remote-name;
     callback go(int);
     callback act(int, string);
-    callback exit-remote;
     for p in root.places: Rectangle {
         height: p.kind == 2 ? 40px : 48px;
         accessible-role: button;
@@ -457,11 +455,18 @@ component SmallPlaces inherits VerticalLayout {
             if p.count != "": Text { text: p.count; font-size: 15px; color: WallInk.muted; vertical-alignment: center; }
         }
     }
-    if root.remote: Rectangle {
-        height: 52px;
-        Text { x: 0px; height: parent.height; text: "Stop controlling " + root.remote-name; font-size: 20px; font-weight: 600; color: P.remote; vertical-alignment: center; }
-        TouchArea { mouse-cursor: pointer; clicked => { root.exit-remote(); } }
-    }
+}
+
+// Back out of the player being controlled.
+component StopControlling inherits Rectangle {
+    in property <string> name;
+    callback clicked;
+    height: 48px;
+    accessible-role: button;
+    accessible-label: "Stop controlling " + root.name;
+    accessible-action-default => { root.clicked(); }
+    Text { x: 0px; width: parent.width; overflow: elide; height: parent.height; text: "Stop controlling " + root.name; font-size: 20px; font-weight: 600; color: P.remote; vertical-alignment: center; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // Everywhere there is to go, over the whole wall: the library's sections
@@ -486,7 +491,7 @@ export component WallPlaces inherits Rectangle {
     callback sources;
     callback exit-remote;
     callback shut;
-    property <bool> wide: root.width >= 820px;
+    property <bool> wide: root.width >= 720px;
     property <length> pad: root.wide ? 56px : 24px;
     property <length> big: root.wide ? clamp((root.height - root.foot - 130px) / 1.4 / max(1, root.words.length), 26px, 58px) : 36px;
     background: WallInk.ground;
@@ -513,6 +518,7 @@ export component WallPlaces inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 PageActions { actions: root.actions; labels: root.labels; more: root.more; more-labels: root.more-labels; act(a) => { root.act(a); } }
             }
+            if root.remote: StopControlling { name: root.remote-name; clicked => { root.exit-remote(); } }
             HorizontalLayout {
                 spacing: 40px;
                 VerticalLayout {
@@ -523,12 +529,12 @@ export component WallPlaces inherits Rectangle {
                         BigPlace { place: w; size: root.big; clicked => { root.go(w.at); } }
                     }
                     if !root.wide: Rectangle { height: 18px; }
-                    if !root.wide: SmallPlaces { places: root.places; remote: root.remote; remote-name: root.remote-name; go(i) => { root.go(i); } act(i, a) => { root.place-act(i, a); } exit-remote => { root.exit-remote(); } }
+                    if !root.wide: SmallPlaces { places: root.places; go(i) => { root.go(i); } act(i, a) => { root.place-act(i, a); } }
                 }
                 if root.wide: VerticalLayout {
                     width: 320px;
                     alignment: start;
-                    SmallPlaces { places: root.places; remote: root.remote; remote-name: root.remote-name; go(i) => { root.go(i); } act(i, a) => { root.place-act(i, a); } exit-remote => { root.exit-remote(); } }
+                    SmallPlaces { places: root.places; go(i) => { root.go(i); } act(i, a) => { root.place-act(i, a); } }
                 }
             }
         }

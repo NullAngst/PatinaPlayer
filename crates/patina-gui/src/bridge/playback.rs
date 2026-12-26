@@ -13,13 +13,17 @@ impl State {
         let Some((song, to, since)) = self.seeking else {
             return;
         };
+        // One on another device tells where it is now and then, and an
+        // answer from before the seek can come after one from past it.
+        let far = self.b.is_far();
         let passed = since.elapsed();
         let at = self.snap.position;
         let there = at + NEAR >= to && at <= to + passed + NEAR;
-        if there || passed > WAIT || self.snap.current != song {
+        if (there && !far) || passed > WAIT || self.snap.current != song {
             self.seeking = None;
         } else {
-            self.snap.position = to;
+            let playing = far && self.snap.state == PlayState::Playing;
+            self.snap.position = if playing { to + passed } else { to };
         }
     }
 
@@ -136,6 +140,7 @@ impl State {
         ui.set_volume_locked(s.volume_locked);
         ui.set_muted(s.muted);
         ui.set_output_label(ss(s.output.clone().unwrap_or_default()));
+        ui.set_guest_name(ss(self.home().guest_name().unwrap_or_default()));
         ui.set_casting(s.cast.is_some());
         ui.set_cast_name(ss(s
             .cast

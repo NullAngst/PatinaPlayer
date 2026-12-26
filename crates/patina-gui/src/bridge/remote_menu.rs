@@ -4,6 +4,7 @@
 
 use super::other_devices::OWN_SOUND;
 use super::*;
+use patina_core::config::REMOTE_PORT;
 
 /// A row of the remote button's list.
 #[derive(Clone, Copy, PartialEq)]
@@ -57,11 +58,11 @@ impl State {
             RemoteRow::LetOthers,
             match (remote.play_here, home.remote_port()) {
                 (false, _) => "Let others play here   (off)".into(),
+                (true, Some(REMOTE_PORT)) => {
+                    format!("Let others play here   (code {})", remote.code)
+                }
                 (true, Some(p)) => {
-                    format!(
-                        "Let others play here   (on: code {}, port {p})",
-                        remote.code
-                    )
+                    format!("Let others play here   (code {}, port {p})", remote.code)
                 }
                 (true, None) => format!("Let others play here   (port {} is taken)", remote.port),
             },
@@ -171,11 +172,14 @@ impl State {
         open_text(
             ui,
             &format!("Play on {}", t.name),
-            "Its code or PIN (on its screen, or in its Settings under Remote control)",
+            "Its code or PIN",
             "",
             None,
             "Play there",
         );
+        ui.set_dlg_note(ss(
+            "It's on its screen, or in its Settings under Remote control.",
+        ));
         self.dlg = Dlg::PlayCode(t, own);
     }
 

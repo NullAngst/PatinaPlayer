@@ -199,6 +199,8 @@ export struct NpControls {
     speed: string,
     tempo: float,
     trim: bool,
+    // Whoever plays on this device now; empty for nobody.
+    guest: string,
     // "Buffering", or that the connection was lost.
     status: string,
 }

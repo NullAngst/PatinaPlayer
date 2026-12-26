@@ -490,7 +490,13 @@ impl App {
     }
 
     fn take_notes(&mut self) {
-        for n in self.b.take_notes() {
+        // This device's own app has things to say too while the screen
+        // shows another player's: a device it plays on going away, say.
+        let mut notes = self.b.take_notes();
+        if let Some(h) = &mut self.home {
+            notes.extend(h.b.take_notes());
+        }
+        for n in notes {
             self.toast = Some(match n {
                 // Something just done that can be put back: say how.
                 Note::Info(m) if self.b.undo_offer() == Some(m.as_str()) => {

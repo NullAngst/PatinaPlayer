@@ -285,6 +285,8 @@ pub struct State {
     /// Whether the sidebar was last drawn with Now Playing open, so it's
     /// redrawn when the page opens or closes from the bottom bar or Esc.
     np_shown: bool,
+    /// Whether the sidebar's rows are those for icons only.
+    side_icons: bool,
     /// Identity of the open level, to scroll back to the top on change.
     level_key: String,
     queue_sel: usize,
@@ -576,6 +578,7 @@ impl State {
             last_gen: u64::MAX,
             last_queue_ver: u64::MAX,
             np_shown: false,
+            side_icons: false,
             level_key: String::new(),
             queue_sel: 0,
             follow: true,

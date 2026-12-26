@@ -4,7 +4,13 @@ use super::*;
 
 impl State {
     pub(super) fn notes(&mut self, ui: &AppWindow) {
-        for n in self.b.take_notes() {
+        // This device's own app has things to say too while the window
+        // shows another player's: a device it plays on going away, say.
+        let mut notes = self.b.take_notes();
+        if let Some(h) = &mut self.home {
+            notes.extend(h.b.take_notes());
+        }
+        for n in notes {
             let (msg, err) = match n {
                 Note::Info(m) => (m, false),
                 Note::Error(m) => (m, true),

@@ -7,6 +7,9 @@ use super::*;
 /// What the row for this device's own sound is called.
 pub(super) const OWN_SOUND: &str = "This device's own sound";
 
+/// The row for when nothing answered. Picking it looks again.
+const NOTHING_FOUND: &str = "Nothing found. Look again";
+
 impl State {
     /// Play on: this device or one on the network. Looks again each time,
     /// listing what was found before until the new answer's in.
@@ -28,7 +31,8 @@ impl State {
         let on = self.b.casting();
         let mut rows = vec![CastRow::Here];
         rows.extend(self.b.cast_targets().into_iter().map(CastRow::To));
-        if self.b.cast_looking() {
+        let looking = self.b.cast_looking();
+        if looking || rows.len() == 1 {
             rows.push(CastRow::Looking);
         }
         rows.push(CastRow::Patina);
@@ -45,7 +49,8 @@ impl State {
                     format!("{}   (playing)", self.b.cast_label(t))
                 }
                 CastRow::To(t) => self.b.cast_label(t),
-                CastRow::Looking => "Looking for devices…".to_string(),
+                CastRow::Looking if looking => "Looking for devices…".to_string(),
+                CastRow::Looking => NOTHING_FOUND.to_string(),
                 CastRow::Patina => "A PatinaPlayer, by address…".to_string(),
                 CastRow::OwnSound => format!("{OWN_SOUND}…"),
                 CastRow::Snapcast => "A Snapcast server, by address…".to_string(),
@@ -64,6 +69,9 @@ impl State {
             CastRow::OwnSound => return self.open_own_sound(ui),
             // Still looking: leave the list up.
             CastRow::Looking => {
+                if !self.b.cast_looking() {
+                    self.b.look_for_cast_targets();
+                }
                 self.dlg = Dlg::Cast(Vec::new());
                 self.cast_shown = u64::MAX;
                 self.fill_cast();
@@ -112,14 +120,16 @@ impl State {
             .into_iter()
             .map(PlayerRow::Found)
             .collect();
-        if self.b.players_looking() {
+        let looking = self.b.players_looking();
+        if looking || rows.is_empty() {
             rows.push(PlayerRow::Looking);
         }
         rows.push(PlayerRow::Type);
         let items = rows.iter().map(|r| {
             ss(match r {
                 PlayerRow::Found(f) => f.label(),
-                PlayerRow::Looking => "Looking for players…".to_string(),
+                PlayerRow::Looking if looking => "Looking for players…".to_string(),
+                PlayerRow::Looking => NOTHING_FOUND.to_string(),
                 PlayerRow::Type => "By address…".to_string(),
             })
         });
@@ -137,6 +147,9 @@ impl State {
                 None => self.ask_player_code(ui, f.addr, f.name),
             },
             PlayerRow::Looking => {
+                if !self.b.players_looking() {
+                    self.b.look_for_players();
+                }
                 self.dlg = Dlg::Players(Vec::new());
                 self.players_shown = u64::MAX;
                 self.fill_players();

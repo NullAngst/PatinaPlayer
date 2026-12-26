@@ -43,7 +43,7 @@ impl State {
                     })
                 })
                 .chain(std::iter::once(ss(
-                    "Another device: Chromecast, DLNA, Snapcast…",
+                    "Another device: PatinaPlayer, Chromecast, DLNA…",
                 )));
             set_strings(&self.dlg_items, items);
             ui.set_dlg_title(ss("Output device"));

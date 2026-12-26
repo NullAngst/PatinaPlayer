@@ -113,7 +113,8 @@ impl State {
             self.last_queue_ver = qv;
             self.sync_queue(ui);
         }
-        if ui.get_np_open() != self.np_shown {
+        let icons_only = ui.get_side_folded() && !ui.get_drawer();
+        if ui.get_np_open() != self.np_shown || icons_only != self.side_icons {
             self.sync_side(ui);
         }
         if std::mem::take(&mut self.marks_dirty) && !gen_changed {

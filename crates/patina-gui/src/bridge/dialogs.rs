@@ -45,7 +45,13 @@ impl State {
                     return;
                 }
             },
-            Dlg::PlayerCode(addr, name) => self.b.call_player(&addr, &t1, &name),
+            Dlg::PlayerCode(addr, name) => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::PlayerCode(addr, name);
+                    return no_code(ui);
+                }
+                self.b.call_player(&addr, &t1, &name);
+            }
             Dlg::PlayerAddr => {
                 if t1.is_empty() {
                     self.dlg = Dlg::PlayerAddr;
@@ -56,6 +62,10 @@ impl State {
                 self.b.call_player(&t1, &t2, &t1);
             }
             Dlg::PlayCode(t, own) => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::PlayCode(t, own);
+                    return no_code(ui);
+                }
                 let b = if own { self.home_mut() } else { &mut self.b };
                 b.play_on_device(&t.addr, &t1, &t.name);
             }
@@ -312,4 +322,10 @@ impl State {
         ui.set_dialog(0);
         ui.invoke_focus_root();
     }
+}
+
+/// The code's box stays up: there's nothing in it.
+fn no_code(ui: &AppWindow) {
+    ui.set_dlg_note(ss("Type the code"));
+    ui.set_dlg_note_warn(true);
 }

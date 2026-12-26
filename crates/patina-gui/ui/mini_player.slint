@@ -190,7 +190,7 @@ component MiniMenu inherits Rectangle {
     callback info;
     // Entries in it, for its height. Keep in step with it.
     property <int> entries: (root.song.live ? 0 : 5) + (root.minimal ? 0 : 1);
-    width: btn.width;
+    width: Ui.touch ? 44px : 38px;
     height: btn.height;
     cma := ContextMenuArea {
         Menu {
@@ -202,6 +202,7 @@ component MiniMenu inherits Rectangle {
             if !root.minimal: MenuItem { title: "Sound chain…"; activated => { root.act("chain"); } }
         }
         btn := MiniButton {
+            width: root.width;
             icon: Icons.more;
             filled: true;
             tip: "More";
@@ -345,6 +346,9 @@ export component MiniPlayer inherits Rectangle {
     property <length> pad: root.wide ? 24px : (root.docked && root.width >= 420px ? 36px : 18px);
     property <length> cw: min(root.pw - 2 * root.pad, root.wide ? 500px : (root.docked ? 420px : 460px));
     // Bigger buttons and type: half a big window, or fingers.
+    // The buttons under the volume: seven of them at most, all on one row
+    // however narrow the player is.
+    property <length> icon-w: min(Ui.touch ? 44px : 38px, root.cw / 7);
     property <bool> big: (root.wide || root.docked) && root.height >= 660px;
     property <bool> roomy: root.big || Ui.touch;
     // Its rows, top to bottom, each with the gap over it.
@@ -446,7 +450,7 @@ export component MiniPlayer inherits Rectangle {
                 text: root.song.has-track ? root.song.title : "Nothing playing";
                 font-family: P.serif;
                 font-weight: P.kawaii ? 900 : 700;
-                font-size: root.big ? 27px : (Ui.touch ? 22px : 18px);
+                font-size: root.big ? (root.cw < 300px ? 22px : 27px) : (Ui.touch ? 22px : 18px);
                 color: root.song.has-track ? P.text : P.muted;
                 horizontal-alignment: center;
                 vertical-alignment: bottom;
@@ -537,8 +541,9 @@ export component MiniPlayer inherits Rectangle {
             HorizontalLayout {
                 height: root.icons-h;
                 alignment: root.wide || root.docked ? center : space-between;
-                spacing: root.wide || root.docked ? 6px : 0px;
+                spacing: root.wide || root.docked ? max(0px, min(6px, (root.cw - 7 * root.icon-w) / 6)) : 0px;
                 if root.song.love > 0: MiniButton {
+                    width: root.icon-w;
                     y: parent.height - self.height;
                     icon: Icons.heart;
                     tip: root.song.love == 2 ? "Hearted" : "Heart";
@@ -548,14 +553,15 @@ export component MiniPlayer inherits Rectangle {
                 }
                 if root.docked: SoundButton {
                     y: parent.height - self.height;
-                    width: Ui.touch ? 44px : 38px;
-                    height: self.width;
+                    width: root.icon-w;
+                    height: Ui.touch ? 44px : 38px;
                     icon-size: Ui.touch ? 21px : 18px;
                     facts: root.sound;
                     minimal: root.minimal;
                     act(a) => { root.sound-act(a); }
                 }
                 MiniButton {
+                    width: root.icon-w;
                     y: parent.height - self.height;
                     icon: Icons.cast;
                     tip: root.c.cast != "" ? "Playing on " + root.c.cast : "Play on another device";
@@ -563,16 +569,17 @@ export component MiniPlayer inherits Rectangle {
                     clicked => { root.do("cast"); }
                 }
                 MiniButton {
+                    width: root.icon-w;
                     y: parent.height - self.height;
                     icon: Icons.remote;
-                    tip: root.remote-name != "" ? "Controlling " + root.remote-name : "Control a device, or play on one";
-                    active: root.remote-name != "";
+                    tip: root.remote-name != "" ? "Controlling " + root.remote-name : root.c.guest != "" ? root.c.guest + " plays here" : "Control a device, or play on one";
+                    active: root.remote-name != "" || root.c.guest != "";
                     clicked => { root.do("remote"); }
                 }
                 Rectangle {
                     y: parent.height - self.height;
-                    width: Ui.touch ? 44px : 38px;
-                    height: self.width;
+                    width: root.icon-w;
+                    height: Ui.touch ? 44px : 38px;
                     SleepButton {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -583,6 +590,7 @@ export component MiniPlayer inherits Rectangle {
                     }
                 }
                 if root.song.has-track && !(root.song.live && root.minimal): MiniMenu {
+                    width: root.icon-w;
                     y: parent.height - self.height;
                     song: root.song;
                     minimal: root.minimal;
@@ -590,6 +598,7 @@ export component MiniPlayer inherits Rectangle {
                     info => { root.do("info"); }
                 }
                 if root.wide: MiniButton {
+                    width: root.icon-w;
                     y: parent.height - self.height;
                     icon: Icons.queue-panel;
                     tip: root.list-open ? "Hide the queue and lyrics" : "Show the queue and lyrics";
@@ -597,6 +606,7 @@ export component MiniPlayer inherits Rectangle {
                     clicked => { root.list-open = !root.list-open; }
                 }
                 if root.docked: MiniButton {
+                    width: root.icon-w;
                     y: parent.height - self.height;
                     icon: Icons.mini;
                     tip: "Mini Player";

@@ -113,7 +113,7 @@ export component Bar inherits Rectangle {
         y: (parent.height - self.height) / 2;
         d: Icons.heart;
         size: root.knob + 6px;
-        fill: (ta.has-hover || root.dragging) ? P.accent-text : P.verdigris;
+        fill: root.fill;
     }
     if enabled && !P.kawaii && (ta.has-hover || dragging || show-knob): Rectangle {
         x: parent.width * clamp(root.shown, 0, 1) - root.knob / 2;
