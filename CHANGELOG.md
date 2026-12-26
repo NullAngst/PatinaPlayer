@@ -2,6 +2,13 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.25 - README rewritten for people who just want a music player
+
+* Changed the README to start with what PatinaPlayer is good at, with screenshots. It gets more technical the further down you read.
+* Changed where building and releasing are explained: that's in Releases_Readme.md now, with how the code is laid out.
+
+Why: The README opened with file formats and server APIs, and the reasons to use the player were buried under them.
+
 ## 2026.12.25 - v4.8.0 - Tag editor, plays that follow moved files, listening by month, a Flatpak
 
 * Added Edit tags, in the menu of a song or an album (`T` in the terminal app). A song has all its fields, an album the ones its songs share, and a field you don't touch stays as it is in every file. Each file is written to a copy, read back and only then replaced, so nothing half-written is left behind. On Android the menu shows only while you control another player.

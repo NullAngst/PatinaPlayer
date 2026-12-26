@@ -132,7 +132,7 @@ jobs:
     steps:
       # Its updates only reach people if every one is signed with the same
       # key, so a release never ships without it. See "Making a release" in
-      # the README for making one.
+      # Releases_Readme.md for making one.
       - name: Signing key
         env:
           KEY: ${{ secrets.FLATPAK_GPG_KEY_BASE64 }}
@@ -142,7 +142,7 @@ jobs:
             printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/flatpak.gpg"
             echo "FLATPAK_GPG_KEY_FILE=$RUNNER_TEMP/flatpak.gpg" >> "$GITHUB_ENV"
           elif [ "$RELEASE" = true ]; then
-            echo "::error::The secret FLATPAK_GPG_KEY_BASE64 isn't set, so this release gets no Flatpak. 'Making a release' in the README says how to make the key. Then run this workflow again on the same tag."
+            echo "::error::The secret FLATPAK_GPG_KEY_BASE64 isn't set, so this release gets no Flatpak. 'Making a release' in Releases_Readme.md says how to make the key. Then run this workflow again on the same tag."
             exit 1
           else
             echo "::warning::FLATPAK_GPG_KEY_BASE64 isn't set; this build makes a Flatpak without a repository to update from"
