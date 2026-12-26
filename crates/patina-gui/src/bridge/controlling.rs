@@ -129,7 +129,8 @@ impl State {
         self.keep_scroll(ui);
         let name = other.link.name();
         let mut far = self.b.go_over(other);
-        far.keep_layout(self.b.config.appearance.layout);
+        let look = &self.b.config.appearance;
+        far.keep_look(look.layout, look.mini_player);
         let b = std::mem::replace(&mut self.b, far);
         // The visualizer draws from the other player from here on.
         b.player.scope().set_on(false);

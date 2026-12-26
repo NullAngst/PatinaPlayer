@@ -22,6 +22,23 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
             },
         },
     );
+    let look = cfg.appearance.mini_player;
+    push(
+        "Appearance",
+        Setting {
+            disabled: None,
+            key: MINI_PLAYER,
+            label: "Mini Player".into(),
+            help: "Normal: the waveform, the album, its format and stars, and what's next. Minimal: one flat color from the cover and a few big buttons, with the queue and the lyrics a tap away. It's Now Playing in a small window and on a phone too. Window only, not the TUI.",
+            control: Control::Choice {
+                options: MiniLook::ALL
+                    .iter()
+                    .map(|l| (l.as_str().to_string(), l.label().to_string()))
+                    .collect(),
+                index: MiniLook::ALL.iter().position(|l| *l == look).unwrap_or(0),
+            },
+        },
+    );
     push(
         "Appearance",
         Setting {

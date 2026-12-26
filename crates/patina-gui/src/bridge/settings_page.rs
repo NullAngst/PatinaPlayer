@@ -237,11 +237,12 @@ impl State {
 
     /// Change a setting, asking first if it needs a yes.
     pub(super) fn change_setting(&mut self, ui: &AppWindow, key: SettingKey, change: Change) {
-        if key == SettingKey::Layout && self.home.is_some() {
-            // The one setting that's this device's, whoever it controls.
+        if (key == SettingKey::Layout || key == MINI_PLAYER) && self.home.is_some() {
+            // The two that are this device's, whoever it controls.
             self.home_mut().change_setting(&key, change);
-            let own = self.home().config.appearance.layout;
-            return self.b.keep_layout(own);
+            let own = &self.home().config.appearance;
+            let (layout, mini) = (own.layout, own.mini_player);
+            return self.b.keep_look(layout, mini);
         }
         match self.b.setting_warning(&key, &change) {
             Some(w) => {

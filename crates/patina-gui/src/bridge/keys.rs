@@ -27,9 +27,7 @@ impl State {
                     ui.set_toast_undo(false);
                     self.b.undo();
                 }
-                "l" | "L" if ui.get_mini_view() => {
-                    ui.set_mini_tab(if ui.get_mini_tab() == 2 { 1 } else { 2 });
-                }
+                "l" | "L" if ui.get_mini_view() => ui.invoke_mini_key(2),
                 "l" | "L" if !self.classic() => {
                     let open = self.b.lyrics().is_some();
                     self.go_tab(ui, if open { 0 } else { 2 });
@@ -199,7 +197,7 @@ impl State {
                 "s" => p.send(Command::ToggleShuffle),
                 "r" => p.send(Command::CycleRepeat),
                 "l" => self.b.toggle_love(),
-                "q" if ui.get_mini_view() => ui.set_mini_tab(1),
+                "q" if ui.get_mini_view() => ui.invoke_mini_key(1),
                 "q" => {
                     if ui.get_queue_panel() && ui.get_side_shown() != 2 {
                         ui.set_side_tab(2);

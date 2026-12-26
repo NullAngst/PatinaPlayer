@@ -10,7 +10,7 @@
 //! So the front end is the controller's own, at its own size, and it works
 //! the same whether a window or a terminal is on either end. It has the
 //! other device's Appearance settings while it lasts, except the layout
-//! ([`Browser::keep_layout`]).
+//! ([`Browser::keep_look`]).
 //!
 //! - [`calls`]: what can be asked for.
 //! - [`answer`]: the controlled player doing it, and saying what changed.

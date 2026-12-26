@@ -37,7 +37,12 @@ impl State {
         } else {
             !look.theme.is_kawaii()
         };
+        // The Minimal Mini Player is one color, over all of the window.
+        let flat = look.mini_player == patina_core::config::MiniLook::Minimal;
+        ui.set_mini_flat(flat);
+        let flat = flat && ui.get_mini_view();
         let own = ui.global::<P>().get_own();
+        let theirs = own.clone();
         let own = if wall { wall_colors::black(&own) } else { own };
         let bg = own.bg;
         // An album open on the wall turns the page its cover's color.
@@ -50,10 +55,11 @@ impl State {
             bg.as_argb_encoded(),
             look.backdrop_strength,
             layout.index(),
+            flat,
         );
         // An open album's page on the wall is in its own cover's color.
         let everywhere =
-            room || look.backdrop == patina_core::config::Backdrop::Everywhere && !open;
+            !flat && (room || look.backdrop == patina_core::config::Backdrop::Everywhere && !open);
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
@@ -111,6 +117,23 @@ impl State {
             tint.set_on(false);
             ui.global::<P>().set_cover(p);
             ui.global::<P>().set_from_cover(true);
+        }
+        if flat {
+            use mini_colors::Seed;
+            // The pastel themes keep their pink here too.
+            let seed = match &art {
+                _ if theme.is_kawaii() => Seed::Strong(theirs.verdigris),
+                Some(a) => accent_of(a, true)
+                    .map_or(Seed::Faint(theirs.verdigris), |(c, _)| Seed::Strong(c)),
+                None => Seed::Strong(theirs.verdigris),
+            };
+            let f = mini_colors::flat(&theirs, seed);
+            tint.set_on(false);
+            ui.global::<P>().set_cover(f.palette);
+            ui.global::<P>().set_from_cover(true);
+            let ink = ui.global::<MiniInk>();
+            ink.set_play(f.play);
+            ink.set_on_play(f.on_play);
         }
     }
 

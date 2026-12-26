@@ -8,9 +8,11 @@ use std::time::{Duration, Instant};
 
 use far_host::*;
 use patina_core::browse::far::Seen;
-use patina_core::browse::{Activated, Browser, Change, Control, Item, Key, Section, SideEntry};
+use patina_core::browse::{
+    Activated, Browser, Change, Control, Item, Key, MINI_PLAYER, Section, SideEntry,
+};
 use patina_core::config::{
-    AppearanceConfig, Backdrop, Layout, SidebarMode, Station, Theme, Visualizer,
+    AppearanceConfig, Backdrop, Layout, MiniLook, SidebarMode, Station, Theme, Visualizer,
 };
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Cmd, Picture, Sync};
@@ -427,6 +429,7 @@ fn it_looks_like_the_app_it_shows() {
     let h = Host::with(|c| {
         c.appearance = AppearanceConfig {
             layout: Layout::RecordWall,
+            mini_player: MiniLook::Minimal,
             theme: Theme::Oled,
             sidebar_landscape: SidebarMode::Folded,
             sidebar_portrait: SidebarMode::Expanded,
@@ -482,13 +485,13 @@ fn it_looks_like_the_app_it_shows() {
     assert_eq!(std::fs::read_to_string(&me.config).unwrap(), kept);
 }
 
-/// The window keeps its own layout, in the settings it's shown too, and
-/// whatever the other player's is changed to.
+/// The window keeps its own layout and Mini Player, in the settings it's
+/// shown too, and whatever the other player's are changed to.
 #[test]
 fn the_layout_stays_this_devices() {
     let h = Host::with(|c| c.appearance.layout = Layout::Classic);
     let mut c = h.control();
-    c.keep_layout(Layout::RecordWall);
+    c.keep_look(Layout::RecordWall, MiniLook::Minimal);
     open(&mut c, Section::Settings);
     c.set_settings_groups(true);
     let row = |b: &Browser| {
@@ -500,14 +503,24 @@ fn the_layout_stays_this_devices() {
             _ => None,
         })
     };
+    let mini = |b: &Browser| {
+        b.level()?.items.iter().find_map(|i| match i {
+            Item::Setting(s) if s.key == MINI_PLAYER => Some(s.control.display()),
+            _ => None,
+        })
+    };
     until(&mut c, "the rows", |b| row(b).is_some());
     assert_eq!(row(&c), Some(Layout::RecordWall));
+    assert_eq!(mini(&c).as_deref(), Some("Minimal"));
     c.change_setting(&Key::MinimalUi, Change::Toggle);
     until(&mut c, "the switch", |b| b.config.appearance.minimal);
     assert_eq!(c.config.appearance.layout, Layout::RecordWall);
+    assert_eq!(c.config.appearance.mini_player, MiniLook::Minimal);
     assert_eq!(row(&c), Some(Layout::RecordWall));
-    c.keep_layout(Layout::Library);
+    assert_eq!(mini(&c).as_deref(), Some("Minimal"));
+    c.keep_look(Layout::Library, MiniLook::Normal);
     assert_eq!(row(&c), Some(Layout::Library));
+    assert_eq!(mini(&c).as_deref(), Some("Normal"));
     assert_eq!(h.on(|b| b.config.appearance.layout), Layout::Classic);
 }
 

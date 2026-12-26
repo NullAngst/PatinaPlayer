@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use patina_core::browse::covers::{CoverKind, CoverTarget};
 use patina_core::browse::info::{InfoTarget, InfoView};
 use patina_core::browse::{
-    Activated, Browser, Change, Control, ExportKind, Item, Key as SettingKey, ListAction, Note,
-    PlexSignIn, Section, SideEntry, Source, fmt_duration, fmt_length,
+    Activated, Browser, Change, Control, ExportKind, Item, Key as SettingKey, ListAction,
+    MINI_PLAYER, Note, PlexSignIn, Section, SideEntry, Source, fmt_duration, fmt_length,
 };
 use patina_core::config::Theme;
 use patina_core::library::PlaylistRow;
@@ -33,9 +33,9 @@ use crate::art::{ArtCache, HUGE, LARGE, Req, THUMB};
 use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
-    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place,
-    QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui, VolumeState,
-    WallInk,
+    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, MiniInk, P,
+    Place, QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui,
+    VolumeState, WallInk,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -60,6 +60,7 @@ mod keys;
 mod lyrics;
 mod menu_target;
 mod mini;
+mod mini_colors;
 mod mini_queue;
 mod notes;
 mod now_playing;
@@ -422,8 +423,9 @@ pub struct State {
     /// The album open on the Record Wall, and whether its cover is in.
     poster: Option<(String, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
-    /// is on, and the theme's ground color.
-    look_flags: (bool, bool, u32, u8, i32),
+    /// is on, the theme's ground color, and whether the Minimal Mini
+    /// Player was up.
+    look_flags: (bool, bool, u32, u8, i32, bool),
     /// Placeholder rows went up for a section still to be read.
     loading_shown: bool,
     /// The cast and player pickers, as last filled: redrawn when a search
@@ -656,7 +658,7 @@ impl State {
             np_cover: None,
             blur_key: None,
             poster: None,
-            look_flags: (false, false, 0, 0, 0),
+            look_flags: (false, false, 0, 0, 0, false),
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,

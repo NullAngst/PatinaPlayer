@@ -294,6 +294,11 @@ mod tests {
         for l in Layout::ALL {
             assert_eq!(l.as_str().parse::<Layout>(), Ok(l));
         }
+        let of = |s: &str| Config::parse(s, Path::new("x")).map(|c| c.appearance.mini_player);
+        assert_eq!(of("").unwrap(), MiniLook::Normal);
+        let s = "[appearance]\nmini_player = \"minimal\"\n";
+        assert_eq!(of(s).unwrap(), MiniLook::Minimal);
+        assert!(of("[appearance]\nmini_player = \"tiny\"\n").is_err());
     }
 
     #[test]

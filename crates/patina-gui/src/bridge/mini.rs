@@ -49,7 +49,10 @@ impl State {
 
     /// What was open beside the list goes on in its tabs.
     fn mini_opened(&mut self, ui: &AppWindow) {
-        ui.set_mini_tab(if ui.get_lyrics_open() { 2 } else { 1 });
+        let lyrics = ui.get_lyrics_open();
+        ui.set_mini_tab(if lyrics { 2 } else { 1 });
+        // The Minimal look has the cover up, unless the lyrics were.
+        ui.set_mini_list(lyrics);
         ui.set_mini_scroll(0.0);
         // The queue's covers were for what was in view before.
         self.last_queue_ver = u64::MAX;
@@ -81,6 +84,7 @@ impl State {
         let (codec, rate) = s.track.as_ref().map(format_parts).unwrap_or_default();
         ui.set_np_codec(ss(codec));
         ui.set_np_rate_text(ss(rate));
+        ui.set_np_facts(ss(s.track.as_ref().map(facts_line).unwrap_or_default()));
         ui.set_np_album_line(ss(s.track.as_ref().map(album_line).unwrap_or_default()));
         ui.set_total(ss(s.duration.map(fmt_duration).unwrap_or_default()));
     }
@@ -119,6 +123,25 @@ fn format_parts(t: &TrackInfo) -> (String, String) {
         Some((codec, rate)) => (codec.into(), format!("{rate} kbps")),
         None => (badge, String::new()),
     }
+}
+
+/// The format on one line, the way the Minimal look has it: the rate, the
+/// depth or the bitrate, and the codec. A station says it's live.
+fn facts_line(t: &TrackInfo) -> String {
+    if t.is_live() {
+        return format!("Live • {}", t.badge())
+            .trim_end_matches([' ', '•'])
+            .into();
+    }
+    let khz = (t.sample_rate > 0).then(|| format!("{} kHz", f64::from(t.sample_rate) / 1000.0));
+    let how = if t.lossless {
+        t.bits.map(|b| format!("{b} bit"))
+    } else {
+        t.kbps.map(|k| format!("{k} kbps"))
+    };
+    let codec = (!t.codec.is_empty()).then(|| t.codec.clone());
+    let parts: Vec<String> = [khz, how, codec].into_iter().flatten().collect();
+    parts.join(" • ")
 }
 
 /// The album and its year. A station's is only its name again.
@@ -169,6 +192,25 @@ mod tests {
         assert_eq!(mp3, pair("MP3", "320 kbps"));
         assert_eq!(of("AAC", false, None, None, 0), pair("AAC", ""));
         assert_eq!(of("", false, None, None, 0), pair("", ""));
+    }
+
+    #[test]
+    fn the_format_on_one_line() {
+        let mut t = TrackInfo {
+            codec: "FLAC".into(),
+            lossless: true,
+            bits: Some(16),
+            sample_rate: 44_100,
+            ..Default::default()
+        };
+        assert_eq!(facts_line(&t), "44.1 kHz • 16 bit • FLAC");
+        t.sample_rate = 96_000;
+        t.bits = Some(24);
+        assert_eq!(facts_line(&t), "96 kHz • 24 bit • FLAC");
+        (t.codec, t.lossless, t.bits, t.kbps) = ("MP3".into(), false, None, Some(320));
+        t.sample_rate = 22_050;
+        assert_eq!(facts_line(&t), "22.05 kHz • 320 kbps • MP3");
+        assert_eq!(facts_line(&TrackInfo::default()), "");
     }
 
     #[test]

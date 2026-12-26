@@ -6,271 +6,20 @@
 // the player and its lists; one under the other on a narrow one; then no
 // lists; then no album, format and stars; and last a strip, with the cover
 // beside the title and the buttons.
+//
+// This is its Normal look. The Minimal one is in mini_minimal.slint, and
+// shares the strip, the swipe that closes it, and the lists.
 
-import { P, Ui, Tint, Icon, FilledIcon, Icons } from "theme.slint";
+import { P, Ui, Tint, Icons } from "theme.slint";
 import { NpSong, NpControls, QueueRow, SoundFacts, VolumeState } from "types.slint";
-import { PeekArea, IconButton, SleepButton, RemoteLine, Badge, Chip } from "controls.slint";
-import { Cover, Wash, Visualizer, CoverMenu } from "cover.slint";
+import { SleepButton, RemoteLine, Badge, Chip } from "controls.slint";
+import { Wash } from "cover.slint";
 import { Bar, SpeedMenu } from "fields.slint";
 import { SeekWave } from "waveform.slint";
 import { MiniList } from "mini_list.slint";
+import { MiniButton, MiniCover, MiniMenu, MiniTransport, MiniVolume, Line } from "mini_parts.slint";
+import { MinimalPlayer } from "mini_minimal.slint";
 import { SoundButton } from "sound_menu.slint";
-
-// A button in a cell of its own size, so a row of them keeps its spacing
-// and a finger has room.
-component MiniButton inherits Rectangle {
-    in property <string> icon;
-    in property <string> tip;
-    in property <bool> filled;
-    in property <bool> active;
-    in property <length> icon-size: Ui.touch ? 21px : 18px;
-    in property <color> idle: P.muted;
-    callback clicked;
-    width: Ui.touch ? 44px : 38px;
-    height: Ui.touch ? 44px : 38px;
-    IconButton {
-        width: parent.width;
-        height: parent.height;
-        icon: root.icon;
-        tip: root.tip;
-        filled: root.filled;
-        active: root.active;
-        idle: root.idle;
-        icon-size: root.icon-size;
-        tint: Tint.accent;
-        clicked => { root.clicked(); }
-    }
-}
-
-// Back, play and next, with shuffle and repeat either side where there's
-// room for them.
-component MiniTransport inherits HorizontalLayout {
-    in property <NpControls> c;
-    in property <bool> roomy;
-    in property <bool> all: true;
-    // The strip: play is an icon like the others.
-    in property <bool> plain;
-    callback do(string);
-    property <length> disc: root.roomy ? 64px : 50px;
-    alignment: center;
-    spacing: root.plain ? 4px : (root.roomy ? 14px : 9px);
-    if root.all: MiniButton {
-        y: (parent.height - self.height) / 2;
-        icon: Icons.shuffle;
-        tip: "Shuffle";
-        active: root.c.shuffle;
-        clicked => { root.do("shuffle"); }
-    }
-    MiniButton {
-        y: (parent.height - self.height) / 2;
-        icon: Icons.prev;
-        tip: "Back";
-        filled: true;
-        idle: P.text;
-        icon-size: root.roomy ? 25px : 21px;
-        clicked => { root.do("prev"); }
-    }
-    if root.plain: MiniButton {
-        y: (parent.height - self.height) / 2;
-        icon: root.c.playing ? Icons.pause : Icons.play;
-        tip: root.c.playing ? "Pause" : "Play";
-        filled: true;
-        idle: Tint.accent;
-        icon-size: 24px;
-        clicked => { root.do("play"); }
-    }
-    if !root.plain: Rectangle {
-        y: (parent.height - self.height) / 2;
-        width: root.disc;
-        height: root.disc;
-        border-radius: root.disc / 2;
-        background: pp.has-hover || pp.pressed ? Tint.hover : Tint.accent;
-        drop-shadow-offset-y: P.kawaii ? 3px : 0px;
-        drop-shadow-color: P.kawaii ? P.accent-edge : transparent;
-        accessible-role: button;
-        accessible-label: root.c.playing ? "Pause" : "Play";
-        accessible-action-default => { root.do("play"); }
-        // Two bars as rectangles: a two-shape path draws its gap filled in.
-        if root.c.playing: Rectangle {
-            x: parent.width * 0.35;
-            y: parent.height * 0.33;
-            width: parent.width * 0.105;
-            height: parent.height * 0.34;
-            border-radius: 1.5px;
-            background: Tint.on-accent;
-        }
-        if root.c.playing: Rectangle {
-            x: parent.width * 0.545;
-            y: parent.height * 0.33;
-            width: parent.width * 0.105;
-            height: parent.height * 0.34;
-            border-radius: 1.5px;
-            background: Tint.on-accent;
-        }
-        if !root.c.playing: FilledIcon {
-            x: (parent.width - self.width) / 2 + 1.5px;
-            y: (parent.height - self.height) / 2;
-            d: Icons.play;
-            size: parent.width * 0.42;
-            fill: Tint.on-accent;
-        }
-        pp := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.do("play"); }
-        }
-    }
-    MiniButton {
-        y: (parent.height - self.height) / 2;
-        icon: Icons.next;
-        tip: "Next";
-        filled: true;
-        idle: P.text;
-        icon-size: root.roomy ? 25px : 21px;
-        clicked => { root.do("next"); }
-    }
-    if root.all: MiniButton {
-        y: (parent.height - self.height) / 2;
-        icon: Icons.repeat;
-        tip: root.c.repeat == 0 ? "Repeat off" : (root.c.repeat == 1 ? "Repeat all" : "Repeat one");
-        active: root.c.repeat != 0;
-        clicked => { root.do("repeat"); }
-        if root.c.repeat == 2: Text {
-            x: parent.width / 2 + 6px;
-            y: parent.height / 2 - 14px;
-            text: "1";
-            font-size: 9px;
-            font-weight: 700;
-            color: Tint.accent;
-        }
-    }
-}
-
-// A volume: mute, and the slider.
-component MiniVolume inherits HorizontalLayout {
-    in property <VolumeState> v;
-    in property <string> icon: Icons.volume;
-    in property <string> icon-muted: Icons.muted;
-    // Whose it is, when there are two.
-    in property <string> whose;
-    in property <color> tint: Tint.accent;
-    in property <color> idle: P.muted;
-    callback toggle;
-    callback set(float);
-    spacing: 6px;
-    MiniButton {
-        width: 34px;
-        height: 34px;
-        y: (parent.height - self.height) / 2;
-        icon: root.v.muted ? root.icon-muted : root.icon;
-        tip: (root.v.muted ? "Unmute" : "Mute") + (root.whose != "" ? " " + root.whose : "");
-        active: root.v.muted;
-        idle: root.idle;
-        clicked => { if !root.v.locked { root.toggle(); } }
-    }
-    Bar {
-        y: (parent.height - self.height) / 2;
-        horizontal-stretch: 1;
-        height: Ui.touch ? 28px : 20px;
-        label: root.v.locked ? "Volume, fixed at 100% for bit-perfect" : (root.whose != "" ? "Volume " + root.whose : "Volume");
-        value: root.v.locked ? 1.0 : root.v.level;
-        enabled: !root.v.locked;
-        fill: root.v.muted ? P.wave : root.tint;
-        show-knob: true;
-        knob: 13px;
-        live: true;
-        changed(v) => { root.set(v); }
-    }
-}
-
-// The menu behind the dots.
-component MiniMenu inherits Rectangle {
-    in property <NpSong> song;
-    in property <bool> minimal;
-    callback act(string);
-    callback info;
-    // Entries in it, for its height. Keep in step with it.
-    property <int> entries: (root.song.live ? 0 : 5) + (root.minimal ? 0 : 1);
-    width: Ui.touch ? 44px : 38px;
-    height: btn.height;
-    cma := ContextMenuArea {
-        Menu {
-            if !root.song.live: MenuItem { title: "Info"; activated => { root.info(); } }
-            if !root.song.live: MenuItem { title: "Go to album"; activated => { root.act("go-album"); } }
-            if !root.song.live: MenuItem { title: "Go to artist"; activated => { root.act("go-artist"); } }
-            if !root.song.live: MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
-            if !root.song.live: MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
-            if !root.minimal: MenuItem { title: "Sound chain…"; activated => { root.act("chain"); } }
-        }
-        btn := MiniButton {
-            width: root.width;
-            icon: Icons.more;
-            filled: true;
-            tip: "More";
-            clicked => { cma.show({ x: 0px, y: min(0px, Ui.menu-top(root.entries, 0) - root.absolute-position.y) }); }
-        }
-    }
-}
-
-// The cover, with the visualizer over it. A finger moves it sideways for
-// the next song or the one before.
-component MiniCover inherits Rectangle {
-    in property <NpSong> song;
-    in property <length> radius: 14px;
-    in property <int> vis-style;
-    in property <[float]> vis-bars;
-    in property <string> vis-wave;
-    in property <string> vis-ring;
-    callback act(string);
-    callback do(string);
-    property <length> slide: across.swiping ? across.current-position.x - across.pressed-position.x : 0px;
-    across := SwipeGestureHandler {
-        enabled: Ui.touch && root.song.has-track;
-        handle-swipe-left: true;
-        handle-swipe-right: true;
-        swiped => {
-            if self.current-position.x - self.pressed-position.x < -60px {
-                root.do("next");
-            } else if self.current-position.x - self.pressed-position.x > 60px {
-                root.do("prev");
-            }
-        }
-        Cover {
-            x: root.slide;
-            opacity: 1 - min(0.6, abs(root.slide) / max(1px, root.width));
-            width: root.width;
-            height: root.height;
-            art: root.song.art;
-            has-art: root.song.has-art;
-            radius: root.radius;
-            drop-shadow-blur: root.width > 120px ? 24px : 8px;
-            drop-shadow-offset-y: root.width > 120px ? 6px : 2px;
-            drop-shadow-color: P.shadow;
-            if root.song.has-track && root.vis-style > 0: Visualizer {
-                width: parent.width;
-                height: parent.height;
-                radius: root.radius;
-                style: root.vis-style;
-                bars: root.vis-bars;
-                wave: root.vis-wave;
-                ring: root.vis-ring;
-            }
-            CoverMenu {
-                width: parent.width;
-                height: parent.height;
-                act(a) => { root.act(a); }
-                clicked => { root.do("vis"); }
-            }
-        }
-    }
-}
-
-// A line of text that's cut short when it has to be, and shown whole on a
-// right-click or a long press.
-component Line inherits Text {
-    overflow: elide;
-    vertical-alignment: center;
-    PeekArea { full: root.text; cut: root.preferred-width > root.width + 0.5px; }
-}
 
 export component MiniPlayer inherits Rectangle {
     // The device this is on, while it's controlled from here.
@@ -285,12 +34,17 @@ export component MiniPlayer inherits Rectangle {
     in property <VolumeState> own-volume;
     // The song's waveform, as many bars as wave-columns asks for.
     in property <[float]> wave;
-    out property <int> wave-columns: root.beside ? 0 : max(0, floor((root.cw - 2 * root.time-w - 2 * 8px) / 4px));
+    out property <int> wave-columns: root.beside || root.flat ? 0 : max(0, floor((root.cw - 2 * root.time-w - 2 * 8px) / 4px));
     in property <image> blur;
     in property <bool> show-wash;
     in property <float> wash;
     // Minimal UX: no format, and no sound chain in the menu.
     in property <bool> minimal;
+    // The Minimal look, whether its list is open, and its line about the
+    // format ("44.1 kHz • 16 bit • FLAC").
+    in property <bool> flat;
+    in-out property <bool> flat-list;
+    in property <string> facts;
     // It's here for the button, not for a small window.
     in property <bool> chosen;
     // It's a part of the window, not over it: the Library layout's player.
@@ -316,7 +70,7 @@ export component MiniPlayer inherits Rectangle {
     in property <bool> lyrics-center;
     in-out property <length> list-scroll;
     // What's on screen, for the covers and the lyrics.
-    out property <bool> listing: root.halves || root.under;
+    out property <bool> listing: root.flat ? root.flat-list && !root.beside : root.halves || root.under;
     out property <length> row-h: Ui.touch || root.halves ? 56px : 50px;
     // "go-album", "cover-find" and the like, and what the buttons do:
     // "play", "next", "love", "cast", "remote", "info", "exit"...
@@ -342,7 +96,7 @@ export component MiniPlayer inherits Rectangle {
     // ----- What fits -----
     // The player and the lists beside each other.
     property <bool> wide: root.width >= 700px && root.height >= 240px;
-    property <bool> halves: root.wide && root.list-open && !root.docked;
+    property <bool> halves: root.wide && root.list-open && !root.docked && !root.flat;
     // The player's part.
     property <length> pw: root.halves ? root.width / 2 : root.width;
     property <length> pad: root.wide ? 24px : (root.docked && root.width >= 420px ? 36px : 18px);
@@ -370,10 +124,13 @@ export component MiniPlayer inherits Rectangle {
     // Lyrics are read, not glanced at: the cover makes way for more of them.
     property <length> list-want: root.tab == 2 ? max(root.list-min, root.height * 0.42) : root.list-min;
     animate list-want { duration: 200ms; easing: ease-out; }
-    property <bool> under: !root.wide && !root.docked && root.height >= root.most + 2 * root.pad + 0.7 * root.cw + root.list-min;
+    property <bool> under: !root.flat && !root.wide && !root.docked && root.height >= root.most + 2 * root.pad + 0.7 * root.cw + root.list-min;
     // No room for the album, the format and the stars.
     property <bool> lean: root.height < root.most + 2 * root.pad + 150px;
-    property <bool> beside: root.height < root.least + 2 * root.pad + 104px;
+    property <bool> beside: root.height < (root.flat ? root.flat-least : root.least + 2 * root.pad + 104px);
+    // The Minimal look side by side, and the height it needs either way.
+    property <bool> flat-across: root.width >= 600px && root.width > root.height * 1.15;
+    property <length> flat-least: 308px + root.remote-h + (root.flat-across ? 0px : 126px);
     property <length> rows: root.lean ? root.least : root.most;
     property <length> side: min(root.cw, max(root.under ? 110px : 0px, root.height - root.rows - 2 * root.pad - (root.under ? root.list-want : 0px)));
     property <length> ph: root.under ? root.rows + root.side + 2 * root.pad : root.height;
@@ -386,7 +143,7 @@ export component MiniPlayer inherits Rectangle {
     background: root.docked ? transparent : P.bg;
     // Nothing under it takes a tap.
     TouchArea {}
-    if root.show-wash && !root.docked: Wash {
+    if root.show-wash && !root.docked && !root.flat: Wash {
         width: parent.width;
         height: parent.height;
         art: root.blur;
@@ -402,14 +159,65 @@ export component MiniPlayer inherits Rectangle {
         y: 0px;
         width: root.pw;
         height: root.ph;
-        enabled: Ui.touch && !root.docked;
+        enabled: Ui.touch && !root.docked && !(root.flat && root.flat-list);
         handle-swipe-down: true;
         swiped => {
             if self.current-position.y - self.pressed-position.y > min(140px, root.height / 4) {
                 root.do("close");
             }
         }
-        if !root.beside: VerticalLayout {
+        if !root.beside && root.flat: MinimalPlayer {
+            y: root.drag;
+            width: root.width;
+            height: root.height;
+            across: root.flat-across;
+            song: root.song;
+            c: root.c;
+            facts: root.minimal ? "" : root.facts;
+            position: root.position;
+            elapsed: root.elapsed;
+            total: root.total;
+            volume: root.volume;
+            own-volume: root.own-volume;
+            remote-name: root.remote-name;
+            minimal: root.minimal;
+            chosen: root.chosen;
+            exit-label: root.exit-label;
+            vis-style: root.vis-style;
+            vis-bars: root.vis-bars;
+            vis-wave: root.vis-wave;
+            vis-ring: root.vis-ring;
+            list-open <=> root.flat-list;
+            tab <=> root.tab;
+            before: root.before;
+            after: root.after;
+            summary: root.summary;
+            row-h: root.row-h;
+            list-scroll <=> root.list-scroll;
+            lyrics-note: root.lyrics-note;
+            lyrics-warn: root.lyrics-warn;
+            lyrics-lines: root.lyrics-lines;
+            lyrics-current: root.lyrics-current;
+            lyrics-synced: root.lyrics-synced;
+            lyrics-center: root.lyrics-center;
+            act(a) => { root.act(a); }
+            do(a) => { root.do(a); }
+            seek(v) => { root.seek(v); }
+            set-volume(v) => { root.set-volume(v); }
+            set-own-volume(v) => { root.set-own-volume(v); }
+            toggle-own-mute => { root.toggle-own-mute(); }
+            rate(n) => { root.rate(n); }
+            sleep(a) => { root.sleep(a); }
+            speed-set(v) => { root.speed-set(v); }
+            trim-toggle => { root.trim-toggle(); }
+            play-entry(d) => { root.play-entry(d); }
+            entry-menu(d) => { root.entry-menu(d); }
+            menu-act(a) => { root.menu-act(a); }
+            entry-sheet(d) => { root.entry-sheet(d); }
+            queue-save => { root.queue-save(); }
+            queue-clear => { root.queue-clear(); }
+        }
+        if !root.beside && !root.flat: VerticalLayout {
             x: (parent.width - self.width) / 2;
             y: root.drag + (root.under ? root.pad : max(0px, (parent.height - root.rows - root.side) / 2));
             width: root.cw;
@@ -737,7 +545,7 @@ export component MiniPlayer inherits Rectangle {
     }
 
     // ----- The lists -----
-    if root.listing: MiniList {
+    if root.listing && !root.flat: MiniList {
         x: root.halves ? root.width / 2 : 12px;
         y: (root.halves ? 12px : root.ph) + root.drag;
         width: root.halves ? root.width / 2 - 24px : root.width - 24px;

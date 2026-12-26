@@ -4,6 +4,10 @@
 pub struct AppearanceConfig {
     /// How the window is laid out.
     pub layout: Layout,
+    /// How the Mini Player looks. A player from before 5.3 that's
+    /// controlled from here doesn't say.
+    #[serde(default)]
+    pub mini_player: MiniLook,
     pub theme: Theme,
     /// The GUI's sidebar with the window wider than it's tall.
     pub sidebar_landscape: SidebarMode,
@@ -34,6 +38,7 @@ impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
             layout: Layout::default(),
+            mini_player: MiniLook::default(),
             theme: Theme::default(),
             sidebar_landscape: SidebarMode::default(),
             sidebar_portrait: SidebarMode::default(),
@@ -98,6 +103,46 @@ impl std::str::FromStr for Layout {
             .into_iter()
             .find(|l| l.as_str().eq_ignore_ascii_case(s.trim()))
             .ok_or_else(|| format!("unknown layout \"{s}\" (library, record-wall, classic)"))
+    }
+}
+
+/// How the Mini Player looks, which is Now Playing on a phone too.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum MiniLook {
+    /// The song's waveform, its album, format and stars, and the lists.
+    #[default]
+    Normal,
+    /// One flat color from the cover, and a few big buttons.
+    Minimal,
+}
+
+impl MiniLook {
+    pub const ALL: [MiniLook; 2] = [MiniLook::Normal, MiniLook::Minimal];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MiniLook::Normal => "normal",
+            MiniLook::Minimal => "minimal",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MiniLook::Normal => "Normal",
+            MiniLook::Minimal => "Minimal",
+        }
+    }
+}
+
+impl std::str::FromStr for MiniLook {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        MiniLook::ALL
+            .into_iter()
+            .find(|l| l.as_str().eq_ignore_ascii_case(s.trim()))
+            .ok_or_else(|| format!("unknown Mini Player \"{s}\" (normal, minimal)"))
     }
 }
 

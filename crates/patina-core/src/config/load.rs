@@ -275,6 +275,13 @@ impl Config {
             })?,
             None => Layout::default(),
         };
+        let mini_player = match &look.mini_player {
+            Some(l) => l.parse::<MiniLook>().map_err(|msg| ConfigError::Parse {
+                path: path.to_path_buf(),
+                msg: format!("appearance.mini_player: {msg}"),
+            })?,
+            None => MiniLook::default(),
+        };
         let theme = match look.theme {
             Some(t) => t.parse::<Theme>().map_err(|msg| ConfigError::Parse {
                 path: path.to_path_buf(),
@@ -422,6 +429,7 @@ impl Config {
             },
             appearance: AppearanceConfig {
                 layout,
+                mini_player,
                 theme,
                 sidebar_landscape,
                 sidebar_portrait,

@@ -106,6 +106,7 @@ pub fn install(
             }
         });
     }
+    on!(on_mini_moved, |s, u| s.sync_backdrop(&u));
     on!(on_back, |s, u| s.back(&u));
     on!(on_forward, |s, u| {
         s.b.go_forward();

@@ -45,7 +45,7 @@ import { Crossing } from "crossing.slint";
 import { VolumePopup } from "volume.slint";
 import { LyricsLines } from "lyrics.slint";
 
-export { Palette, P, Ui, Tint, WallInk, Icons } from "theme.slint";
+export { Palette, P, Ui, Tint, WallInk, MiniInk, Icons } from "theme.slint";
 export { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
@@ -486,6 +486,12 @@ export component AppWindow inherits Window {
     in-out property <bool> mini;
     out property <bool> mini-view: root.np-open && (root.mini || root.tiny || !root.classic);
     changed np-open => { if !self.np-open { self.mini = false; } }
+    // Its colors come on with it, not a moment later.
+    callback mini-moved;
+    changed mini-view => { root.mini-moved(); }
+    // Its Minimal look, and whether the list in that is open.
+    in property <bool> mini-flat;
+    in-out property <bool> mini-list;
     public function mini-open() {
         root.np-open = true;
         root.mini = true;
@@ -527,17 +533,29 @@ export component AppWindow inherits Window {
     out property <bool> mini-lyrics: root.mini-listing && root.mini-tab == 2;
     out property <int> mini-first: floor(-root.mini-scroll / root.mini-row);
     out property <int> mini-count: root.mini-listing && root.mini-tab != 2 ? ceil(root.win-h / root.mini-row) + 1 : 0;
+    // The keys for the queue and the lyrics. The Minimal look has its list
+    // up only while it's asked for.
+    public function mini-key(tab: int) {
+        if root.mini-flat {
+            root.mini-list = !(root.mini-list && root.mini-tab == tab);
+            root.mini-tab = tab;
+        } else {
+            root.mini-tab = tab == 2 && root.mini-tab == 2 ? 1 : tab;
+        }
+    }
     // The song's waveform: how many bars there's room for, and those.
     out property <int> wave-columns: root.mini-view ? root.mini-columns : (root.classic ? 0 : root.room-columns);
     property <int> room-columns;
-    // The player's own words (the format, the album) are on screen.
     // A cover the visualizer can be drawn over is on screen.
     out property <bool> cover-shown: root.np-open || root.beside;
+    // The player's own words (the format, the album) are on screen.
     out property <bool> song-shown: root.mini-view || !root.classic;
     in property <[float]> wave-bars;
     in property <string> np-album-line;
     in property <string> np-codec;
     in property <string> np-rate-text;
+    // The two of them on one line.
+    in property <string> np-facts;
     in property <string> total;
     // Now Playing's own buttons: cover, go to, sound chain.
     callback np-act(string);
@@ -927,6 +945,10 @@ export component AppWindow inherits Window {
             }
             if e.text == Key.Back && root.drawer-open {
                 root.drawer-open = false;
+                return accept;
+            }
+            if (e.text == Key.Escape || e.text == Key.Back) && root.mini-listing && root.mini-flat {
+                root.mini-list = false;
                 return accept;
             }
             if (e.text == Key.Escape || e.text == Key.Back) && root.mini-view {
@@ -2416,6 +2438,9 @@ export component AppWindow inherits Window {
             show-wash: root.wash-np;
             wash: root.backdrop-strength;
             minimal: root.minimal;
+            flat: root.mini-flat;
+            flat-list <=> root.mini-list;
+            facts: root.np-facts;
             chosen: root.mini;
             vis-style: root.vis-style;
             vis-bars: root.vis-bars;

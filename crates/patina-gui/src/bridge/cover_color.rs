@@ -2,7 +2,6 @@
 //! it, how much veil the theme's text needs over it, and its most vivid
 //! color. No window here, so it's all tested on its own.
 
-/// `count` rows from `first`, widened by `margin` each way, kept inside `n`.
 /// A cover blurred for the backdrop: shrunk to a small square and blurred
 /// there, cheap at any size. Drawn stretched over the window, which
 /// softens it further.
@@ -24,6 +23,26 @@ pub(super) fn blurred(img: &slint::Image) -> Option<slint::Image> {
 pub(super) fn luminance(c: slint::Color) -> f32 {
     (0.2126 * f32::from(c.red()) + 0.7152 * f32::from(c.green()) + 0.0722 * f32::from(c.blue()))
         / 255.0
+}
+
+/// How light a color is as WCAG counts it: 0 to 1, by the light it gives
+/// off rather than by its numbers.
+pub(super) fn light(c: slint::Color) -> f32 {
+    let of = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * of(c.red()) + 0.7152 * of(c.green()) + 0.0722 * of(c.blue())
+}
+
+/// The contrast between two colors as WCAG counts it, 1 to 21.
+pub(super) fn contrast(a: slint::Color, b: slint::Color) -> f32 {
+    let (x, y) = (light(a), light(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 /// How much of the theme's ground has to lie over the blurred cover for

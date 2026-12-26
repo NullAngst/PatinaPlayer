@@ -87,6 +87,8 @@ export component Bar inherits Rectangle {
     in property <bool> show-knob: false;
     // The mouse wheel moves it (live bars only).
     in property <bool> wheel: true;
+    // The line stops this far short of the knob on both sides.
+    in property <length> gap: 0px;
     callback changed(float);
     property <float> drag: 0;
     property <bool> dragging: ta.pressed && enabled;
@@ -95,17 +97,23 @@ export component Bar inherits Rectangle {
     accessible-role: slider;
     accessible-label: label;
     accessible-value: round(value * 100) + "%";
+    // From the knob's middle to where the line starts again.
+    property <length> clear: root.gap > 0px && root.enabled ? root.knob / 2 + root.gap : 0px;
     Rectangle {
+        x: root.clear > 0px ? min(parent.width, parent.width * clamp(root.shown, 0, 1) + root.clear) : 0px;
         y: (parent.height - 6px) / 2;
+        width: parent.width - self.x;
         height: 6px;
         border-radius: 3px;
         background: root.rest;
-        Rectangle {
-            x: 0;
-            width: parent.width * clamp(root.shown, 0, 1);
-            border-radius: 3px;
-            background: root.enabled ? root.fill : transparent;
-        }
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - 6px) / 2;
+        width: max(0px, parent.width * clamp(root.shown, 0, 1) - root.clear);
+        height: 6px;
+        border-radius: 3px;
+        background: root.enabled ? root.fill : transparent;
     }
     // Kawaii: a heart that's always there.
     if enabled && P.kawaii: FilledIcon {

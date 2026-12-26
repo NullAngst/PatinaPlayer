@@ -52,7 +52,7 @@ use crate::{Command, Event, Player, TrackInfo};
 
 pub use model::*;
 pub use select::{ExportFile, ExportKind, NowPlaying, SmartCheck};
-pub use settings::{Change, Control, Key, Setting, SettingsInfo};
+pub use settings::{Change, Control, Key, MINI_PLAYER, Setting, SettingsInfo};
 pub use sources::{PlexChoice, PlexSignIn};
 
 mod current_row;
