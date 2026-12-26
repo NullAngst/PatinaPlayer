@@ -3,10 +3,13 @@
 
 use std::path::PathBuf;
 use std::process::Command as Proc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use patina_core::player::{Hooks, Snapshot};
+use patina_core::audio::output::Output;
+use patina_core::audio::output::null::NullOutput;
+use patina_core::player::{Hooks, OutputFactory, Snapshot};
 use patina_core::{Backend, Command, Event, OutputConfig, Player, PlayerConfig, TrackInfo};
 
 fn tone(dir: &std::path::Path, name: &str, secs: f32) -> PathBuf {
@@ -620,16 +623,32 @@ fn letting_go_of_the_output_keeps_the_place() {
     let dir = std::env::temp_dir().join(format!("patina-let-go-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let song = tone(&dir, "long.wav", 20.0);
-    let p = player(Arc::default());
+    let open = Arc::new(AtomicBool::new(false));
+    let held = open.clone();
+    let factory: OutputFactory = Box::new(move |_, renderer| {
+        held.store(true, Ordering::SeqCst);
+        let output = NullOutput::start(renderer, None);
+        Ok(Box::new(Held(Box::new(output), held.clone())))
+    });
+    let p = Player::spawn_with(
+        PlayerConfig {
+            fade_ms: 10,
+            ..Default::default()
+        },
+        Hooks {
+            output: Some(factory),
+            ..Default::default()
+        },
+    );
+    let held = || open.load(Ordering::SeqCst);
     p.send(Command::SetQueue {
         paths: vec![song],
         start: 0,
     });
     until(&p, |s| s.position >= Duration::from_millis(1200));
+    assert!(held());
     p.send(Command::LetGo);
-    until(&p, |s| {
-        s.state == patina_core::PlayState::Paused && s.output.is_none()
-    });
+    until(&p, |s| s.state == patina_core::PlayState::Paused && !held());
     let at = p.snapshot().position;
     assert!(
         at >= Duration::from_millis(1200),
@@ -643,14 +662,32 @@ fn letting_go_of_the_output_keeps_the_place() {
     p.send(Command::Seek(Duration::from_secs(5)));
     until(&p, |s| s.position == Duration::from_secs(5));
     std::thread::sleep(Duration::from_millis(200));
-    assert!(p.snapshot().output.is_none());
+    assert!(!held());
     p.send(Command::Play);
     until(&p, |s| s.position > Duration::from_millis(5300));
     let s = p.snapshot();
     assert_eq!(s.state, patina_core::PlayState::Playing);
-    assert!(s.output.is_some());
+    assert!(held());
     p.send(Command::Quit);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// An output that says whether it's still open.
+struct Held(Box<dyn Output>, Arc<AtomicBool>);
+
+impl Output for Held {
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+    fn error(&self) -> Option<String> {
+        self.0.error()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.1.store(false, Ordering::SeqCst);
+    }
 }
 
 fn until(p: &Player, f: impl Fn(&Snapshot) -> bool) {
