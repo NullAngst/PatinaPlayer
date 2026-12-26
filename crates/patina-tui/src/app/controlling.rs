@@ -14,7 +14,7 @@ use patina_core::control::link::Connected;
 
 /// This device's own app while another one has the screen.
 pub struct Home {
-    b: Browser,
+    pub(super) b: Browser,
     queue_sel: usize,
 }
 
