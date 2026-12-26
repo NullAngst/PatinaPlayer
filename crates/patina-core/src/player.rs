@@ -874,6 +874,27 @@ impl Core {
         self.set_state(PlayState::Paused);
     }
 
+    /// There's no output to be had: the sound card is off, or somebody else
+    /// has it. A song that was into it already stays where it was, paused,
+    /// and Play tries again.
+    fn output_wont_open(&mut self) {
+        let pos = self.position();
+        let keep = self.on_the_way().filter(|_| {
+            pos > Duration::ZERO && !self.current_is_live() && self.cfg.output.cast.is_none()
+        });
+        let Some(cur) = keep else {
+            self.drop_cast();
+            return self.stop();
+        };
+        self.shared.playing.store(false, Ordering::Relaxed);
+        self.resume_on_segment = false;
+        self.send_start(None);
+        self.clear_segments(cur, pos);
+        self.send_feed(FeedCmd::NewRing);
+        self.let_go = true;
+        self.set_state(PlayState::Paused);
+    }
+
     /// Start the current entry over from where it is, so a changed output
     /// setting takes effect. Paused stays paused.
     fn restart_here(&mut self) {
@@ -1067,7 +1088,7 @@ impl Core {
     /// The song playing is decoded again from where it is, which drops
     /// whatever the decoder had lined up after it.
     fn decode_again(&mut self, entry: EntryId) {
-        let pos = self.position();
+        let pos = self.heard_position();
         let playing = self.state == PlayState::Playing;
         self.fade_out_and_wait();
         self.clear_segments(entry, pos);
@@ -1150,10 +1171,23 @@ impl Core {
                     None => self.stop(),
                 }
             }
+            // Until something else plays, there's nothing to show.
+            self.blank = next.is_none() || self.state == PlayState::Stopped;
         } else {
             self.check_lined_up();
         }
         self.emit(Event::QueueChanged);
+    }
+
+    /// Have the queue go by the song that was asked for, while it still
+    /// opens. What's put after the current one would end up before it.
+    fn queue_at_meant(&mut self) {
+        if let Some(id) = self.on_the_way() {
+            let mut q = self.queue.locked();
+            if q.contains(id) {
+                q.set_current(Some(id));
+            }
+        }
     }
 
     /// Nothing more will come out: the queue has played out, or nothing
@@ -1166,6 +1200,10 @@ impl Core {
         self.shared.end_of_queue.store(false, Ordering::Release);
         self.clear_segments(0, Duration::ZERO);
         self.set_state(PlayState::Stopped);
+        // This was its end, whether or not that was seen coming.
+        if self.sleep == Some(crate::sleep::SleepTimer::EndOfSong) {
+            self.sleep = None;
+        }
         // The last song of a cleared queue: it goes, and nothing shows.
         let ended = {
             let mut q = self.queue.locked();
@@ -1222,14 +1260,15 @@ impl Core {
     }
 
     /// Paused or stopped for a while, it closes the output: an open one
-    /// keeps a sound card, and a phone, awake with silence.
+    /// keeps a sound card, and a phone, awake with silence. A station stops
+    /// for that: there's no going on from where it was anyway.
     fn rest(&mut self) {
         if self.state == PlayState::Playing || self.output.is_none() {
             self.quiet_since = None;
             return;
         }
         let since = *self.quiet_since.get_or_insert_with(Instant::now);
-        if since.elapsed() >= REST && !self.let_go && !self.current_is_live() {
+        if since.elapsed() >= REST && !self.let_go {
             self.let_go();
         }
     }
@@ -1246,9 +1285,10 @@ impl Core {
         }
         let here = self.meant();
         if let Some(cur) = here.filter(|_| self.state != PlayState::Stopped) {
+            // Before the pause, which wouldn't wait for it to go quiet.
+            self.fade_out_and_wait();
             self.command(Command::Pause);
             let pos = self.position();
-            self.fade_out_and_wait();
             self.flush_progress(false);
             self.send_start(None);
             self.clear_segments(cur, pos);
@@ -1341,12 +1381,14 @@ impl Core {
                 }
             }
             Command::AppendTracks(tracks) => {
+                self.queue_at_meant();
                 self.queue.locked().append_tracks(tracks);
                 self.check_lined_up();
                 self.emit(Event::QueueChanged);
             }
             Command::PlayNext(tracks) => {
                 self.update();
+                self.queue_at_meant();
                 self.queue.locked().insert_next(tracks);
                 self.check_lined_up();
                 self.emit(Event::QueueChanged);
@@ -1383,6 +1425,7 @@ impl Core {
                 self.emit(Event::QueueChanged);
             }
             Command::Append(paths) => {
+                self.queue_at_meant();
                 let added = self.queue.locked().append(paths);
                 let _ = self.probe_tx.send(added);
                 self.check_lined_up();
@@ -1486,7 +1529,10 @@ impl Core {
                 self.store_bit_perfect();
                 self.exclusive_refused = None;
                 // Close whatever's open, so the next open goes the new way.
-                self.restart_here();
+                // A station has nothing to do with it.
+                if !self.current_is_live() {
+                    self.change_output(self.heard_position());
+                }
             }
             Command::SetCast(target) => {
                 if self.cfg.output.cast != target {
@@ -1606,6 +1652,7 @@ impl Core {
                 self.apply_volume();
             }
             Command::ToggleShuffle => {
+                self.queue_at_meant();
                 let mut q = self.queue.locked();
                 let on = !q.shuffle();
                 q.set_shuffle(on);
@@ -1709,8 +1756,7 @@ impl Core {
                     }
                     Err(e) => {
                         self.report(format!("can't open output: {e}"));
-                        self.drop_cast();
-                        self.stop();
+                        self.output_wont_open();
                     }
                 }
             }

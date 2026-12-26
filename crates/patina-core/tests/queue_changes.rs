@@ -220,3 +220,38 @@ fn taking_out_several_goes_to_one_that_stays() {
     assert_eq!(p.queue().play_order(), &ids[3..]);
     p.send(Command::Quit);
 }
+
+/// While a song still opens, the queue goes by that one and not by what
+/// played before, so what's put next comes after it.
+#[test]
+fn play_next_while_a_song_opens_comes_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = ["a", "b", "c", "x"].map(|n| tone(dir.path(), &format!("{n}.wav"), 5.0));
+    let [a, b, c, x] = &songs;
+    let (p, _) = player();
+    p.send(Command::SetQueue {
+        paths: vec![a.clone(), b.clone(), c.clone()],
+        start: 1,
+    });
+    p.send(Command::PlayNext(vec![TrackInfo::unprobed(x)]));
+    until(&p, "the song", |p| p.queue().len() == 4);
+    let order: Vec<PathBuf> = p.queue().paths_in_order();
+    assert_eq!(&order, &[a.clone(), b.clone(), x.clone(), c.clone()]);
+    p.send(Command::Quit);
+}
+
+#[test]
+fn taking_out_the_only_song_leaves_nothing_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = tone(dir.path(), "a.wav", 5.0);
+    let (p, _) = player();
+    play(&p, &[&a]);
+    until(&p, "the song", |p| p.snapshot().track.is_some());
+    let id = p.queue().current().unwrap();
+    p.send(Command::RemoveEntry(id));
+    until(&p, "nothing", |p| {
+        let s = p.snapshot();
+        s.track.is_none() && s.state == PlayState::Stopped
+    });
+    p.send(Command::Quit);
+}

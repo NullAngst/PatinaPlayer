@@ -875,7 +875,7 @@ fn folders_to_leave_out_are_kept_in_the_config() {
     b.switch(Section::Settings);
     b.change_setting(
         &Key::LeaveOut,
-        Change::Set(" Demos ;; *live*; Demos".into()),
+        Change::Set(" Demos ; ; *live*; Demos".into()),
     );
     assert_eq!(b.config.library.leave_out, ["Demos", "*live*"]);
     b.leave_out(&fx.root.join("Other"));

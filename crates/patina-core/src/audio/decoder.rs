@@ -334,7 +334,7 @@ impl Source {
     }
 
     /// Decode until the first frame with samples, and take the stream's
-    /// format from it. An empty stream keeps the header's format.
+    /// format from it.
     fn prime(&mut self) -> Result<(), DecodeError> {
         let n = self.decode_raw_frame()?;
         if n > 0 {
@@ -345,6 +345,10 @@ impl Source {
         } else if self.damaged > 0 {
             // Nothing in it decoded.
             return Err(ffmpeg::Error::InvalidData.into());
+        } else if !self.opts.live {
+            // A header and no sound. On repeat it would be opened again and
+            // again, as fast as that goes.
+            return Err(DecodeError::NoAudio);
         }
         Ok(())
     }
@@ -456,13 +460,12 @@ impl Source {
 
     /// Seek to `pos`. The next samples returned start exactly there.
     pub fn seek(&mut self, pos: Duration) -> Result<(), DecodeError> {
-        let ts = (pos.as_secs_f64() * ffmpeg::ffi::AV_TIME_BASE as f64) as i64;
         // Seek to a keyframe at or before the target, then drop samples
         // until we reach it.
         if self.opts.live {
             return Ok(());
         }
-        self.input.seek(ts, ..ts)?;
+        self.jump_before(pos)?;
         self.decoder.flush();
         self.primed = false;
         self.eof_sent = false;
@@ -483,6 +486,26 @@ impl Source {
             self.filter = Some(f);
         }
         Ok(())
+    }
+
+    /// Go to somewhere at or before `pos`. FFmpeg can't get to the last
+    /// moments of a FLAC file that has no seek table, but a little before
+    /// them it can.
+    fn jump_before(&mut self, pos: Duration) -> Result<(), DecodeError> {
+        const EARLIER: [u64; 3] = [0, 2, 10];
+        let mut last = None;
+        let froms = EARLIER.map(|s| pos.saturating_sub(Duration::from_secs(s)));
+        for from in froms.into_iter().chain([Duration::ZERO]) {
+            let ts = (from.as_secs_f64() * ffmpeg::ffi::AV_TIME_BASE as f64) as i64;
+            match self.input.seek(ts, ..ts) {
+                Ok(()) => return Ok(()),
+                Err(e) => last = Some(e),
+            }
+            if from.is_zero() {
+                break;
+            }
+        }
+        Err(last.unwrap_or(ffmpeg::Error::Bug).into())
     }
 
     /// Decode the next chunk and append it to `out` as interleaved f64.

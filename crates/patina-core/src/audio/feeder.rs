@@ -428,7 +428,7 @@ impl Feeder {
                         }
                         // Without a ring, when the output was stuck, it
                         // takes opening the song to get another.
-                        let on = here && self.ring.is_some();
+                        let on = here && self.ring.is_some() && self.ring_fits();
                         if on && self.source.as_mut().is_some_and(|s| s.seek(pos).is_ok()) {
                             self.announce(pos);
                         } else {
@@ -685,7 +685,10 @@ impl Feeder {
         if pos > Duration::ZERO
             && let Err(e) = src.seek(pos)
         {
-            log::warn!("seek failed in {label}: {e}");
+            // From the start then, and saying so.
+            log::warn!("can't start {label} at {pos:?}: {e}");
+            drop(src);
+            return self.open(entry, Duration::ZERO, attempt, join);
         }
 
         // Local files: the file's own tags are the truth. Streams: keep
@@ -1080,9 +1083,13 @@ impl Feeder {
             }
         }
         if self.pushable() == 0 {
-            // Keep only what's held back, at the front.
-            self.pending.drain(..self.pending_off);
-            self.pending_off = 0;
+            // Drop what went into the ring. What's held back moves to the
+            // front, but not each time: with a long crossfade it's
+            // megabytes.
+            if self.pending_off * 2 >= self.pending.len() {
+                self.pending.drain(..self.pending_off);
+                self.pending_off = 0;
+            }
             self.dec.clear();
             let res = self.source.as_mut().unwrap().decode_into(&mut self.dec);
             match res {
@@ -1234,6 +1241,17 @@ impl Feeder {
         // Announced with nothing pending, so the segment starts at the
         // first of the fresh samples, still in `dec`.
         self.announce(pos);
+    }
+
+    /// Whether the ring takes what this source sends now. A file can change
+    /// format halfway, and be cut short by a seek before the ring did.
+    fn ring_fits(&self) -> bool {
+        let (Some(src), Some(ring)) = (self.source.as_ref().map(|s| s.format()), self.format)
+        else {
+            return false;
+        };
+        let rate = self.rs.as_ref().map_or(ring.rate, |r| r.from);
+        (rate, ring.channels) == (src.rate, src.channels)
     }
 
     /// Frames in `pending`, held back or not.

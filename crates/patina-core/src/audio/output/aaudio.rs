@@ -14,16 +14,18 @@
 use crate::locks::LockExt;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use ndk::audio::{
     AudioCallbackResult, AudioContentType, AudioDirection, AudioFormat, AudioPerformanceMode,
-    AudioSharingMode, AudioStream, AudioStreamBuilder, AudioUsage,
+    AudioSharingMode, AudioStream, AudioStreamBuilder, AudioStreamState, AudioUsage,
 };
 
 use super::exclusive::{
     ExclusiveInfo, HwDevice, Refused, Sample, candidates, describe, encode, find_saved,
     find_saved_dac,
 };
+use super::tail::Tail;
 use super::{OutDevice, Output, OutputConfig, OutputError};
 use crate::audio::render::Renderer;
 use crate::audio::{Depth, SharedRef};
@@ -99,6 +101,7 @@ fn open_error(e: impl std::fmt::Display) -> OutputError {
 /// The shared output.
 pub struct AAudioOutput {
     stream: Stream,
+    tail: Arc<Tail>,
     error: Arc<Mutex<Option<String>>>,
     label: String,
 }
@@ -114,6 +117,8 @@ impl AAudioOutput {
         let ch = sf.channels as usize;
         let error = Arc::new(Mutex::new(None));
         let err2 = error.clone();
+        let tail = Arc::new(Tail::new());
+        let tail2 = tail.clone();
         let mut b = AudioStreamBuilder::new()
             .map_err(open_error)?
             .direction(AudioDirection::Output)
@@ -148,8 +153,10 @@ impl AAudioOutput {
                     for (o, s) in out[done..done + block.len()].iter_mut().zip(block) {
                         *o = *s as f32;
                     }
-                    done += block.len();
-                    if block.is_empty() {
+                    let made = block.len();
+                    done += made;
+                    tail2.sent(&renderer);
+                    if made == 0 {
                         out[done..].fill(0.0);
                         break;
                     }
@@ -169,6 +176,7 @@ impl AAudioOutput {
             .unwrap_or_else(|| "Android audio".into());
         Ok(Self {
             stream: Stream(stream),
+            tail,
             error,
             label,
         })
@@ -193,7 +201,23 @@ impl Output for AAudioOutput {
 
 impl Drop for AAudioOutput {
     fn drop(&mut self) {
-        let _ = self.stream.0.request_stop();
+        play_out(&self.stream.0, &self.tail);
+    }
+}
+
+/// Stop, and wait for the end of the song if that's still in the buffer:
+/// closing the stream throws it away.
+fn play_out(stream: &AudioStream, tail: &Tail) {
+    let buffer = stream.buffer_capacity_in_frames().max(0) as usize;
+    let sound = tail.left(buffer);
+    if stream.request_stop().is_err() || !sound {
+        return;
+    }
+    let rate = stream.sample_rate().max(1) as u64;
+    let most = Duration::from_millis(buffer as u64 * 1000 / rate + 100);
+    let until = Instant::now() + most;
+    while stream.state() == AudioStreamState::Stopping && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -223,6 +247,7 @@ fn sample_name(s: Sample) -> &'static str {
 /// The bit-perfect output on Android.
 pub struct ExclusiveOutput {
     stream: Stream,
+    tail: Arc<Tail>,
     info: ExclusiveInfo,
     error: Arc<Mutex<Option<String>>>,
 }
@@ -303,6 +328,8 @@ impl ExclusiveOutput {
         // callback only ever try-locks it, which never waits.
         let slot = Arc::new(Mutex::new(Some(renderer)));
         let slot2 = slot.clone();
+        let tail = Arc::new(Tail::new());
+        let tail2 = tail.clone();
         let opened = AudioStreamBuilder::new().and_then(|b| {
             b.direction(AudioDirection::Output)
                 .device_id(dev.id)
@@ -327,6 +354,7 @@ impl ExclusiveOutput {
                     {
                         let block = r.render_exact(n / ch);
                         w = encode(block, sample, out);
+                        tail2.sent(r);
                     }
                     out[w..].fill(0);
                     AudioCallbackResult::Continue
@@ -369,6 +397,7 @@ impl ExclusiveOutput {
                 hw_volume: false,
             },
             stream: Stream(stream),
+            tail,
             error,
         })
     }
@@ -388,6 +417,10 @@ impl Output for ExclusiveOutput {
 
 impl Drop for ExclusiveOutput {
     fn drop(&mut self) {
-        let _ = self.stream.0.request_stop();
+        play_out(&self.stream.0, &self.tail);
+        // Until it's handed back, no other app can play on it.
+        if let Some(hook) = HOOK.locked().as_ref() {
+            let _ = hook(-1, 0, 0, 0);
+        }
     }
 }

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::process::Command as Proc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -696,4 +696,47 @@ fn until(p: &Player, f: impl Fn(&Snapshot) -> bool) {
         assert!(Instant::now() < deadline, "timed out: {:?}", p.snapshot());
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Another program has the sound card, just now. The song keeps its place
+/// and Play tries again.
+#[test]
+fn an_output_that_wont_open_again_keeps_the_place() {
+    let dir = std::env::temp_dir().join(format!("patina-busy-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let song = tone(&dir, "a.flac", 20.0);
+    let tries = Arc::new(AtomicUsize::new(0));
+    let t2 = tries.clone();
+    let p = Player::spawn_with(
+        PlayerConfig {
+            fade_ms: 0,
+            ..Default::default()
+        },
+        Hooks {
+            output: Some(Box::new(move |_, r| {
+                if t2.fetch_add(1, Ordering::SeqCst) == 1 {
+                    return Err("busy".into());
+                }
+                Ok(Box::new(NullOutput::start(r, None)) as Box<dyn Output>)
+            })),
+            ..Default::default()
+        },
+    );
+    p.send(Command::SetQueue {
+        paths: vec![song],
+        start: 0,
+    });
+    until(&p, |s| s.position >= Duration::from_millis(1200));
+    p.send(Command::LetGo);
+    until(&p, |s| s.state == patina_core::PlayState::Paused);
+    let at = p.snapshot().position;
+    p.send(Command::Play);
+    until(&p, |s| s.last_error.is_some());
+    let s = p.snapshot();
+    assert_eq!(s.state, patina_core::PlayState::Paused);
+    assert_eq!(s.position, at);
+    p.send(Command::Play);
+    until(&p, |s| s.position > at + Duration::from_millis(300));
+    p.send(Command::Quit);
+    std::fs::remove_dir_all(&dir).ok();
 }
