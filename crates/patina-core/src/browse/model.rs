@@ -478,7 +478,8 @@ impl Level {
     /// New rows for the same view, with what's picked still picked if
     /// it's still there.
     pub fn refill(&mut self, items: Vec<Item>) {
-        let key = self.selected_item().map(Item::key);
+        let row = |i: usize| Some((i, self.items.get(i)?.key()));
+        let (selected, anchor) = (row(self.selected), self.anchor.and_then(row));
         self.items = items;
         self.rev = next_rev();
         self.touched = None;
@@ -487,10 +488,23 @@ impl Level {
                 self.items.iter().map(Item::key).collect();
             self.marked.retain(|k| keys.contains(k));
         }
-        if let Some(i) = key.and_then(|k| self.items.iter().position(|i| i.key() == k)) {
+        if let Some(i) = selected.and_then(|(i, k)| self.nearest(i, &k)) {
             self.selected = i;
         }
         self.selected = self.snap(self.selected, 1);
+        self.anchor = anchor.and_then(|(i, k)| self.nearest(i, &k));
+    }
+
+    /// The row called `key` nearest to `place`. A song can be in a list
+    /// more than once, and another copy isn't the one that was picked. Of
+    /// two as near the later one: rows come in above more than they go.
+    fn nearest(&self, place: usize, key: &str) -> Option<usize> {
+        let same = |i: &usize| self.items[*i].key() == key;
+        if place < self.items.len() && same(&place) {
+            return Some(place);
+        }
+        let all = (0..self.items.len()).filter(same);
+        all.min_by_key(|i| (i.abs_diff(place), *i < place))
     }
 
     /// The rows at `places` were changed where they are.
@@ -1384,5 +1398,20 @@ mod tests {
         assert_eq!(fmt_length(Duration::from_secs(20)), "0:20");
         assert_eq!(fmt_length(Duration::from_secs(42 * 60)), "42 min");
         assert_eq!(fmt_length(Duration::from_secs(72 * 60 + 10)), "1 h 12 min");
+    }
+
+    /// "A" is in it twice, and the second is picked.
+    #[test]
+    fn new_rows_keep_the_copy_that_was_picked() {
+        let names = |n: &[&str]| n.iter().map(|n| artist(n)).collect::<Vec<_>>();
+        let mut l = level(names(&["A", "B", "C", "A"]));
+        l.selected = 3;
+        l.anchor = Some(2);
+        l.refill(names(&["A", "B", "C", "A"]));
+        assert_eq!((l.selected, l.anchor), (3, Some(2)));
+        l.refill(names(&["New", "A", "B", "C", "A"]));
+        assert_eq!((l.selected, l.anchor), (4, Some(3)));
+        l.refill(names(&["A", "B", "A"]));
+        assert_eq!((l.selected, l.anchor), (2, None));
     }
 }

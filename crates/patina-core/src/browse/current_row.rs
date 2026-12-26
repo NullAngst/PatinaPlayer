@@ -80,7 +80,7 @@ impl Browser {
                 play(self, vec![e.to_info()], 0, e.resume_at());
                 Activated::Played
             }
-            Item::Track(t) => {
+            Item::Track(_) => {
                 if !self.avail.plays(&item, self.prefs.artist_mode) {
                     self.note(UNREACHABLE);
                     return Activated::Nothing;
@@ -92,16 +92,20 @@ impl Browser {
                 let Some(level) = self.level() else {
                     return Activated::Nothing;
                 };
-                let tracks: Vec<TrackRow> = level
-                    .items
-                    .iter()
-                    .filter(|i| self.avail.plays(i, self.prefs.artist_mode))
-                    .filter_map(|i| match i {
-                        Item::Track(t) => Some(t.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                let start = tracks.iter().position(|x| x.path == t.path).unwrap_or(0);
+                let playable = |rows: &[Item]| -> Vec<TrackRow> {
+                    rows.iter()
+                        .filter(|i| self.avail.plays(i, self.prefs.artist_mode))
+                        .filter_map(|i| match i {
+                            Item::Track(t) => Some(t.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                };
+                // By its place, since a song can be in the list twice.
+                let (before, on) = level.items.split_at(level.selected);
+                let mut tracks = playable(before);
+                let start = tracks.len();
+                tracks.extend(playable(on));
                 play(
                     self,
                     tracks.iter().map(TrackRow::to_info).collect(),

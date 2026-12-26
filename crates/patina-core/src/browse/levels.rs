@@ -266,6 +266,8 @@ impl Browser {
             }
             Err(e) => {
                 log::warn!("nav: couldn't refresh {src:?}: {e}");
+                // The old rows would hide why, and aren't there any more.
+                level.refill(Vec::new());
                 self.view_error = Some(e);
             }
         }

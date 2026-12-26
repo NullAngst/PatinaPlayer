@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::Receiver;
+use crossbeam_channel::{Receiver, Sender};
 
 use super::settings::SnapLive;
 use super::{Browser, Section};
@@ -77,13 +77,25 @@ enum SnapMsg {
     Done(Result<(), String>),
 }
 
-#[derive(Default)]
 pub(super) struct SnapState {
     pub(super) live: SnapLive,
-    rx: Option<Receiver<SnapMsg>>,
+    /// One for them all: with one each, asking a second thing would lose
+    /// the first one's answer.
+    answers: (Sender<SnapMsg>, Receiver<SnapMsg>),
     /// Where each client was before it went on Patina, to put it back.
     before: HashMap<String, String>,
     asked: Option<Instant>,
+}
+
+impl Default for SnapState {
+    fn default() -> Self {
+        Self {
+            live: SnapLive::default(),
+            answers: crossbeam_channel::unbounded(),
+            before: HashMap::new(),
+            asked: None,
+        }
+    }
 }
 
 impl Browser {
@@ -368,12 +380,11 @@ impl Browser {
             }
             return self.refresh_or_stale(Section::Snapcast);
         };
-        let (tx, rx) = crossbeam_channel::bounded(1);
+        let tx = self.snap.answers.0.clone();
         std::thread::spawn(move || {
             let r = snapcast::status(&t);
             let _ = tx.send(SnapMsg::Clients(t, r));
         });
-        self.snap.rx = Some(rx);
         self.snap.live.loading = true;
         self.snap.asked = Some(Instant::now());
         self.refresh_or_stale(Section::Snapcast);
@@ -389,7 +400,7 @@ impl Browser {
             self.cast_to(Some(t.clone()));
         }
         let back = self.snap.before.get(client).cloned();
-        let (tx, rx) = crossbeam_channel::bounded(1);
+        let tx = self.snap.answers.0.clone();
         let id = client.to_string();
         std::thread::spawn(move || {
             let res = snapcast::route(&t, &id, on, back.as_deref());
@@ -399,7 +410,6 @@ impl Browser {
                 res,
             });
         });
-        self.snap.rx = Some(rx);
         // Shown at once; the answer corrects it if it went wrong.
         if let Some(c) = self.snap.live.clients.iter_mut().find(|c| c.id == client) {
             c.on_patina = on;
@@ -455,12 +465,11 @@ impl Browser {
         if let Some(c) = self.snap.live.clients.iter_mut().find(|c| c.id == client) {
             c.volume = percent;
         }
-        let (tx, rx) = crossbeam_channel::bounded(1);
+        let tx = self.snap.answers.0.clone();
         let id = client.to_string();
         std::thread::spawn(move || {
             let _ = tx.send(SnapMsg::Done(snapcast::set_volume(&t, &id, percent, muted)));
         });
-        self.snap.rx = Some(rx);
         self.refresh_or_stale(Section::Snapcast);
     }
 
@@ -520,10 +529,7 @@ impl Browser {
                 }
             }
         }
-        if let Some(rx) = &self.snap.rx
-            && let Ok(msg) = rx.try_recv()
-        {
-            self.snap.rx = None;
+        while let Ok(msg) = self.snap.answers.1.try_recv() {
             match msg {
                 SnapMsg::Clients(t, r) => {
                     self.snap.live.loading = false;

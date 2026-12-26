@@ -189,6 +189,7 @@ impl Browser {
                     w(config::set_value(&path, "output", "backend", v.as_str()))?;
                     self.config.output.backend = v.parse().unwrap_or_default();
                     self.refresh_outputs();
+                    self.drop_foreign_device().map_err(|e| e.to_string())?;
                     self.apply_output();
                 }
                 (Key::Device, Control::Choice { options, index }) => {
