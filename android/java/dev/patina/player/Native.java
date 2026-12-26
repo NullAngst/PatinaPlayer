@@ -171,13 +171,13 @@ final class Native {
      * What's playing, for the media session and the notification. loved is
      * 0 when the song can't be hearted (nothing playing, radio), 1 not
      * hearted, 2 hearted. linked: the music comes from another device, or
-     * goes to one.
+     * goes to one. here: it comes out of this one.
      */
     static void onState(String title, String artist, String album, String artPath,
                         long durationMs, long positionMs, int state, int loved,
-                        boolean shuffle, boolean linked) {
+                        boolean shuffle, boolean linked, boolean here) {
         main.post(() -> PlaybackService.update(app, title, artist, album, artPath,
-            durationMs, positionMs, state, loved, shuffle, linked));
+            durationMs, positionMs, state, loved, shuffle, linked, here));
     }
 
     /**

@@ -258,6 +258,11 @@ impl Server {
         self.ctx.door.show_out(who);
     }
 
+    /// The controller `who`, by its id, said goodbye.
+    pub fn has_left(&self, who: &str) -> bool {
+        self.ctx.door.has_left(who)
+    }
+
     /// Who's controlling this player now, as devices to play on.
     pub fn controllers(&self) -> Vec<Target> {
         let control = self.ctx.control.as_ref();

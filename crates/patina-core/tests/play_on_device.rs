@@ -166,6 +166,64 @@ fn a_wrong_code_or_a_closed_door_says_so() {
     assert!(h.on(move |b| b.needs_code(&t)));
 }
 
+/// It answers, but nothing can come out of it.
+#[test]
+fn a_device_without_a_working_sound_card_is_reported() {
+    let receiver = Arc::new(Receiver::new(OutputConfig {
+        backend: Backend::Alsa,
+        device: Some("no-such-card".into()),
+        ..Default::default()
+    }));
+    let server = Server::start(0, "Den", CODE, None, Some(receiver)).unwrap();
+    let h = Host::start();
+    play_album(&h);
+    play_on(&h, &format!("127.0.0.1:{}", server.port()), CODE);
+    goes_there(&h);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while h.on(|b| b.casting()).is_some() {
+        assert!(Instant::now() < deadline, "it never said so");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let said = h.on(notes);
+    assert!(
+        said.iter().any(|n| n.contains("Not playing on")),
+        "{said:?}"
+    );
+}
+
+/// The code that's kept is for the other one, so this one's is asked for.
+#[test]
+fn two_devices_with_one_name_have_their_own_codes() {
+    let h = Host::start();
+    let (a, b) = (open_to_others(), open_to_others());
+    play_on(&h, &a.addr, CODE);
+    goes_there(&h);
+    let second = Target {
+        kind: Kind::Patina,
+        name: "Den".into(),
+        addr: format!("127.0.0.1:{}", b.addr.rsplit_once(':').unwrap().1),
+    };
+    let t = second.clone();
+    assert!(!h.on(move |b| b.needs_code(&t)));
+    b.on(|b| b.new_remote_code());
+    let t = second.clone();
+    h.on(move |b| b.cast_to(Some(t)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let t = second.clone();
+        if h.on(move |b| b.needs_code(&t)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "it never asked");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let first = Target {
+        addr: a.addr.clone(),
+        ..second
+    };
+    assert!(!h.on(move |b| b.needs_code(&first)));
+}
+
 /// A device that's only for playing on: a TV, or a server in a cupboard.
 #[test]
 fn a_device_that_only_plays() {

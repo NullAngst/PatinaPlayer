@@ -336,7 +336,7 @@ impl Outlet {
     }
 
     /// What was made up to now isn't worth playing any more.
-    fn cut(&self) {
+    pub(crate) fn cut(&self) {
         let mut n = self.now.locked();
         if !n.marks {
             return;

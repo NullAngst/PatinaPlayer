@@ -258,6 +258,11 @@ pub trait Output: Send {
     fn exclusive(&self) -> Option<exclusive::ExclusiveInfo> {
         None
     }
+    /// How much of the latest sound went nowhere: a device that's gone
+    /// doesn't say so at once.
+    fn unheard(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
     /// Set the device's own volume, slider 0 to 1. False if it has none
     /// and volume is the renderer's job.
     fn set_hw_volume(&self, _slider: f64) -> bool {

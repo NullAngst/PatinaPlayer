@@ -82,7 +82,10 @@ impl Browser {
     fn play_code(&self, t: &Target) -> Option<String> {
         let known = &self.config.cast.players;
         let at = known.iter().find(|p| p.addr == t.addr);
-        let p = at.or_else(|| known.iter().find(|p| p.name == t.name))?;
+        // One that has moved is known by its name. But two can have the
+        // same, and then it's not this one's code.
+        let named = |p: &&KnownPlayer| p.name == t.name && !self.other_code.contains(&t.addr);
+        let p = at.or_else(|| known.iter().find(named))?;
         (!p.code.is_empty()).then(|| p.code.clone())
     }
 
@@ -214,6 +217,8 @@ impl Browser {
             if kept.iter().any(|p| p.addr == to.addr && p.code == to.code) {
                 self.forget_play_device(&to.addr);
             }
+            self.other_code.insert(to.addr.clone());
+            self.cast_generation += 1;
             return self.error(format!("{} says that's the wrong code", to.name));
         }
         self.error(format!("Can't play on {}: {why}", to.name));

@@ -19,6 +19,8 @@ pub(super) struct Lent {
     /// It was playing here before, so it goes on here then. Otherwise it
     /// waits: nobody may be here to hear it.
     aloud: bool,
+    /// Others of the same name, which it isn't when it comes back.
+    others: Vec<String>,
 }
 
 /// The sound came back from a controller that was gone. That may have been
@@ -26,6 +28,7 @@ pub(super) struct Lent {
 pub(super) struct Lapsed {
     to: Target,
     aloud: bool,
+    others: Vec<String>,
     /// It was playing, and was paused for not playing to nobody.
     paused: bool,
     at: Instant,
@@ -148,6 +151,7 @@ impl Browser {
                     to: t.clone(),
                     // Or it was, before it went to another controller.
                     aloud: was.map_or(now.is_none() && playing, |l| l.aloud),
+                    others: self.namesakes(t),
                 });
                 self.note(format!("Playing on {}", t.name));
             }
@@ -195,9 +199,12 @@ impl Browser {
         }
         self.player.send(Command::SetCast(None));
         self.note(format!("{} is gone: the sound is back here", l.to.name));
-        self.lapsed = Some(Lapsed {
+        let left = |s: &crate::control::Server| s.has_left(&l.to.addr);
+        // Whoever closed the app, and starts it again, picks anew.
+        self.lapsed = (!self.remote_server.as_ref().is_some_and(left)).then(|| Lapsed {
             to: l.to,
             aloud: l.aloud,
+            others: l.others,
             paused: playing && !l.aloud,
             at: Instant::now(),
         });
@@ -208,27 +215,49 @@ impl Browser {
     /// The controller that had the sound was only out of touch: it has it
     /// again, if nobody did anything about that here since.
     pub(super) fn lend_again(&mut self) {
-        let back = |l: &mut Lapsed| self.controllers.contains(&l.to) || l.at.elapsed() >= SOON;
-        let Some(l) = self.lapsed.take_if(back) else {
+        let Some(l) = &self.lapsed else { return };
+        let back = self.back_again(l);
+        if back.is_none() && l.at.elapsed() < SOON {
+            return;
+        }
+        let (Some(l), Some(to)) = (self.lapsed.take(), back) else {
             return;
         };
         let playing = self.player.snapshot().state == PlayState::Playing;
         // Playing after it was paused: somebody here listens.
         let taken = playing && !l.aloud;
-        if !self.controllers.contains(&l.to) || self.casting().is_some() || taken {
+        if self.casting().is_some() || taken {
             return;
         }
-        self.note(format!("Playing on {} again", l.to.name));
+        self.note(format!("Playing on {} again", to.name));
         self.lent = Some(Lent {
-            to: l.to.clone(),
+            to: to.clone(),
             aloud: l.aloud,
+            others: self.namesakes(&to),
         });
-        self.player.send(Command::SetCast(Some(l.to)));
+        self.player.send(Command::SetCast(Some(to)));
         if l.paused {
             self.player.send(Command::Play);
         }
         self.cast_generation += 1;
         self.touch();
+    }
+
+    /// The controller that had the sound, if it's here. One that was away
+    /// for longer connects anew, and only its name is still the same.
+    fn back_again(&self, l: &Lapsed) -> Option<Target> {
+        let all = &self.controllers;
+        let same = all.iter().find(|c| **c == l.to);
+        let by_name = |c: &&Target| c.name == l.to.name && !l.others.contains(&c.addr);
+        same.or_else(|| all.iter().find(by_name)).cloned()
+    }
+
+    /// The other controllers called what `t` is.
+    fn namesakes(&self, t: &Target) -> Vec<String> {
+        let all = self.controllers.iter();
+        all.filter(|c| c.name == t.name && *c != t)
+            .map(|c| c.addr.clone())
+            .collect()
     }
 
     /// The snapserver to play on, typed in Settings.

@@ -472,6 +472,11 @@ impl Feeder {
         }
         self.shared.end_of_queue.store(false, Ordering::Release);
         self.shared.drained.store(false, Ordering::Release);
+        if self.ring.as_ref().is_some_and(|r| r.is_abandoned()) {
+            // Its output is closed. The next song gets another anyway.
+            self.ring = None;
+            self.format = None;
+        }
         if self.ring.is_none() {
             return;
         }

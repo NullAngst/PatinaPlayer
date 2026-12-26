@@ -307,6 +307,25 @@ fn the_sound_goes_back_to_who_had_it() {
     assert_eq!(two.far.far_over(), None);
 }
 
+/// Away for so long that it left, and connected anew by its name.
+#[test]
+fn the_sound_goes_back_to_one_that_connects_anew() {
+    let two = Two::start();
+    let Two { h, far, net, .. } = two;
+    let was = h.on(|b| b.casting()).unwrap().addr;
+    net.reset();
+    // Its goodbye doesn't get through.
+    net.stall(8 * SECOND);
+    drop(far);
+    wait(&h, "it to be given up on", |b| b.casting().is_none());
+    let mut other = h.control();
+    until(&mut other, "itself", |b| controllers(b).len() == 1);
+    wait(&h, "it to play on its controller again", |b| {
+        b.casting().is_some()
+    });
+    assert_ne!(h.on(|b| b.casting()).unwrap().addr, was);
+}
+
 /// What was pressed while nothing got through is done after, if that's
 /// still what it would do.
 #[test]

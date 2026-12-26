@@ -432,7 +432,13 @@ fn no_command_brings_it_down() {
         ("s", vec![json!("Songs"), json!("Settings"), json!("Queue")]),
         ("a", vec![json!("PauseDownloads"), json!("ClearHistory")]),
         ("item", rows.clone()),
-        ("entry", sidebar.collect()),
+        // A place in the sidebar, or a song in the queue for a seek.
+        (
+            "entry",
+            sidebar
+                .flat_map(|e| [e, json!(1), json!(null), json!(u64::MAX)])
+                .collect(),
+        ),
         ("g", vec![genre]),
         (
             "t",
@@ -540,9 +546,12 @@ fn no_command_brings_it_down() {
         o.insert("cmd".into(), json!(cmd));
         for (name, all) in &args {
             // Out of step with each other, so they meet in different ways.
+            // Steps of 7 would land on the same one each time in a list
+            // of 7.
+            let step = if all.len().is_multiple_of(7) { 5 } else { 7 };
             o.insert(
                 (*name).into(),
-                all[(n * 7 + name.len()) % all.len()].clone(),
+                all[(n * step + name.len()) % all.len()].clone(),
             );
         }
         for f in flags {

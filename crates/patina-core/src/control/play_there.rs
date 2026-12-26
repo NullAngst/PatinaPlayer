@@ -53,6 +53,8 @@ enum No {
     StartFirst,
     /// Perhaps in a moment.
     Unreached(String),
+    /// It answers, and can't play: its sound card is off, or taken.
+    Broken(String),
     /// That won't change.
     Never(String),
 }
@@ -82,7 +84,7 @@ struct Way {
 /// on. For the moment a device is picked: a wrong code shows right away.
 pub fn start(client: &Client) -> Result<(), String> {
     say_start(client).map_err(|no| match no {
-        No::Unreached(why) | No::Never(why) => why,
+        No::Unreached(why) | No::Broken(why) | No::Never(why) => why,
         No::StartFirst => "it didn't answer".into(),
     })
 }
@@ -151,6 +153,7 @@ impl Way {
     /// None if it's over.
     fn keep_at<T>(&self, f: impl Fn() -> Result<T, No>) -> Option<T> {
         let mut again = Duration::ZERO;
+        let since = Instant::now();
         while !self.stopped() {
             let no = match f() {
                 Ok(t) => {
@@ -168,6 +171,9 @@ impl Way {
                 No::Unreached(why) if self.well.locked().elapsed() >= PATIENCE => {
                     self.give_up(why);
                 }
+                // Saying what's playing still gets through, so it's not
+                // `well` that tells.
+                No::Broken(why) if since.elapsed() >= PATIENCE => self.give_up(why),
                 _ => std::thread::sleep(std::mem::replace(&mut again, AGAIN)),
             }
         }
@@ -405,7 +411,7 @@ fn post(c: &Client, path: &str, body: &[u8], patience: Duration) -> Result<Vec<u
             c.addr()
         ))),
         // Its own music may only just be making way for this.
-        500 => Err(No::Unreached(String::from_utf8(answer).unwrap_or_default())),
+        500 => Err(No::Broken(String::from_utf8(answer).unwrap_or_default())),
         _ => Err(No::Never(match String::from_utf8(answer) {
             Ok(why) if !why.is_empty() => why,
             _ => format!("{} answered {status}", c.addr()),

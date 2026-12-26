@@ -635,7 +635,8 @@ pub fn prompt(id: u64, p: &Prompt) -> bool {
 }
 
 /// What's playing, for the media session and notification. `linked`: the
-/// music comes from another device, or goes to one.
+/// music comes from another device, or goes to one. `here`: it comes out of
+/// this one.
 #[allow(clippy::too_many_arguments)]
 pub fn on_state(
     title: &str,
@@ -648,6 +649,7 @@ pub fn on_state(
     loved: jint,
     shuffle: bool,
     linked: bool,
+    here: bool,
 ) {
     with_java(|env, class| {
         let t = env.new_string(title)?;
@@ -657,7 +659,7 @@ pub fn on_state(
         env.call_static_method(
             class,
             "onState",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJIIZZ)V",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJIIZZZ)V",
             &[
                 JValue::Object(&t),
                 JValue::Object(&ar),
@@ -669,6 +671,7 @@ pub fn on_state(
                 JValue::Int(loved),
                 JValue::Bool(u8::from(shuffle)),
                 JValue::Bool(u8::from(linked)),
+                JValue::Bool(u8::from(here)),
             ],
         )?;
         Ok(())

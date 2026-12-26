@@ -194,7 +194,8 @@ cmds! {
         Stop() => Command::Stop;
         Next() => Command::Next;
         Prev() => Command::Back;
-        Seek(ms: u64) => Command::Seek(Duration::from_millis(ms));
+        // The song it's meant for isn't said by versions before 5.3.
+        Seek(ms: u64, entry: Option<EntryId>) => seek(entry, Duration::from_millis(ms));
         SeekBy(secs: f64) => Command::SeekBy(secs);
         Volume(value: f64) => Command::SetVolume(value.clamp(0.0, 1.0));
         Mute() => Command::ToggleMute;
@@ -483,6 +484,13 @@ cmds! {
     }
 }
 
+fn seek(entry: Option<EntryId>, to: Duration) -> Command {
+    match entry {
+        Some(id) => Command::SeekIn(id, to),
+        None => Command::Seek(to),
+    }
+}
+
 impl Cmd {
     /// What a front end sent its player, as a remote control command.
     /// The rest of the player's commands are the app's own doing (a new
@@ -497,6 +505,11 @@ impl Cmd {
             Command::Back => Cmd::Prev {},
             Command::Seek(p) => Cmd::Seek {
                 ms: p.as_millis() as u64,
+                entry: None,
+            },
+            Command::SeekIn(id, p) => Cmd::Seek {
+                ms: p.as_millis() as u64,
+                entry: Some(*id),
             },
             Command::SeekBy(secs) => Cmd::SeekBy { secs: *secs },
             Command::SetVolume(value) => Cmd::Volume { value: *value },

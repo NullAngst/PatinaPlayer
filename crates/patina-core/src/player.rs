@@ -97,6 +97,9 @@ pub enum Command {
     /// Start the sleep timer, or with `None`, turn it off.
     SetSleep(Option<crate::sleep::SleepTimer>),
     Seek(Duration),
+    /// The same, if this is still the song. From a remote control, which
+    /// can be seconds behind.
+    SeekIn(EntryId, Duration),
     /// Relative seek in seconds, negative goes back.
     SeekBy(f64),
     /// Volume slider position, 0.0 to 1.0.
@@ -409,6 +412,10 @@ impl Player {
             cmd = match (cmd, s.state) {
                 (Command::TogglePause, PlayState::Playing) => Command::Play,
                 (Command::TogglePause, PlayState::Paused) => Command::Pause,
+                // By the time it gets there, the next song may be on.
+                (Command::Seek(to), _) if s.current.is_some() => s
+                    .current
+                    .map_or(Command::Seek(to), |id| Command::SeekIn(id, to)),
                 (c, _) => c,
             };
         }
@@ -851,21 +858,24 @@ impl Core {
     /// closed the stream. The song stays where it was, paused, on a fresh
     /// output that opens on whatever device is the default now; Play goes
     /// on from there. Stopping, as this used to, sent the song back to its
-    /// start. A live stream, or playing on another device, still stops.
-    fn output_lost(&mut self, e: String) {
-        let keep = self.meant().filter(|_| {
-            self.state != PlayState::Stopped
-                && !self.current_is_live()
-                && self.cfg.output.cast.is_none()
-        });
-        let Some(cur) = keep else {
+    /// start. Another device that's gone leaves it here the same way. A
+    /// live stream still stops.
+    fn output_lost(&mut self, e: String, unheard: Duration) {
+        let live = self.current_is_live();
+        if live || self.cfg.output.cast.is_some() {
             self.report(format!("output failed: {e}"));
+        }
+        let keep = self
+            .meant()
+            .filter(|_| self.state != PlayState::Stopped && !live);
+        let Some(cur) = keep else {
             self.drop_cast();
             self.stop();
             return;
         };
         log::info!("output went away ({e}): pausing where it was");
-        let pos = self.position();
+        let pos = self.heard_position().saturating_sub(unheard);
+        self.drop_cast();
         self.shared.playing.store(false, Ordering::Relaxed);
         // A new ring, so the decoder opens a new output for it.
         self.send_feed(FeedCmd::NewRing);
@@ -879,11 +889,11 @@ impl Core {
     /// and Play tries again.
     fn output_wont_open(&mut self) {
         let pos = self.position();
-        let keep = self.on_the_way().filter(|_| {
-            pos > Duration::ZERO && !self.current_is_live() && self.cfg.output.cast.is_none()
-        });
+        let keep = self
+            .on_the_way()
+            .filter(|_| pos > Duration::ZERO && !self.current_is_live());
+        self.drop_cast();
         let Some(cur) = keep else {
-            self.drop_cast();
             return self.stop();
         };
         self.shared.playing.store(false, Ordering::Relaxed);
@@ -1052,6 +1062,11 @@ impl Core {
 
     fn start_entry(&mut self, entry: EntryId, pos: Duration) {
         self.blank = false;
+        if self.state == PlayState::Stopped && self.output.is_none() {
+            // The queue had ended, and another device may still be at the
+            // end of its last song.
+            self.shared.outlet.cut();
+        }
         self.fade_out_and_wait();
         self.flush_progress(false);
         self.clear_segments(entry, pos);
@@ -1198,6 +1213,9 @@ impl Core {
         // output plays out what's left in the device when it sees it.
         self.output = None;
         self.shared.end_of_queue.store(false, Ordering::Release);
+        // Nothing takes sound out of the ring any more. The next song's
+        // start would wait for that.
+        self.send_feed(FeedCmd::NewRing);
         self.clear_segments(0, Duration::ZERO);
         self.set_state(PlayState::Stopped);
         // This was its end, whether or not that was seen coming.
@@ -1508,6 +1526,11 @@ impl Core {
                 }
             }
             Command::Seek(pos) => self.seek(pos),
+            Command::SeekIn(id, pos) => {
+                if self.meant() == Some(id) {
+                    self.seek(pos);
+                }
+            }
             Command::SeekBy(secs) => {
                 self.seek(moved(self.heard_position(), secs));
             }
@@ -1944,9 +1967,10 @@ impl Core {
             self.queue_ended();
         }
 
-        if let Some(e) = self.output.as_ref().and_then(|o| o.error()) {
+        let gone = self.output.as_ref();
+        if let Some((e, unheard)) = gone.and_then(|o| Some((o.error()?, o.unheard()))) {
             self.output = None;
-            self.output_lost(e);
+            self.output_lost(e, unheard);
         }
 
         let buffering =

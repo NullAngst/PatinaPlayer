@@ -52,6 +52,8 @@ const BLOCK: usize = 960;
 /// changing over to a new connection is back in a moment; one that's
 /// switched off, or playing something else, isn't.
 const GONE_AFTER: Duration = Duration::from_secs(15);
+/// How long one may take to begin with it. A TV has to wake up first.
+const FETCHED_WITHIN: Duration = Duration::from_secs(30);
 /// Where a snapserver's TCP source listens unless told otherwise.
 pub const SNAPCAST_PORT: u16 = 4953;
 
@@ -243,6 +245,7 @@ pub struct Session {
     stop: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
     sink: Sink,
+    since: Instant,
     /// When PCM last went out, so silence can fill a gap between outputs.
     last: Mutex<Instant>,
     threads: Mutex<Vec<JoinHandle<()>>>,
@@ -311,6 +314,7 @@ impl Session {
             stop,
             error,
             sink,
+            since: Instant::now(),
             last: Mutex::new(Instant::now()),
             threads: Mutex::new(Vec::new()),
         });
@@ -364,14 +368,28 @@ impl Session {
     }
 
     /// A device that was fetching the stream and doesn't any more has
-    /// stopped playing, and it doesn't say so.
+    /// stopped playing, and it doesn't say so. Neither does one that never
+    /// got to it.
     fn look_for_listener(&self) {
-        if let Sink::Http(b) = &self.sink
-            && b.unheard_for().is_some_and(|t| t > GONE_AFTER)
-        {
-            self.error
-                .locked()
-                .get_or_insert_with(|| format!("{} stopped playing", self.target.name));
+        let Sink::Http(b) = &self.sink else { return };
+        let name = &self.target.name;
+        let why = match b.unheard_for() {
+            Some(t) if t > GONE_AFTER => format!("{name} stopped playing"),
+            None if self.since.elapsed() > FETCHED_WITHIN => {
+                format!(
+                    "{name} didn't fetch the music. A firewall on this device may be in the way"
+                )
+            }
+            _ => return,
+        };
+        self.error.locked().get_or_insert(why);
+    }
+
+    /// How long the music has gone out to nobody.
+    fn unheard(&self) -> Duration {
+        match &self.sink {
+            Sink::Http(b) => b.unheard_for().unwrap_or(self.since.elapsed()),
+            Sink::Snap(_) => Duration::ZERO,
         }
     }
 
@@ -517,6 +535,9 @@ impl Output for CastOutput {
     fn error(&self) -> Option<String> {
         self.session.error()
     }
+    fn unheard(&self) -> Duration {
+        self.session.unheard()
+    }
     fn device(&self) -> Option<crate::eq::OutputDevice> {
         Some(output_device(&self.session.target))
     }
@@ -554,6 +575,33 @@ mod tests {
             addr: "http://192.168.1.40:49152/description.xml".into(),
         };
         assert_eq!(t.host(), "192.168.1.40");
+    }
+
+    /// A firewall is in the way, most likely. Nobody hears anything.
+    #[test]
+    fn a_device_that_never_fetches_the_stream_is_reported() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stream, _, _) = stream::Broadcast::start(stop.clone()).unwrap();
+        let mut s = Session {
+            target: Target {
+                kind: Kind::Dlna,
+                name: "Kitchen".into(),
+                addr: "http://192.168.1.40/d.xml".into(),
+            },
+            stop,
+            error: Arc::default(),
+            sink: Sink::Http(stream),
+            since: Instant::now(),
+            last: Mutex::new(Instant::now()),
+            threads: Mutex::default(),
+        };
+        s.look_for_listener();
+        assert_eq!(s.error(), None);
+        let long_ago = FETCHED_WITHIN + Duration::from_secs(1);
+        s.since = Instant::now().checked_sub(long_ago).unwrap();
+        s.look_for_listener();
+        assert!(s.error().unwrap().contains("firewall"));
+        assert!(s.unheard() >= long_ago, "the song goes back to its start");
     }
 
     #[test]

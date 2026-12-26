@@ -269,6 +269,9 @@ pub struct Browser {
     /// plays on.
     there_call: Option<play_there::Calling>,
     there: Option<play_there::There>,
+    /// Addresses of devices that didn't take the code of the one that has
+    /// their name.
+    other_code: std::collections::HashSet<String>,
     /// Plays what others send here, while they may, and who does.
     receiver: Option<Arc<crate::control::Receiver>>,
     guest: Option<play_here::Guest>,
@@ -458,6 +461,7 @@ impl Browser {
             lapsed: None,
             there_call: None,
             there: None,
+            other_code: Default::default(),
             receiver: None,
             guest: None,
             output_moved: false,

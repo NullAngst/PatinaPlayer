@@ -740,3 +740,44 @@ fn an_output_that_wont_open_again_keeps_the_place() {
     p.send(Command::Quit);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// The queue has ended, and its output is closed. That was waited for.
+#[test]
+fn a_song_after_the_end_starts_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = tone(dir.path(), "a.flac", 0.5);
+    let p = player(Arc::new(Mutex::new(Vec::new())));
+    let play = Command::SetQueue {
+        paths: vec![a],
+        start: 0,
+    };
+    p.send(play.clone());
+    wait(&p, 10, |e| matches!(e, Event::Finished));
+    let asked = Instant::now();
+    p.send(play);
+    wait(&p, 10, |e| matches!(e, Event::TrackChanged(Some(_))));
+    let took = asked.elapsed();
+    assert!(took < Duration::from_millis(400), "it took {took:?}");
+    p.send(Command::Quit);
+}
+
+/// A seek from a remote control can come after the next song has begun.
+#[test]
+fn a_late_seek_leaves_the_next_song_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = tone(dir.path(), "a.flac", 20.0);
+    let p = player(Arc::new(Mutex::new(Vec::new())));
+    p.send(Command::SetQueue {
+        paths: vec![a.clone(), a],
+        start: 1,
+    });
+    wait(&p, 10, |e| matches!(e, Event::TrackChanged(Some(_))));
+    let ids = p.queue().play_order().to_vec();
+    p.send(Command::SeekIn(ids[0], Duration::from_secs(10)));
+    always(&p, 200, "for the one before", |s| {
+        s.position < Duration::from_secs(5)
+    });
+    p.send(Command::SeekIn(ids[1], Duration::from_secs(10)));
+    until(&p, |s| s.position >= Duration::from_secs(10));
+    p.send(Command::Quit);
+}
