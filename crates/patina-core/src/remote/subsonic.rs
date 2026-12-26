@@ -325,10 +325,7 @@ impl Child {
             disc_no: n32(self.disc_number),
             year: self.year.filter(|y| *y > 0.0).map(|y| y as i32),
             genres,
-            duration: self
-                .duration
-                .filter(|d| *d > 0.0)
-                .map(Duration::from_secs_f64),
+            duration: http::secs(self.duration),
             suffix,
             sample_rate: n32(self.sampling_rate),
             bits: n32(self.bit_depth),
@@ -778,6 +775,15 @@ impl Client for Subsonic {
         Ok(())
     }
 
+    fn add_to_playlist(&self, id: &str, songs: &[String]) -> Result<()> {
+        for part in self.chunks(songs) {
+            let mut q: Vec<(&str, String)> = vec![("playlistId", id.to_string())];
+            q.extend(part.iter().map(|s| ("songIdToAdd", s.clone())));
+            self.call_ids("updatePlaylist", &q, "playlist")?;
+        }
+        Ok(())
+    }
+
     fn rename_playlist(&self, id: &str, name: &str) -> Result<()> {
         self.call::<Value>(
             "updatePlaylist",
@@ -828,7 +834,7 @@ impl Client for Subsonic {
                         id: e.id,
                         stream_id: e.stream_id,
                         published: e.publish_date.as_deref().and_then(http::date_secs),
-                        duration: e.duration.filter(|d| *d > 0.0).map(Duration::from_secs_f64),
+                        duration: http::secs(e.duration),
                         description: e.description,
                         size: e.size.map(|s| s as i64),
                     })

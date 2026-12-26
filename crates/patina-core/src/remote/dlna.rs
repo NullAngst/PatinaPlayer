@@ -42,6 +42,10 @@ const MAX_DEPTH: usize = 16;
 /// since some servers never bump it.
 const CRAWL_LIFE: Duration = Duration::from_secs(6 * 3600);
 
+/// The most answers a search takes. Each is asked for its description in
+/// turn, so one device making them up could keep a search going forever.
+const ANSWERS_MAX: usize = 64;
+
 /// A server that answered on the network.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Found {
@@ -122,7 +126,7 @@ pub(crate) fn ssdp_search(target: SocketAddr, st: &str, wait: Duration) -> Vec<S
     let mut buf = [0u8; 4096];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.is_zero() || locations.len() >= ANSWERS_MAX {
             break;
         }
         let _ = sock.set_read_timeout(Some(left.max(Duration::from_millis(10))));
@@ -158,16 +162,22 @@ pub struct Device {
     pub control: String,
 }
 
+/// A body as text, unless it's bigger than `max` bytes.
+fn text_of(r: reqwest::blocking::Response, max: usize) -> Result<String> {
+    let body = crate::net::read_body(r, max).map_err(|e| RemoteError::Http(e.to_string()))?;
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
 /// Read a device description and find its ContentDirectory.
 pub fn describe(location: &str) -> Result<Device> {
     let c = http::client()?;
-    let body = c
+    let r = c
         .get(location)
         .timeout(Duration::from_secs(5))
         .send()
         .and_then(|r| r.error_for_status())
-        .and_then(|r| r.text())
         .map_err(http::http_err)?;
+    let body = text_of(r, crate::net::BODY_JSON)?;
     let doc = roxmltree::Document::parse(&body)
         .map_err(|e| RemoteError::Parse(format!("device description: {e}")))?;
     let text = |node: roxmltree::Node, name: &str| -> Option<String> {
@@ -256,7 +266,7 @@ fn parse_duration(s: &str) -> Option<Duration> {
     for part in s.trim().split(':') {
         secs = secs * 60.0 + part.parse::<f64>().ok()?;
     }
-    (secs > 0.0).then(|| Duration::from_secs_f64(secs))
+    http::secs(Some(secs))
 }
 
 fn parse_didl(xml: &str) -> Result<Vec<Entry>> {
@@ -444,7 +454,7 @@ impl Dlna {
             .send()
             .map_err(http::http_err)?;
         let ok = resp.status().is_success();
-        let text = resp.text().map_err(http::http_err)?;
+        let text = text_of(resp, crate::net::BODY_FEED)?;
         let doc = roxmltree::Document::parse(&text)
             .map_err(|e| RemoteError::Parse(format!("{action}: {e}")))?;
         let field = |name: &str| {
@@ -555,6 +565,12 @@ impl Dlna {
         loop {
             let (page, total) = self.page(search, id, out.len())?;
             let n = page.len();
+            if n == 0 && out.is_empty() && total > 0 {
+                // Taken for an empty folder, that would take its songs away.
+                return Err(RemoteError::Parse(format!(
+                    "it says there are {total} entries, and lists none"
+                )));
+            }
             out.extend(page);
             // Some servers report 0 for the total; stop on a short page.
             if n == 0 || (total > 0 && out.len() >= total) || (total == 0 && n < PAGE) {

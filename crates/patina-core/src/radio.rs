@@ -130,7 +130,14 @@ fn resolve_depth(
     let base = url::Url::parse(&final_url)?;
     let mut streams = Vec::new();
     for e in entries {
-        let abs = base.join(&e)?.to_string();
+        // One line that's no address doesn't spoil the others.
+        let abs = match base.join(&e) {
+            Ok(u) => u.to_string(),
+            Err(why) => {
+                log::info!("skipping \"{e}\" in {final_url}: {why}");
+                continue;
+            }
+        };
         // Playlists that point at playlists: follow them, a few deep.
         if depth < MAX_DEPTH && playlist_kind_from_ext(&abs.to_ascii_lowercase()).is_some() {
             match resolve_depth(c, &abs, depth + 1) {
@@ -445,6 +452,22 @@ mod tests {
         assert!(is_hls(master));
         assert_eq!(sniff("http://x/a\nhttp://y/b\n"), Some(PlaylistKind::M3u));
         assert_eq!(sniff("ID3\u{3}\0\0garbage"), None);
+    }
+
+    #[test]
+    fn a_line_thats_no_address_is_skipped() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/list.m3u", l.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut s = l.accept().unwrap().0;
+            let _ = s.read(&mut [0; 4096]);
+            let list = "http://[mirror/1\nhttp://b.example/2\n";
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\nConnection: close";
+            write!(s, "{head}\r\nContent-Length: {}\r\n\r\n{list}", list.len()).unwrap();
+        });
+        assert_eq!(resolve(&url).unwrap().streams, ["http://b.example/2"]);
+        server.join().unwrap();
     }
 
     #[test]

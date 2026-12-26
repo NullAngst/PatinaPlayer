@@ -66,6 +66,7 @@ mod play_there;
 mod playlists;
 mod podcasts;
 mod queue;
+mod roots;
 mod search;
 mod setting_changes;
 mod settings_view;
@@ -262,6 +263,8 @@ pub struct Browser {
     /// sound.
     controllers: Vec<crate::cast::Target>,
     lent: Option<cast::Lent>,
+    /// It came back from one that may be there again soon.
+    lapsed: Option<cast::Lapsed>,
     /// Another PatinaPlayer called on to play there, and the one this
     /// plays on.
     there_call: Option<play_there::Calling>,
@@ -303,8 +306,8 @@ pub struct Browser {
     pub(crate) refresh_cost: Duration,
     /// Devices being looked up for Settings, off the window's thread.
     devices_job: Option<Receiver<(Vec<HwDevice>, Vec<crate::audio::output::OutDevice>)>>,
-    /// When the library roots were last checked for being there.
-    roots_checked: Instant,
+    /// Whether the library's folders are there.
+    roots: roots::Roots,
     /// The playing song's rating as last read, by its path.
     playing_rating: Option<(PathBuf, Option<u8>)>,
     lyrics: Option<marks::LyricsView>,
@@ -312,7 +315,7 @@ pub struct Browser {
     /// Queue entries picked for a multiple selection.
     pub queue_marks: HashSet<crate::queue::EntryId>,
     /// Where a range selection in the queue starts.
-    queue_anchor: Option<usize>,
+    queue_anchor: Option<crate::queue::EntryId>,
     /// ListenBrainz. None without the library or a token.
     pub listenbrainz: Option<crate::listenbrainz::ListenBrainz>,
     /// A connected iPod, as last looked for.
@@ -452,6 +455,7 @@ impl Browser {
             cast_check: None,
             controllers: Vec::new(),
             lent: None,
+            lapsed: None,
             there_call: None,
             there: None,
             receiver: None,
@@ -470,7 +474,7 @@ impl Browser {
             control_generation: 0,
             refresh_cost: Duration::ZERO,
             devices_job: None,
-            roots_checked: Instant::now(),
+            roots: Default::default(),
             playing_rating: None,
             lyrics: None,
             lyrics_job: None,
@@ -487,6 +491,10 @@ impl Browser {
         b.apply_scope();
         b.rebuild_sidebar();
         b.apply_remote_control();
+        // Not for a copy of another device's app.
+        if b.lib.is_some() {
+            crate::art_trim::start();
+        }
         b
     }
 
@@ -626,26 +634,7 @@ impl Browser {
             self.refresh_or_stale(Section::Radio);
         }
         self.poll_devices();
-        if self.roots_checked.elapsed() >= Duration::from_secs(5) {
-            self.roots_checked = Instant::now();
-            let mut flipped = false;
-            for e in &mut self.sidebar {
-                if let SideEntry::Source {
-                    path,
-                    present,
-                    server: None,
-                    ..
-                } = e
-                {
-                    let now = path.is_dir();
-                    flipped |= now != *present;
-                    *present = now;
-                }
-            }
-            if flipped {
-                self.touch();
-            }
-        }
+        self.poll_roots();
         let synced = self.poll_servers();
         if synced && let Some(c) = &self.cache {
             // Pins may stand for more songs now.

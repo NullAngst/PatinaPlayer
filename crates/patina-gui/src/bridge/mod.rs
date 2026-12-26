@@ -714,6 +714,21 @@ impl Bridge {
         self._state.borrow().heard().heard()
     }
 
+    /// What another device plays on this one now, for the same.
+    pub fn guest(&self) -> Option<patina_core::control::play_here::Playing> {
+        self._state.borrow().home().plays_from()
+    }
+
+    /// Its cover, as a file, once it's here.
+    pub fn guest_cover(&self, key: &str) -> Option<std::path::PathBuf> {
+        self._state.borrow().home().guest_cover(key)
+    }
+
+    /// A button pressed on this device, for whoever plays on it.
+    pub fn press_for_guest(&self, p: patina_core::control::play_here::Press) {
+        self._state.borrow().home().press_for_guest(p);
+    }
+
     /// Look through the library folders and feeds again, as the Rescan
     /// action does (Android, once the app may read music).
     pub fn rescan(&self) {

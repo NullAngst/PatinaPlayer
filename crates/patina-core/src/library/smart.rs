@@ -765,5 +765,12 @@ mod tests {
         assert_eq!(range("1999-1990"), Some((1990, 1999)));
         assert!(date("2024-01-31").is_some());
         assert!(date("2024-13-01").is_none());
+        for (v, next) in [
+            ("2024", "2025"),
+            ("2024-12", "2025-01"),
+            ("2024-02-29", "2024-03"),
+        ] {
+            assert_eq!(period(v).unwrap().1, date(next).unwrap(), "{v}");
+        }
     }
 }

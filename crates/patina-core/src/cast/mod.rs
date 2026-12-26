@@ -29,11 +29,12 @@
 pub mod chromecast;
 pub mod controller;
 pub mod dlna;
+mod snap_link;
 pub mod snapcast;
 mod stream;
 
 use crate::locks::LockExt;
-use std::net::{IpAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -46,6 +47,10 @@ use crate::audio::render::Renderer;
 pub const RATE: u32 = 48_000;
 /// Frames per block, 20 ms.
 const BLOCK: usize = 960;
+/// How long a device that took the stream can go without it. One that's
+/// changing over to a new connection is back in a moment; one that's
+/// switched off, or playing something else, isn't.
+const GONE_AFTER: Duration = Duration::from_secs(15);
 /// Where a snapserver's TCP source listens unless told otherwise.
 pub const SNAPCAST_PORT: u16 = 4953;
 
@@ -243,7 +248,7 @@ pub struct Session {
 
 enum Sink {
     Http(stream::Broadcast),
-    Tcp(Mutex<Option<TcpStream>>),
+    Snap(Arc<snap_link::Link>),
 }
 
 static SESSION: Mutex<Option<Arc<Session>>> = Mutex::new(None);
@@ -256,22 +261,10 @@ impl Session {
         let mut threads = Vec::new();
         let sink = match target.kind {
             Kind::Snapcast => {
-                // Its TCP source, added over its control API if it isn't
-                // in snapserver.conf.
-                let ready = snapcast::ensure_source(target);
-                let s = snapcast::open(target).map_err(|e| match &ready {
-                    snapcast::Ready::NoControl(why) => format!(
-                        "can't reach the snapserver at {} ({e}); its control API didn't answer either ({why})",
-                        target.addr
-                    ),
-                    _ => format!(
-                        "the snapserver at {} won't take the connection ({e})",
-                        target.addr
-                    ),
-                })?;
-                let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
-                let _ = s.set_nodelay(true);
-                Sink::Tcp(Mutex::new(Some(s)))
+                let (link, thread) = snap_link::Link::start(target, stop.clone(), error.clone())
+                    .map_err(|e| e.to_string())?;
+                threads.push(thread);
+                Sink::Snap(link)
             }
             Kind::Chromecast | Kind::Dlna => {
                 let ip = local_ip_toward(&host)
@@ -337,6 +330,7 @@ impl Session {
                             let frames = (RATE as u128 * gap.as_millis().min(200) / 1000) as usize;
                             s.push(&vec![0u8; frames * 4]);
                         }
+                        s.look_for_listener();
                     }
                 })
                 .map_err(|e| e.to_string())?,
@@ -354,19 +348,28 @@ impl Session {
         *self.last.locked() = Instant::now();
         match &self.sink {
             Sink::Http(b) => b.send(pcm),
-            Sink::Tcp(s) => {
-                use std::io::Write;
-                let mut g = s.locked();
-                if let Some(sock) = g.as_mut()
-                    && let Err(e) = sock.write_all(pcm)
-                {
-                    *g = None;
-                    *self.error.locked() = Some(format!(
-                        "{}: the snapserver went away ({e})",
-                        self.target.name
-                    ));
-                }
-            }
+            Sink::Snap(l) => l.send(pcm),
+        }
+    }
+
+    /// Whether what's pushed goes anywhere. A device that fetches the
+    /// stream buffers it from the start, so that's always.
+    fn ready(&self) -> bool {
+        match &self.sink {
+            Sink::Http(_) => true,
+            Sink::Snap(l) => l.up(),
+        }
+    }
+
+    /// A device that was fetching the stream and doesn't any more has
+    /// stopped playing, and it doesn't say so.
+    fn look_for_listener(&self) {
+        if let Sink::Http(b) = &self.sink
+            && b.unheard_for().is_some_and(|t| t > GONE_AFTER)
+        {
+            self.error
+                .locked()
+                .get_or_insert_with(|| format!("{} stopped playing", self.target.name));
         }
     }
 
@@ -376,13 +379,9 @@ impl Session {
 
     fn end(&self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Sink::Tcp(s) = &self.sink
-            && let Some(sock) = s.locked().take()
-        {
-            let _ = sock.shutdown(std::net::Shutdown::Both);
-        }
-        if let Sink::Http(b) = &self.sink {
-            b.close();
+        match &self.sink {
+            Sink::Snap(l) => l.close(),
+            Sink::Http(b) => b.close(),
         }
         // The controller may be waiting on the device for a few seconds:
         // let it finish on its own.
@@ -390,12 +389,12 @@ impl Session {
     }
 }
 
-/// The session for `target`, started if it isn't running. Ends any
-/// session with another device.
+/// The session for `target`, started if it isn't running, or if it
+/// failed. Ends any session with another device.
 fn session_for(target: &Target, title: &str) -> Result<Arc<Session>, String> {
     let mut g = SESSION.locked();
     if let Some(s) = g.as_ref() {
-        if s.target == *target && !s.stop.load(Ordering::Relaxed) {
+        if s.target == *target && !s.stop.load(Ordering::Relaxed) && s.error().is_none() {
             return Ok(s.clone());
         }
         s.end();
@@ -481,6 +480,13 @@ impl CastOutput {
                 let mut pcm = Pcm::default();
                 let mut next = Instant::now();
                 while !stop2.load(Ordering::Relaxed) {
+                    // With nobody to take it the music waits, but a fade
+                    // or a seek has the player waiting for it.
+                    if !sess.ready() && !renderer.is_urgent() {
+                        std::thread::sleep(block_time);
+                        next = Instant::now();
+                        continue;
+                    }
                     sess.push(pcm.pack(renderer.render(BLOCK), fmt.channels));
                     next += block_time;
                     let now = Instant::now();

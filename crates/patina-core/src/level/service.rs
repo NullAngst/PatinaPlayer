@@ -350,6 +350,11 @@ impl Worker {
             },
         };
         let size = std::fs::metadata(&file).map(|m| m.len()).ok();
+        if size.is_none() {
+            // Not there now, which says nothing of the song: its drive may
+            // be back later.
+            return false;
+        }
         let mut outline = job.wave.then(Outline::default);
         let mut heard = false;
         let ok =
@@ -433,6 +438,8 @@ impl Worker {
                     true
                 }
                 Err(MeasureError::Stopped) => return false,
+                // Cut short while it opened: also that, by another name.
+                Err(_) if self.stop.load(Ordering::Relaxed) => return false,
                 Err(e) => {
                     log::info!("can't measure {}: {e}", file.display());
                     false

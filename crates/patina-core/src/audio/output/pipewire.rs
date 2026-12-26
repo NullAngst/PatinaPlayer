@@ -12,14 +12,17 @@ use crate::locks::LockExt;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use pipewire as pw;
 use pw::spa;
 use pw::spa::pod::Pod;
 use pw::spa::sys as spa_sys;
 
+use super::tail::Tail;
 use super::{Output, OutputConfig, OutputError, to_f32};
 use crate::audio::StreamFormat;
 use crate::audio::render::{MAX_BLOCK_FRAMES, Renderer};
@@ -217,15 +220,32 @@ fn run(
     let stride = std::mem::size_of::<f32>() * ch;
     let slot_rt = slot.clone();
     let error_cb = error.clone();
+    let tail = Arc::new(Tail::new());
+    let tail_rt = tail.clone();
+    let closing = Arc::new(AtomicBool::new(false));
+    let closing_rt = closing.clone();
+    let played_out = mainloop.clone();
     let listener = stream
         .add_local_listener_with_user_data(())
-        .state_changed(move |_, _, _old, new| {
-            if let pw::stream::StreamState::Error(msg) = new {
-                log::error!("PipeWire stream error: {msg}");
-                *error_cb.locked() = Some(msg);
-            }
+        .state_changed(move |_, _, old, new| {
+            use pw::stream::StreamState::{Error, Unconnected};
+            let msg = match (old, new) {
+                (_, Error(msg)) => msg,
+                // The daemon went away (restarted, or crashed), and this
+                // stream isn't coming back. Closing it ends up here too,
+                // when nobody asks for the error any more.
+                (Unconnected, _) => return,
+                (_, Unconnected) => "PipeWire closed the stream".into(),
+                _ => return,
+            };
+            log::info!("PipeWire stream: {msg}");
+            *error_cb.locked() = Some(msg);
         })
+        .drained(move |_, _| played_out.quit())
         .process(move |stream, _| {
+            if closing_rt.load(Ordering::Acquire) {
+                return;
+            }
             let Some(mut buffer) = stream.dequeue_buffer() else {
                 return;
             };
@@ -252,6 +272,7 @@ fn run(
                             slice[off..off + 4].copy_from_slice(&to_f32(*s).to_le_bytes());
                         }
                         written += block.len() / ch;
+                        tail_rt.sent(r);
                     }
                 }
             }
@@ -302,6 +323,19 @@ fn run(
     let _quit = quit.attach(mainloop.loop_(), move |()| ml.quit());
     let _ = ready.send(Ok(()));
     mainloop.run();
+    if tail.left(latency_frames as usize) && error.locked().is_none() {
+        // The end of the last song, or of the one before a change of rate,
+        // is still queued. The graph says when it has played, and a graph
+        // that doesn't isn't waited for.
+        closing.store(true, Ordering::Release);
+        let ml = mainloop.clone();
+        let limit = mainloop.loop_().add_timer(move |_| ml.quit());
+        let most = Duration::from_millis(cfg.buffer_ms.clamp(50, 1000) as u64 + 100);
+        let timed = limit.update_timer(Some(most), None).into_result().is_ok();
+        if timed && stream.flush(true).is_ok() {
+            mainloop.run();
+        }
+    }
     let _ = stream.disconnect();
 }
 

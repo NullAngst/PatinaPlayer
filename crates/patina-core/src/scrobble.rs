@@ -433,6 +433,7 @@ impl Worker {
         let Some(c) = self.client.as_ref().filter(|_| self.linked) else {
             return self.publish(None);
         };
+        let mut told = false;
         loop {
             let batch = match self.lib.queued_scrobbles(50) {
                 Ok(b) => b,
@@ -464,15 +465,23 @@ impl Worker {
                     self.check_session(&e);
                     return;
                 }
-                Err(e) => {
+                Err(e) if e.refused() => {
                     // Something in the batch Last.fm won't ever take.
-                    // Holding it would hold every scrobble behind it.
-                    let _ = self.lib.drop_scrobbles(&ids);
-                    self.emit(ScrobbleEvent::Error(format!(
-                        "Last.fm turned down {} scrobble(s): {e}",
-                        ids.len()
-                    )));
+                    // Holding it would hold every scrobble behind it, so
+                    // they go one by one, oldest first, until it's gone.
+                    log::warn!("Last.fm turned a scrobble down: {e}");
+                    if let Err(e) = self.lib.drop_scrobbles(&ids[..1]) {
+                        return self.publish(Some(e.to_string()));
+                    }
+                    if !std::mem::replace(&mut told, true) {
+                        self.emit(ScrobbleEvent::Error(format!(
+                            "Last.fm turned down a scrobble: {e}"
+                        )));
+                    }
                 }
+                // The key or its secret, most likely. They wait until
+                // that's put right in Settings.
+                Err(e) => return self.publish(Some(e.to_string())),
             }
         }
     }

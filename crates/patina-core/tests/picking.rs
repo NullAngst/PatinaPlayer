@@ -370,6 +370,9 @@ fn smart_playlists_follow_the_library() {
     assert_eq!(sql("played never").len(), 4);
     assert_eq!(sql("added < 1d").len(), 4);
     assert_eq!(sql("added > 30d").len(), 0);
+    // All of a month, not its first day.
+    let month = chrono::Local::now().format("%Y-%m");
+    assert_eq!(sql(&format!("added <= {month}")).len(), 4);
     assert_eq!(
         sql("not artist is nirvana or title starts with \"Bleach Song 2\"").len(),
         2
@@ -993,6 +996,69 @@ fn an_ipod_takes_songs_converts_flac_and_gives_them_back() {
     assert_eq!(c.songs, 1);
     assert_eq!(c.playlists, vec![("Road trip".to_string(), 1)]);
     assert_eq!(walk(&mount.join("iPod_Control/Music")).len(), 1);
+}
+
+/// A cable pulled out halfway leaves the iPod with a list of most of what
+/// was copied, not of nothing.
+#[test]
+fn an_ipod_lists_what_came_while_more_is_on_its_way() {
+    let g = match patina_core::ipod::gpod::Gpod::load() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("skipping the iPod test: {e}");
+            return;
+        }
+    };
+    let fx = fixture();
+    let b = browser(&fx);
+    let mount = fx.base.join("IPOD");
+    std::fs::create_dir_all(&mount).unwrap();
+    g.init(&mount, "MA002", "Someone's iPod").unwrap();
+    let all = b.lib.as_ref().unwrap();
+    let all = all.songs(patina_core::library::SongSort::Album, false);
+    let mp3 = all.unwrap().into_iter().find(|t| !t.lossless).unwrap();
+    let songs: Vec<_> = (0..60)
+        .map(|n| patina_core::ipod::SendSong {
+            file: mp3.path.clone(),
+            title: format!("Song {n}"),
+            artist: "Someone".into(),
+            album_artist: String::new(),
+            album: "Long".into(),
+            genre: String::new(),
+            year: 0,
+            track_no: n,
+            disc_no: 1,
+            duration_ms: 1000,
+            codec: mp3.codec.clone(),
+            lossless: false,
+            sample_rate: mp3.sample_rate,
+            bits: None,
+            kbps: 128,
+            art_from: mp3.path.clone(),
+        })
+        .collect();
+    let listed = std::cell::Cell::new(0);
+    let db = g.parse(&mount).unwrap();
+    let sent = patina_core::ipod::send_into(
+        &g,
+        db,
+        &mount,
+        &songs,
+        None,
+        patina_core::ipod::Target::Alac,
+        &std::sync::atomic::AtomicBool::new(false),
+        |n, _, _| {
+            if n == 55 {
+                listed.set(patina_core::ipod::contents(&g, &mount).unwrap().songs);
+            }
+        },
+    );
+    assert!(sent.unwrap().starts_with("Sent 60 songs"));
+    assert_eq!(listed.get(), 50);
+    g.write(db).unwrap();
+    g.free(db);
+    let c = patina_core::ipod::contents(&g, &mount).unwrap();
+    assert_eq!(c.songs, 60);
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {

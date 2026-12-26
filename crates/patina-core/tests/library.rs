@@ -621,3 +621,78 @@ fn a_song_that_changes_in_a_folder_left_out_stays_out() {
     assert!(!known("Nirvana/Bleach/03.flac"));
     assert!(!known("Nirvana/Bleach/01 Song.flac"));
 }
+
+/// A drive that's a library folder of its own, inside another.
+#[test]
+fn a_library_folder_in_another_is_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let outer = std::fs::canonicalize(dir.path()).unwrap().join("Music");
+    let usb = outer.join("usb");
+    make(&outer.join("a.flac"), 1, &[("title", "Outer")]);
+    make(&usb.join("b.flac"), 1, &[("title", "Inner")]);
+    let mut lib = Library::open_in_memory().unwrap();
+    assert_eq!(scan(&mut lib, &outer).added, 2);
+    let both = [outer.clone(), usb.clone()];
+    let st = lib.index_folders(&both).unwrap();
+    assert_eq!((st.added, st.removed), (0, 0));
+
+    // Unplugged: the outer folder's scan has no say in it.
+    let away = dir.path().join("away");
+    std::fs::rename(&usb, &away).unwrap();
+    assert_eq!(lib.index_folders(&both).unwrap().removed, 0);
+    assert_eq!(lib.track_count().unwrap(), 2);
+
+    // Nor does taking the outer one out.
+    lib.index_folders(std::slice::from_ref(&usb)).unwrap();
+    let left = lib.songs(SongSort::Title, false).unwrap();
+    let left: Vec<_> = left.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(left, ["Inner"]);
+
+    // With the inner one out, its songs are the outer one's again.
+    std::fs::rename(&away, &usb).unwrap();
+    assert_eq!(lib.index_folders(&both).unwrap().added, 1);
+    lib.index_folders(std::slice::from_ref(&outer)).unwrap();
+    assert_eq!(lib.track_count().unwrap(), 2);
+}
+
+/// What a file manager does with a deleted song on another drive.
+#[test]
+fn a_song_in_the_drives_trash_isnt_in_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap().join("Music");
+    let song = root.join("a.flac");
+    make(&song, 1, &[("title", "Gone")]);
+    make(&root.join("b.flac"), 1, &[("title", "Here")]);
+    let trash = root.join(".Trash-1000/files");
+    std::fs::create_dir_all(&trash).unwrap();
+    let db = dir.path().join("library.db");
+    let svc = LibraryService::start(&db, watching(&root, true)).unwrap();
+    wait_for(&svc, "first scan", |e| matches!(e, LibEvent::Ready));
+    std::fs::rename(&song, trash.join("a.flac")).unwrap();
+    wait_for(&svc, "the change", |e| matches!(e, LibEvent::Changed(_)));
+    let lib = Library::open(&db).unwrap();
+    assert_eq!(lib.track_count().unwrap(), 1);
+}
+
+/// A scan or a sync writing at the same time makes a change wait. It used
+/// to fail: "database is locked".
+#[test]
+fn a_change_waits_for_another_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("library.db");
+    let mut lib = Library::open(&db).unwrap();
+    let id = lib.create_playlist("Mix").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let other = std::thread::spawn(move || {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("BEGIN IMMEDIATE; UPDATE playlists SET updated_at = 1")
+            .unwrap();
+        tx.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        c.execute_batch("COMMIT").unwrap();
+    });
+    rx.recv().unwrap();
+    let added = lib.append_uris(id, &[b"/a.flac".to_vec()]).unwrap();
+    assert_eq!(added, 1);
+    other.join().unwrap();
+}

@@ -245,6 +245,10 @@ pub struct State {
     pub starred_artists: Vec<String>,
     /// Lyrics by song id: (ms, line), synced.
     pub lyrics: HashMap<String, Vec<(u64, String)>>,
+    /// Methods that answer with this error status so many times more.
+    pub broken: HashMap<String, (u16, u32)>,
+    /// How long an album's songs take.
+    pub album_pause: std::time::Duration,
 }
 
 impl State {
@@ -376,6 +380,20 @@ pub fn library(gonic: bool) -> State {
         starred_albums: Vec::new(),
         starred_artists: Vec::new(),
         lyrics: HashMap::new(),
+        broken: HashMap::new(),
+        album_pause: std::time::Duration::ZERO,
+    }
+}
+
+impl State {
+    fn break_down(&mut self, method: &str) -> Option<Response> {
+        let (status, left) = self.broken.get_mut(method).filter(|(_, n)| *n > 0)?;
+        *left -= 1;
+        Some(Response {
+            status: *status,
+            ctype: "text/html".into(),
+            body: b"<html>oh no</html>".to_vec(),
+        })
     }
 }
 
@@ -530,8 +548,15 @@ fn subsonic(
             return fail(40, "Wrong username or password");
         }
     }
+    if method == "getAlbum" {
+        let pause = st.lock().unwrap().album_pause;
+        std::thread::sleep(pause);
+    }
     let mut s = st.lock().unwrap();
     s.tick += 1;
+    if let Some(r) = s.break_down(method) {
+        return r;
+    }
     match method {
         "ping" => ok(flavor, json!({})),
         "getAlbumList2" => {
@@ -947,6 +972,9 @@ fn ampache(st: &Mutex<State>, user: &str, password: &str, r: &Request) -> Respon
     let filter = r.get("filter").unwrap_or("").to_string();
     let tick = s.tick;
     s.tick += 1;
+    if let Some(r) = s.break_down(&action) {
+        return r;
+    }
     match action.as_str() {
         "ping" => Response::json(
             json!({"session_expire": "2099-01-01T00:00:00+00:00", "server": "6.6.0"}),

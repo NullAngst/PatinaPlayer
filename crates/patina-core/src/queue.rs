@@ -293,6 +293,20 @@ impl Queue {
         }
     }
 
+    /// Playing starts at `id`, in a queue that's all new: with shuffle on,
+    /// what's mixed in before it would never play.
+    pub fn begin_at(&mut self, id: EntryId) {
+        if self.shuffle {
+            self.move_to(id, 0);
+        }
+    }
+
+    /// How many entries are still to come, whatever Repeat does then.
+    pub fn left(&self) -> usize {
+        let at = self.current.and_then(|c| self.position(c));
+        self.order.len() - at.map_or(0, |p| p + 1)
+    }
+
     /// Fisher-Yates.
     fn mix_up(&mut self, ids: &mut [EntryId]) {
         for i in (1..ids.len()).rev() {
@@ -339,6 +353,18 @@ impl Queue {
                 self.entries[i].rev = self.version;
             }
         }
+    }
+
+    /// It opened, and this is what it is. One that failed before doesn't
+    /// any more.
+    pub fn opened(&mut self, id: EntryId, info: TrackInfo) {
+        if let Some(&i) = self.index.get(&id)
+            && self.entries[i].failed
+        {
+            // As new, so it's told of whether or not the rest changed.
+            self.entries[i].probed = false;
+        }
+        self.set_info(id, info);
     }
 
     /// Songs whose tags were changed, wherever they are in the queue.
@@ -533,6 +559,53 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn files(q: &mut Queue, n: usize) -> Vec<EntryId> {
+        let paths = (0..n).map(|i| format!("/{i}").into()).collect();
+        q.append(paths).into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn a_song_that_opens_after_all_hasnt_failed() {
+        let mut q = Queue::new();
+        let id = files(&mut q, 1)[0];
+        let info = q.get(id).unwrap().info.clone();
+        q.mark_failed(id);
+        // Its tags being read says nothing of that.
+        q.set_info(id, info.clone());
+        assert!(q.get(id).unwrap().failed);
+        let before = q.version;
+        q.opened(id, info);
+        assert!(!q.get(id).unwrap().failed);
+        assert!(q.version > before, "and whoever shows it hears of it");
+    }
+
+    #[test]
+    fn a_shuffled_list_starts_with_the_song_picked() {
+        let mut q = Queue::new();
+        q.set_shuffle(true);
+        let ids = files(&mut q, 40);
+        q.begin_at(ids[30]);
+        assert_eq!(q.position(ids[30]), Some(0));
+        assert_eq!(q.len(), 40);
+        // In order, nothing moves.
+        let mut q = Queue::new();
+        let ids = files(&mut q, 5);
+        q.begin_at(ids[3]);
+        assert_eq!(q.play_order(), ids);
+    }
+
+    #[test]
+    fn whats_left_doesnt_count_what_repeats() {
+        let mut q = Queue::new();
+        let ids = files(&mut q, 20);
+        assert_eq!(q.left(), 20);
+        q.set_current(Some(ids[4]));
+        for repeat in [Repeat::Off, Repeat::One, Repeat::All] {
+            q.repeat = repeat;
+            assert_eq!(q.left(), 15);
+        }
+    }
 
     #[test]
     fn a_copy_catches_up_with_only_what_changed() {

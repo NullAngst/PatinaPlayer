@@ -83,6 +83,20 @@ impl Browser {
         self.outputs = crate::audio::output::list_outputs(self.config.output.backend);
     }
 
+    /// Each kind of output has names of its own for devices: one picked
+    /// under another kind isn't there, and would play nothing.
+    pub(super) fn drop_foreign_device(&mut self) -> Result<(), config::ConfigError> {
+        let Some(d) = &self.config.output.device else {
+            return Ok(());
+        };
+        if self.outputs.iter().any(|o| o.id == *d) {
+            return Ok(());
+        }
+        config::set_value(&self.config_path, "output", "device", "")?;
+        self.config.output.device = None;
+        Ok(())
+    }
+
     /// The Device row, for a picker on the bottom bar. Looks the devices
     /// up again first, since they come and go.
     pub fn device_setting(&mut self) -> Option<Setting> {

@@ -35,13 +35,16 @@ const MAX_SESSIONS: usize = 64;
 /// again by itself if it comes back later.
 const SESSION: Duration = Duration::from_secs(600);
 /// A controller that's been quiet for this long is gone. Even with
-/// nothing going on it asks what's new more often.
-const GONE: Duration = Duration::from_secs(6);
+/// nothing going on it asks what's new more often. Longer than one tries
+/// to get through ([`super::link::LOST`]): when Wi-Fi stops for a while, it
+/// mustn't find that it was given up on, and its sound moved elsewhere.
+const GONE: Duration = Duration::from_secs(15);
 /// How long it has to come back with a new code.
 const RETURNS: Duration = Duration::from_secs(3);
 /// And with none of its connections open. It keeps one, so its app is
-/// closed, or starting over on a new one.
-const REOPENS: Duration = Duration::from_secs(1);
+/// closed, or starting over on a new one. That can take a few tries on
+/// Wi-Fi that's only just back.
+const REOPENS: Duration = Duration::from_secs(5);
 /// How long to wait for a pairing's first message.
 const FIRST: Duration = Duration::from_secs(20);
 
@@ -262,6 +265,14 @@ impl Door {
             leaving: false,
         });
         Ok(())
+    }
+
+    /// The controller `who` has been waiting for an answer until now. One
+    /// that's off the list since stays off it.
+    pub fn still_here(&self, who: &str) {
+        if let Some(c) = self.controllers.locked().iter_mut().find(|c| c.id == who) {
+            c.last = Instant::now();
+        }
     }
 
     /// Whether whoever is at the other end of pairing `id` came to control
@@ -544,6 +555,22 @@ mod tests {
         assert_eq!(here(&d), ["a"]);
         drop(again);
         quiet_for(&d, REOPENS);
+        assert!(here(&d).is_empty());
+    }
+
+    /// A controller goes on trying for a while. Given up on before that, it
+    /// comes back to find its sound gone.
+    #[test]
+    fn it_waits_longer_than_a_controller_tries() {
+        assert!(GONE > crate::control::link::LOST);
+        let d = Door::new("1");
+        let a = come(&d, "a");
+        quiet_for(&d, GONE - Duration::from_secs(1));
+        d.still_here("a");
+        quiet_for(&d, GONE - Duration::from_secs(1));
+        assert_eq!(here(&d), ["a"]);
+        d.leave(&a);
+        d.still_here("a");
         assert!(here(&d).is_empty());
     }
 

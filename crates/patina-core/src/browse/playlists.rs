@@ -232,21 +232,22 @@ impl Browser {
             return self.error(e.to_string());
         }
         self.push_server_playlist(id, &uris);
-        self.refresh_current();
-        if let Some(l) = self.level_mut() {
+        // The open playlist's rows are what the next change to it is made
+        // from, so they can't be left as they were. The list of playlists
+        // has the counts.
+        self.refresh_section(Section::Playlists);
+        if self.section != Section::Playlists && self.in_playlist() == Some(id) {
+            self.refresh_current();
+        }
+        // An undo can come from anywhere, and that place stays as it is.
+        if self.in_playlist() == Some(id)
+            && let Some(l) = self.level_mut()
+        {
             l.selected = l.snap(new_sel.min(l.items.len().saturating_sub(1)), 1);
             if removed.is_some() {
                 l.marked.clear();
                 l.anchor = None;
             }
-        }
-        // The Playlists list shows item counts.
-        if self
-            .stacks
-            .get(&Section::Playlists)
-            .is_some_and(|s| !s.is_empty())
-        {
-            self.rebuild_level(Section::Playlists, 0);
         }
     }
 }

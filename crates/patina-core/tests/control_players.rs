@@ -244,7 +244,8 @@ fn a_controller_that_vanishes_is_gone() {
     drop(c);
     let start = Instant::now();
     wait(&h, "it to be gone", |b| controllers(b).is_empty());
-    assert!(start.elapsed() < Duration::from_secs(2));
+    // It's given a moment to come back, on a new connection.
+    assert!(start.elapsed() < Duration::from_secs(8));
 }
 
 /// Two with the same name can be told apart in the list.

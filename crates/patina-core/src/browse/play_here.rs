@@ -17,7 +17,8 @@ pub(super) struct Guest {
     /// This player has stopped for it. Playing again is a wish to have the
     /// device back.
     made_way: bool,
-    /// And so has the player that's controlled, if it played here.
+    /// And so has the player that's controlled, if it played here. The same
+    /// goes for playing that again.
     far_made_way: bool,
 }
 
@@ -25,6 +26,13 @@ impl Browser {
     /// What plays on this device from another one now, and who that is.
     pub fn plays_from(&self) -> Option<Playing> {
         self.receiver.as_ref()?.playing()
+    }
+
+    /// The cover with `key`, as a file, if that's what plays from another
+    /// one and it's here yet.
+    pub fn guest_cover(&self, key: &str) -> Option<std::path::PathBuf> {
+        let (k, picture) = self.receiver.as_ref()?.cover()?;
+        (k == key).then(|| crate::art::keep(&picture)).flatten()
     }
 
     /// The name of whoever plays on this device from another one.
@@ -84,8 +92,14 @@ impl Browser {
     /// player `far`, controlled from here, that did until now.
     pub(super) fn far_makes_way(&mut self, far: &Browser) {
         let Some(g) = &mut self.guest else { return };
-        if !std::mem::replace(&mut g.far_made_way, true) && far.plays_here() {
-            far.player.send(Command::Pause);
+        let playing = far.plays_here() && far.player.snapshot().state == PlayState::Playing;
+        if !g.far_made_way {
+            if playing {
+                far.player.send(Command::Pause);
+            }
+            g.far_made_way = !playing;
+        } else if playing {
+            self.end_guest();
         }
     }
 

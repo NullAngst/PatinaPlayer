@@ -56,6 +56,19 @@ pub(super) struct DlnaSearch {
     found: Option<Vec<Found>>,
 }
 
+/// The ids of the songs of `server` among these.
+fn ids_in(uris: &[Vec<u8>], server: &str) -> Vec<String> {
+    uris.iter()
+        .filter_map(|u| {
+            std::str::from_utf8(u)
+                .ok()
+                .and_then(remote::parse_episode_uri)
+        })
+        .filter(|r| r.server == server)
+        .map(|r| r.id)
+        .collect()
+}
+
 /// The queue as one server can keep it: (server, song ids, current id).
 type ServerQueue = (String, Vec<String>, Option<String>);
 
@@ -420,6 +433,13 @@ impl Browser {
         {
             self.set_scope(crate::library::scope::Pick::Server(cfg.name.clone()));
         }
+        // Its songs too, before anybody looks for them under the new name.
+        if let Some(old) = replaces.as_ref().filter(|o| **o != cfg.name)
+            && let Some(lib) = &mut self.lib
+            && let Err(e) = remote::rename_source(lib, old, &cfg.name)
+        {
+            log::warn!("{} is read again from the start: {e}", cfg.name);
+        }
         if let Some(c) = &self.cache {
             // Kept songs and pins follow a renamed server, before the old
             // name is forgotten.
@@ -596,18 +616,25 @@ impl Browser {
         let (Some(server), Some(rid)) = (p.server, p.remote_id) else {
             return;
         };
-        let songs: Vec<String> = uris
-            .iter()
-            .filter_map(|u| {
-                std::str::from_utf8(u)
-                    .ok()
-                    .and_then(remote::parse_episode_uri)
-            })
-            .filter(|r| r.server == server)
-            .map(|r| r.id)
-            .collect();
+        let songs = ids_in(uris, &server);
         if let Some(r) = &self.remote {
             r.job(&server, Job::ReplacePlaylist { id: rid, songs });
+        }
+    }
+
+    /// Put songs at the end of a server playlist, there.
+    fn add_on_server(&mut self, id: i64, uris: &[Vec<u8>]) {
+        let Some(p) = self.playlist_row(id) else {
+            return;
+        };
+        let (Some(server), Some(rid)) = (p.server, p.remote_id) else {
+            return;
+        };
+        let songs = ids_in(uris, &server);
+        if let Some(r) = &self.remote
+            && !songs.is_empty()
+        {
+            r.job(&server, Job::AddToPlaylist { id: rid, songs });
         }
     }
 
@@ -643,7 +670,10 @@ impl Browser {
             msg.push_str(&format!(", and {other} not from {server} stayed out"));
         }
         self.note(msg);
-        self.push_server_playlist(p.id, &all);
+        // Only the new ones: whatever somebody else added there meanwhile
+        // stays, and so does the list if the network drops halfway.
+        let new = &all[all.len().saturating_sub(added)..];
+        self.add_on_server(p.id, new);
         self.refresh_section(Section::Playlists);
     }
 

@@ -89,6 +89,11 @@ fn it_plays_on_the_controller_while_thats_there() {
     until(&mut far, "the sound", |b| b.plays_here());
     assert_eq!(far.casting(), Some(target));
     let before = h.on(|b| b.player.snapshot().volume);
+    // It takes a moment to begin.
+    far.player.scope().set_on(true);
+    until(&mut far, "the first of it", |b| {
+        b.player.scope().clock().rate > 0
+    });
     let at = h.on(|b| b.player.snapshot().position);
     std::thread::sleep(Duration::from_millis(600));
     let gone = h.on(|b| b.player.snapshot().position) - at;
@@ -97,7 +102,6 @@ fn it_plays_on_the_controller_while_thats_there() {
         "it isn't played at its own pace: {gone:?}"
     );
     // This device's volume turns it down here, and not there.
-    far.player.scope().set_on(true);
     let loudest = |b: &mut Browser| {
         let mut out = [0f32; 1024];
         b.player.scope().latest(&mut out);

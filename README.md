@@ -99,7 +99,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
-3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.1.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
+3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.2.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
 4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
@@ -408,7 +408,7 @@ Your music, out of another device's speakers. This player keeps the queue and do
 
 Now your music plays there. Pick This device in the same list to bring it back.
 
-- The two are about a third of a second apart, so a pause or a skip is heard almost at once.
+- A few seconds of sound are kept ready on the other device, so Wi-Fi can drop out for a moment without you hearing it. A pause, a skip and the volume are still heard almost at once. A change to the EQ takes those few seconds to get there.
 - What the other device was playing itself pauses, and one device at a time can play on it. Playing something there, or **Stop ... playing here** behind its remote button, takes it back: your music pauses, and is on your own speakers again.
 - The code is the one for remote control too. Letting others play here doesn't let them control it: that's a switch of its own. With both switches on, the one code opens both.
 - A device that's gone for good can be taken out by hand: its code is under `[[cast.player]]` in `config.toml`.
@@ -433,7 +433,7 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 - While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
 - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
 - **This device's own sound**, behind the remote button (the last row of Ctrl+T in the terminal app, outputs only), is where this device's own music goes while you control another: one of its outputs, or a device to play on. Everything else in the window is the other player's.
-- To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
+- To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time. If the network goes away for longer than about 15 seconds, the sound goes back too, and returns to this device when it's in touch again within two minutes.
 - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.
 - Whoever controls this player is listed in Settings, Remote control, each with a Disconnect button, and a note says so when someone starts to. Disconnect ends that one's remote control and leaves the others alone. It can come back with the code; New code shuts out whoever had the old one.
 - Player name is what a player is called on other devices.
@@ -752,7 +752,7 @@ On Android all of it lives in the app's private storage.
 - The iPod sync covers what libgpod covers: iPod classic, the older nanos (up to the 5th generation), minis, and shuffles up to the 2nd generation. The 6th and 7th generation nanos and the iPod touch don't work. It's desktop only. Play counts and ratings made on the iPod don't come back.
 - In the terminal app, smart playlists are typed rules, not a form of drop-downs. The dialog checks them as you type and the examples are one click away, but it's still a small language to learn. The window's rows go one group deep; anything deeper is text there too.
 - FFmpeg doesn't check certificates on HTTPS radio and podcast streams. Server, Last.fm and lyrics calls go through the app's own HTTP client, which does.
-- Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. A player controlling this one is about a third of a second behind. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
+- Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. Another PatinaPlayer, one controlling this one included, hears a pause, a skip and the volume within half a second or so, but the EQ up to four seconds later. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
 - The TV app and the Docker version are new in 5.1.0. The TV app has run on a computer, not yet on a real TV box, and the Docker version hasn't been tried with a real sound card yet.
 - Playing on another PatinaPlayer sends 16-bit 48 kHz stereo, whatever the file is, so it's never bit-perfect.
 - With remote control on, whoever has the code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music, and no other files unless it adds a folder. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.

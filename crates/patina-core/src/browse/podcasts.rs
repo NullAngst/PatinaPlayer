@@ -92,7 +92,7 @@ impl Browser {
                 Err(err) => self.error(err.to_string()),
             }
         }
-        self.refresh_current();
+        self.refresh_or_stale(Section::Podcasts);
         self.refresh_section(Section::Downloads);
     }
 
@@ -103,14 +103,10 @@ impl Browser {
         {
             self.error(err.to_string());
         }
-        self.refresh_current();
-        if self
-            .stacks
-            .get(&Section::Podcasts)
-            .is_some_and(|s| !s.is_empty())
-        {
-            self.rebuild_level(Section::Podcasts, 0);
+        if self.section != Section::Podcasts {
+            self.refresh_current();
         }
+        self.refresh_or_stale(Section::Podcasts);
     }
 
     pub fn set_podcast_playback(&mut self, tempo: f64, trim: bool) {

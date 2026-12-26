@@ -1,6 +1,8 @@
 //! Letting other players control this one: the server they come in by, its
 //! code, and who's there.
 
+use std::time::Instant;
+
 use super::{Browser, Section};
 use crate::cast::Target;
 use crate::config;
@@ -80,6 +82,11 @@ impl Browser {
         self.see_controllers();
         let asks: Vec<_> = self.remote_asks.1.try_iter().collect();
         for a in asks {
+            // Whoever asked was told that nothing came of it, and may have
+            // asked again since.
+            if a.until.is_some_and(|t| Instant::now() >= t) {
+                continue;
+            }
             let (sync, to) = a.sync.unzip();
             let r = self.answer(a.cmd, sync.unwrap_or_default(), a.from);
             if let Some(to) = to {
@@ -101,6 +108,7 @@ impl Browser {
             self.refresh_or_stale(Section::Settings);
         }
         self.take_sound_back();
+        self.lend_again();
     }
 
     /// Say so when a player starts controlling this one, once: one that
@@ -118,6 +126,7 @@ impl Browser {
     pub(in crate::browse) fn show_out(&mut self, id: &str) {
         let Some(s) = &self.remote_server else { return };
         s.show_out(id);
+        self.lapsed = None;
         if let Some(c) = self.controllers.iter().find(|c| c.addr == id) {
             let name = c.name.clone();
             self.note(format!("{name} doesn't control this player any more"));

@@ -71,8 +71,12 @@ pub enum LbError {
     /// Too many requests, or the server's having trouble: try later.
     #[error("ListenBrainz is busy: {0}")]
     Busy(String),
+    /// It won't ever take what was sent.
     #[error("ListenBrainz said no: {0}")]
     Rejected(String),
+    /// Something else answers at that address, or it's the wrong page.
+    #[error("that address doesn't take listens: {0}")]
+    Address(String),
 }
 
 /// The HTTP side, on its own so tests can point it at a stand-in.
@@ -108,7 +112,10 @@ impl Client {
             200..=299 => Ok(body),
             401 | 403 => Err(LbError::Auth(msg)),
             429 | 500..=599 => Err(LbError::Busy(msg)),
-            _ => Err(LbError::Rejected(msg)),
+            // What's wrong with a listen is said with one of these. The
+            // rest is about the address, and no reason to lose any.
+            400 | 422 => Err(LbError::Rejected(msg)),
+            _ => Err(LbError::Address(msg)),
         }
     }
 
@@ -535,14 +542,19 @@ impl Worker {
             let plays: Vec<Play> = batch.into_iter().map(|(_, p)| p).collect();
             match client.listens(&plays) {
                 Ok(()) => {
-                    let _ = self.lib.drop_listens(&ids);
+                    // Or it would send them again, over and over.
+                    if let Err(e) = self.lib.drop_listens(&ids) {
+                        return self.later(e.to_string());
+                    }
                 }
                 Err(LbError::Rejected(why)) => {
                     // Something in the batch it'll never take. Drop the
                     // oldest one and carry on, so one bad tag can't hold
                     // up every listen after it.
                     log::warn!("ListenBrainz refused a listen: {why}");
-                    let _ = self.lib.drop_listens(&ids[..1]);
+                    if let Err(e) = self.lib.drop_listens(&ids[..1]) {
+                        return self.later(e.to_string());
+                    }
                 }
                 Err(e) => {
                     self.on_error(&e);

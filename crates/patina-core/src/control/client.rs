@@ -12,12 +12,13 @@ use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
 use super::name::{device_name, tidy};
 use super::sealed::{End, Keys, Pairing};
 use super::server::controller;
+use super::speaker::Speaker;
 use super::{BUSY, FULL, PLAY_ONLY, SHOWN_OUT, UNREACHED, WRONG_CODE};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
 use crate::cast::Target;
-use crate::cast::controller::{HOLD, Piece};
+use crate::cast::controller::{Ask, HOLD, Piece};
 use crate::http_server::percent_encode;
 use crate::locks::LockExt;
 
@@ -111,6 +112,13 @@ const PICTURE: Duration = Duration::from_secs(20);
 const UPLOAD: Duration = Duration::from_secs(60);
 /// For sound, which takes a while to come when there's none.
 const SOUND: Duration = HOLD.saturating_add(PROMPT);
+/// The same with a player that waits only as long as it's asked to
+/// ([`Ask::hold`]): less while it plays, since there are only a few seconds
+/// ready and the connection may be a dead one.
+const WAIT: Duration = Duration::from_secs(1);
+const WAIT_PAUSED: Duration = Duration::from_secs(4);
+/// And how long that sound may take to get here.
+const SOUND_COMES: Duration = Duration::from_millis(2500);
 
 /// Talks to a [`Server`]. Clones share one pairing.
 #[derive(Clone)]
@@ -120,12 +128,29 @@ pub struct Client {
     id: String,
     name: String,
     pub(super) code: String,
-    http: reqwest::blocking::Client,
+    http: Arc<Mutex<Http>>,
     line: Arc<Mutex<Option<Arc<Line>>>>,
     /// It's here to play its own music there, not to control the player.
     plays: bool,
     /// Said goodbye: no pairing again.
     gone: Arc<AtomicBool>,
+}
+
+/// The connections to the other end, which all of its clones share.
+type Http = Arc<reqwest::blocking::Client>;
+
+fn connections() -> Result<Http, String> {
+    crate::net::client_builder()
+        .timeout(PROMPT)
+        .connect_timeout(Duration::from_secs(3))
+        // A player answers for itself.
+        .redirect(reqwest::redirect::Policy::none())
+        // Let go of a connection before the server does, rather than
+        // finding out it's closed by using it.
+        .pool_idle_timeout(IDLE / 2)
+        .build()
+        .map(Arc::new)
+        .map_err(|e| e.to_string())
 }
 
 /// A pairing, from the controller's end.
@@ -146,22 +171,12 @@ impl Client {
         } else {
             format!("{addr}:{}", crate::config::REMOTE_PORT)
         };
-        let http = crate::net::client_builder()
-            .timeout(PROMPT)
-            .connect_timeout(Duration::from_secs(3))
-            // A player answers for itself.
-            .redirect(reqwest::redirect::Policy::none())
-            // Let go of a connection before the server does, rather than
-            // finding out it's closed by using it.
-            .pool_idle_timeout(IDLE / 2)
-            .build()
-            .map_err(|e| e.to_string())?;
         Ok(Client {
             base: format!("http://{addr}"),
             id: crate::random::hex::<8>(),
             name: device_name().into(),
             code: code.trim().to_string(),
-            http,
+            http: Arc::new(Mutex::new(connections()?)),
             line: Arc::default(),
             plays: false,
             gone: Arc::default(),
@@ -198,28 +213,44 @@ impl Client {
         self.line = Arc::default();
     }
 
-    /// Send it, and take up to `max` bytes of answer. None if the other
-    /// end doesn't know the pairing any more.
+    /// Send what `ask` makes, and take up to `max` bytes of answer. None if
+    /// the other end doesn't know the pairing any more.
     fn fetch(
         &self,
-        r: reqwest::blocking::RequestBuilder,
+        ask: impl FnOnce(&reqwest::blocking::Client) -> reqwest::blocking::RequestBuilder,
         max: usize,
     ) -> Result<Option<Vec<u8>>, String> {
-        let r = r
-            .send()
-            .map_err(|e| format!("{UNREACHED} {}: {}", self.addr(), root_cause(&e)))?;
+        let http = self.http.locked().clone();
+        let lost = |why: String| {
+            self.reconnect(&http);
+            format!("{UNREACHED} {}: {why}", self.addr())
+        };
+        let r = ask(&http).send().map_err(|e| lost(root_cause(&e)))?;
         if r.status() == reqwest::StatusCode::GONE {
             return Ok(None);
         }
         check(r.status().as_u16())?;
-        let body = crate::net::read_body(r, max).map_err(|e| e.to_string())?;
+        let body = crate::net::read_body(r, max).map_err(|e| lost(e.to_string()))?;
         Ok(Some(body))
+    }
+
+    /// One of the connections in `failed` broke, or nothing came on it.
+    /// After a change of Wi-Fi the others are dead too, and each would take
+    /// its time to find out: the next request opens a new one.
+    fn reconnect(&self, failed: &Http) {
+        let mut now = self.http.locked();
+        if Arc::ptr_eq(&now, failed)
+            && let Ok(new) = connections()
+        {
+            *now = new;
+        }
     }
 
     /// Who's there. Needs no code.
     pub fn hello(&self) -> Result<Hello, String> {
-        let r = self.http.get(format!("{}/api/hello", self.base));
-        let body = self.fetch(r, crate::net::BODY_JSON)?.unwrap_or_default();
+        let ask = |http: &reqwest::blocking::Client| http.get(format!("{}/api/hello", self.base));
+        let body = self.fetch(ask, crate::net::BODY_JSON)?;
+        let body = body.unwrap_or_default();
         serde_json::from_slice(&body).map_err(|_| format!("{} isn't PatinaPlayer", self.addr()))
     }
 
@@ -256,13 +287,14 @@ impl Client {
             share: hex::encode(ours),
             ..Default::default()
         };
-        let r = self
-            .http
-            .post(format!("{}/api/pair", self.base))
-            .timeout(self.left(until)?)
-            .header("Content-Type", "application/json")
-            .body(serde_json::to_vec(&ask).map_err(|e| e.to_string())?);
-        let body = self.fetch(r, STRANGER_MAX)?.ok_or_else(odd)?;
+        let (half_key, left) = (say(&ask)?, self.left(until)?);
+        let ask = |http: &reqwest::blocking::Client| {
+            http.post(format!("{}/api/pair", self.base))
+                .timeout(left)
+                .header("Content-Type", "application/json")
+                .body(half_key)
+        };
+        let body = self.fetch(ask, STRANGER_MAX)?.ok_or_else(odd)?;
         let back: Pair = serde_json::from_slice(&body).map_err(|_| odd())?;
         let theirs = hex::decode(back.share).map_err(|_| odd())?;
         let l = Arc::new(Line {
@@ -305,14 +337,15 @@ impl Client {
             .keys
             .ask(pack_request(what, body))
             .ok_or("it can't be encrypted")?;
-        let r = self
-            .http
-            .post(format!("{}/api/sealed", self.base))
-            .header("X-Session", &l.session)
-            .header("Content-Type", SEALED)
-            .timeout(self.left(until)?)
-            .body(sealed);
-        let Some(sealed) = self.fetch(r, max)? else {
+        let left = self.left(until)?;
+        let ask = |http: &reqwest::blocking::Client| {
+            http.post(format!("{}/api/sealed", self.base))
+                .header("X-Session", &l.session)
+                .header("Content-Type", SEALED)
+                .timeout(left)
+                .body(sealed)
+        };
+        let Some(sealed) = self.fetch(ask, max)? else {
             return Ok(None);
         };
         l.keys
@@ -332,7 +365,17 @@ impl Client {
     ) -> Result<(u16, Vec<u8>), String> {
         let until = Instant::now() + patience;
         let l = self.line(until)?;
-        if let Some(a) = self.through(&l, what, body, until, ANSWER_MAX)? {
+        // One that broke before its time was up may be one the other end
+        // had closed. Only for what does nothing over there: that may well
+        // have got the first.
+        let harmless = what.starts_with("GET ") || what == "POST /api/state";
+        let answer = match self.through(&l, what, body, until, ANSWER_MAX) {
+            Err(e) if harmless && e.starts_with(UNREACHED) && self.left(until).is_ok() => {
+                self.through(&l, what, body, until, ANSWER_MAX)?
+            }
+            r => r?,
+        };
+        if let Some(a) = answer {
             return Ok(a);
         }
         // It started again, or this end was quiet for long. Or it has a
@@ -379,8 +422,12 @@ impl Client {
     pub fn sync(&self, cmd: Option<Cmd>, sync: Sync, patience: Duration) -> Result<Reply, String> {
         let body = match cmd {
             Some(cmd) => {
-                let sync = Some(sync);
-                self.post("/api/cmd", &say(&Order { cmd, sync })?, patience)
+                let order = Order {
+                    cmd,
+                    sync: Some(sync),
+                    within: u64::try_from(patience.as_millis()).ok(),
+                };
+                self.post("/api/cmd", &say(&order)?, patience)
             }
             None => self.post("/api/state", &say(&sync)?, patience),
         }?;
@@ -408,8 +455,30 @@ impl Client {
     /// The next `frames` frames of what the player plays here, from `from`
     /// on. None if it doesn't play here. Waits for the sound to come.
     pub fn stream(&self, from: u64, frames: usize) -> Result<Option<Piece>, String> {
-        let what = format!("GET /api/stream?from={from}&frames={frames}");
-        let (status, body) = self.ask(&what, &[], SOUND)?;
+        self.sound_from(&format!("from={from}&frames={frames}"), SOUND)
+    }
+
+    /// The next `frames` frames for `out`, with marks if the player has
+    /// them ([`Piece::marked`]).
+    pub(super) fn stream_to(&self, out: &Speaker, frames: usize) -> Result<Option<Piece>, String> {
+        let ask = Ask {
+            marks: true,
+            hold: if out.is_paused() { WAIT_PAUSED } else { WAIT },
+            held: out.is_paused(),
+            left: out.left_frames(),
+        };
+        let patience = if out.marks() {
+            ask.hold + SOUND_COMES
+        } else {
+            SOUND
+        };
+        let what = format!("from={}&frames={frames}&{}", out.next(), ask.to_query());
+        self.sound_from(&what, patience)
+    }
+
+    fn sound_from(&self, query: &str, patience: Duration) -> Result<Option<Piece>, String> {
+        let what = format!("GET /api/stream?{query}");
+        let (status, body) = self.ask(&what, &[], patience)?;
         if status == 404 {
             return Ok(None);
         }

@@ -7,11 +7,12 @@
 //! DLNA ones want their own headers saying it's a stream.
 
 use crate::locks::LockExt;
+use std::collections::HashMap;
 use std::io::Write;
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 
@@ -24,6 +25,9 @@ const BACKLOG: usize = 100;
 /// Renderers on the stream at once: every room of a house, with room
 /// to spare for one reconnecting before its old connection drops.
 const MAX_LISTENERS: usize = 16;
+/// Of those from one address: some renderers look at the stream before
+/// they play it, but one device doesn't get to take every place.
+const PER_ADDRESS: usize = 4;
 
 /// A block of the stream, shared by every listener.
 type Block = Arc<[u8]>;
@@ -32,6 +36,8 @@ type Listeners = Arc<Mutex<Vec<Sender<Block>>>>;
 
 pub(super) struct Broadcast {
     clients: Listeners,
+    /// When a block last had someone to go to. None before the first.
+    heard: Mutex<Option<Instant>>,
     /// Until it's closed.
     serving: Mutex<Option<Serving>>,
 }
@@ -43,36 +49,93 @@ impl Broadcast {
         let port = listener.local_addr()?.port();
         let clients: Listeners = Arc::default();
         let (c2, s2) = (clients.clone(), stop.clone());
+        let places = Places::default();
         let serving = http_server::serve(
             listener,
             stop,
             MAX_LISTENERS,
             "patina-cast-http",
-            move |sock, ip| {
+            move |mut sock, ip| {
+                let Some(_place) = places.take(ip) else {
+                    let _ = sock.write_all(BUSY);
+                    return;
+                };
                 log::info!("cast: {ip} connected for the stream");
                 serve(sock, &c2, &s2);
             },
         )?;
         let serving = Mutex::new(Some(serving));
-        Ok((Broadcast { clients, serving }, port))
+        let heard = Mutex::new(None);
+        let b = Broadcast {
+            clients,
+            heard,
+            serving,
+        };
+        Ok((b, port))
     }
 
     /// Hand a block to everyone listening. A listener too far behind
     /// misses it rather than holding the others up.
     pub(super) fn send(&self, pcm: &[u8]) {
         let block: Block = Arc::from(pcm);
-        self.clients.locked().retain(|c| {
+        let mut clients = self.clients.locked();
+        clients.retain(|c| {
             !matches!(
                 c.try_send(block.clone()),
                 Err(TrySendError::Disconnected(_))
             )
         });
+        if !clients.is_empty() {
+            *self.heard.locked() = Some(Instant::now());
+        }
+    }
+
+    /// How long nobody has been listening, once someone has.
+    pub(super) fn unheard_for(&self) -> Option<Duration> {
+        self.heard.locked().map(|t| t.elapsed())
     }
 
     pub(super) fn close(&self) {
         drop(self.serving.locked().take());
         // Dropping the senders ends each client's loop.
         self.clients.locked().clear();
+    }
+}
+
+const BUSY: &[u8] =
+    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+/// How many connections each address has.
+#[derive(Default)]
+struct Places(Mutex<HashMap<IpAddr, usize>>);
+
+/// One of them, given up when dropped.
+struct Place<'a> {
+    of: &'a Places,
+    ip: IpAddr,
+}
+
+impl Places {
+    fn take(&self, ip: IpAddr) -> Option<Place<'_>> {
+        let mut g = self.0.locked();
+        let n = g.entry(ip).or_default();
+        if *n >= PER_ADDRESS {
+            return None;
+        }
+        *n += 1;
+        Some(Place { of: self, ip })
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let mut g = self.of.0.locked();
+        if let Some(n) = g.get_mut(&self.ip) {
+            *n -= 1;
+            if *n == 0 {
+                g.remove(&self.ip);
+            }
+        }
     }
 }
 
@@ -95,7 +158,9 @@ pub(super) fn wav_header() -> [u8; 44] {
     h[32..34].copy_from_slice(&block.to_le_bytes());
     h[34..36].copy_from_slice(&bits.to_le_bytes());
     h[36..40].copy_from_slice(b"data");
-    h[40..44].copy_from_slice(&(u32::MAX - 36).to_le_bytes());
+    // Anything less is taken for a length, and a renderer stops there:
+    // six hours in.
+    h[40..44].copy_from_slice(&u32::MAX.to_le_bytes());
     h
 }
 
@@ -154,6 +219,46 @@ mod tests {
         assert_eq!(u32::from_le_bytes([h[24], h[25], h[26], h[27]]), 48_000);
         assert_eq!(u32::from_le_bytes([h[28], h[29], h[30], h[31]]), 192_000);
         assert_eq!(u16::from_le_bytes([h[34], h[35]]), 16);
+        // The one size that says it isn't known.
+        assert_eq!(&h[4..8], &[0xff; 4]);
+        assert_eq!(&h[40..44], &[0xff; 4]);
+    }
+
+    #[test]
+    fn one_address_leaves_places_for_the_others() {
+        let p = Places::default();
+        let (a, b) = ([10, 0, 0, 1].into(), [10, 0, 0, 2].into());
+        let mut held: Vec<_> = (0..PER_ADDRESS).map(|_| p.take(a).unwrap()).collect();
+        assert!(p.take(a).is_none());
+        assert!(p.take(b).is_some());
+        held.pop();
+        assert!(p.take(a).is_some());
+        drop(held);
+        assert!(p.0.locked().is_empty());
+    }
+
+    #[test]
+    fn it_knows_when_the_listener_has_gone() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (b, port) = Broadcast::start(stop).unwrap();
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let until = Instant::now() + Duration::from_secs(10);
+            while !done() {
+                assert!(Instant::now() < until, "never {what}");
+                b.send(&[0; 3840]);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // Nobody yet: still on its way, which isn't gone.
+        b.send(&[0; 4]);
+        assert_eq!(b.unheard_for(), None);
+        let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        sock.write_all(b"GET /stream.wav HTTP/1.1\r\n\r\n").unwrap();
+        wait("listened", &|| b.unheard_for().is_some());
+        drop(sock);
+        let gone = Duration::from_millis(300);
+        wait("gone", &|| b.unheard_for().is_some_and(|t| t > gone));
+        b.close();
     }
 
     #[test]

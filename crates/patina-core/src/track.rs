@@ -2,6 +2,8 @@
 //! format badge says. Library-grade tag reading (lofty, ReplayGain fields)
 //! arrives with the library index; for now FFmpeg's metadata is enough.
 
+use std::collections::HashSet;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -268,7 +270,7 @@ pub fn expand_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
     for p in paths {
         if p.is_dir() {
             let mut found = Vec::new();
-            walk(p, &mut found);
+            walk(p, &mut HashSet::new(), &mut found);
             found.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
             out.extend(found);
         } else if p.is_file() {
@@ -278,14 +280,20 @@ pub fn expand_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+/// `been` is the folders seen so far, by disk and inode: a symlink to one
+/// further up would go round and round.
+fn walk(dir: &Path, been: &mut HashSet<(u64, u64)>, out: &mut Vec<PathBuf>) {
+    let new = std::fs::metadata(dir).is_ok_and(|m| been.insert((m.dev(), m.ino())));
+    if !new {
+        return;
+    }
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     for e in rd.flatten() {
         let path = e.path();
         if path.is_dir() {
-            walk(&path, out);
+            walk(&path, been, out);
         } else if is_audio_file(&path) {
             out.push(path);
         }
@@ -362,5 +370,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(o.badge(), "Opus 192");
+    }
+
+    #[test]
+    fn a_link_to_the_folder_above_isnt_followed_round() {
+        let d = tempfile::tempdir().unwrap();
+        let album = d.path().join("album");
+        std::fs::create_dir(&album).unwrap();
+        std::fs::write(album.join("1.flac"), "").unwrap();
+        std::os::unix::fs::symlink("..", album.join("up")).unwrap();
+        let all = expand_paths(&[d.path().to_path_buf()]);
+        assert_eq!(all, [album.join("1.flac")]);
     }
 }

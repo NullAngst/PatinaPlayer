@@ -618,10 +618,15 @@ pub(super) fn age(v: &str) -> Option<i64> {
     Some((n * mul).round() as i64)
 }
 
-/// A date, "2024-01-31" or "2024-01" or "2024", as the Unix time its day
-/// starts, in local time.
+/// A date, "2024-01-31" or "2024-01" or "2024", as the Unix time it starts,
+/// in local time.
 pub(super) fn date(v: &str) -> Option<i64> {
-    use chrono::{Local, NaiveDate, TimeZone};
+    period(v).map(|(from, _)| from)
+}
+
+/// The Unix times that day, month or year starts, and the next one.
+pub(super) fn period(v: &str) -> Option<(i64, i64)> {
+    use chrono::{Days, Local, Months, NaiveDate, TimeZone};
     let parts: Vec<&str> = v.split('-').collect();
     if parts
         .iter()
@@ -635,11 +640,17 @@ pub(super) fn date(v: &str) -> Option<i64> {
         [y, m, d] => (y.parse().ok()?, m.parse().ok()?, d.parse().ok()?),
         _ => return None,
     };
-    let day = NaiveDate::from_ymd_opt(y, m, d)?;
-    Local
-        .from_local_datetime(&day.and_hms_opt(0, 0, 0)?)
-        .earliest()
-        .map(|t| t.timestamp())
+    let from = NaiveDate::from_ymd_opt(y, m, d)?;
+    let to = match parts.len() {
+        1 => from.checked_add_months(Months::new(12)),
+        2 => from.checked_add_months(Months::new(1)),
+        _ => from.checked_add_days(Days::new(1)),
+    }?;
+    let starts = |day: NaiveDate| {
+        let midnight = day.and_hms_opt(0, 0, 0)?;
+        Some(Local.from_local_datetime(&midnight).earliest()?.timestamp())
+    };
+    Some((starts(from)?, starts(to)?))
 }
 
 pub(super) fn truth(v: &str) -> Option<bool> {

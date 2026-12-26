@@ -12,7 +12,7 @@ pub mod scope;
 
 use crate::locks::LockExt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Seconds of decoded audio the ring holds ahead of the output.
 /// Big enough that opening the next local file never starves the output.
@@ -69,6 +69,8 @@ impl AtomicF64 {
 pub struct Shared {
     /// Linear volume gain applied in the render callback.
     pub volume: Arc<AtomicF64>,
+    /// And on top of that, how loud another player wants its sound here.
+    pub gain: AtomicF64,
     /// True while the user wants sound. False ramps the output down to
     /// silence and then stops pulling from the ring.
     pub playing: AtomicBool,
@@ -92,6 +94,9 @@ pub struct Shared {
     /// Set by the core before it sends the decoder a command, so a network
     /// read stuck waiting gives up and the command is seen at once.
     pub abort_io: Arc<AtomicBool>,
+    /// Commands sent that the decoder hasn't taken up. Counted before
+    /// `abort_io` is set.
+    pub commands: AtomicUsize,
     /// Podcast playback speed (pitch kept) and silence trimming. Read by
     /// the decoder whenever it opens a podcast episode.
     pub podcast_tempo: AtomicF64,
@@ -138,6 +143,7 @@ impl Default for Shared {
     fn default() -> Self {
         Self {
             volume: Arc::new(AtomicF64::new(1.0)),
+            gain: AtomicF64::new(1.0),
             playing: AtomicBool::new(false),
             fade_ms: AtomicU32::new(100),
             silent: AtomicBool::new(true),
@@ -148,6 +154,7 @@ impl Default for Shared {
             drained: AtomicBool::new(false),
             underrun: AtomicBool::new(false),
             abort_io: Arc::new(AtomicBool::new(false)),
+            commands: AtomicUsize::new(0),
             podcast_tempo: AtomicF64::new(1.0),
             podcast_trim: AtomicBool::new(false),
             bit_perfect: AtomicU8::new(0),

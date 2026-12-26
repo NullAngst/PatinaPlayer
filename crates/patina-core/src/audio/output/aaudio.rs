@@ -20,7 +20,10 @@ use ndk::audio::{
     AudioSharingMode, AudioStream, AudioStreamBuilder, AudioUsage,
 };
 
-use super::exclusive::{ExclusiveInfo, HwDevice, Refused, Sample, candidates, describe, encode};
+use super::exclusive::{
+    ExclusiveInfo, HwDevice, Refused, Sample, candidates, describe, encode, find_saved,
+    find_saved_dac,
+};
 use super::{OutDevice, Output, OutputConfig, OutputError};
 use crate::audio::render::Renderer;
 use crate::audio::{Depth, SharedRef};
@@ -56,26 +59,27 @@ pub fn set_bit_perfect_hook(hook: BitPerfectHook) {
     *HOOK.locked() = Some(hook);
 }
 
-/// Devices for the Device setting. The ids are AAudio device ids.
+/// Devices for the Device setting, by name: Android hands a device a new id
+/// each time it's plugged in.
 pub fn list_outputs() -> Vec<OutDevice> {
     DEVICES
         .locked()
         .iter()
         .map(|d| OutDevice {
-            id: d.id.to_string(),
+            id: d.name.clone(),
             label: d.name.clone(),
         })
         .collect()
 }
 
-/// USB DACs, for the bit-perfect device setting: `usb:<id>`.
+/// USB DACs, for the bit-perfect device setting: `usb:<name>`.
 pub fn list_devices() -> Vec<HwDevice> {
     DEVICES
         .locked()
         .iter()
         .filter(|d| d.usb)
         .map(|d| HwDevice {
-            id: format!("usb:{}", d.id),
+            id: format!("usb:{}", d.name),
             name: d.name.clone(),
         })
         .collect()
@@ -122,7 +126,12 @@ impl AAudioOutput {
             .usage(AudioUsage::Media)
             .content_type(AudioContentType::Music)
             .buffer_capacity_in_frames((sf.rate as u64 * cfg.buffer_ms as u64 / 1000) as i32);
-        let device = cfg.device.as_deref().and_then(|d| d.parse::<i32>().ok());
+        // One that isn't there now: whatever Android plays on.
+        let device = cfg.device.as_deref().and_then(|saved| {
+            let devices = DEVICES.locked();
+            let known: Vec<_> = devices.iter().map(|d| (d.id, d.name.as_str())).collect();
+            find_saved(saved, &known)
+        });
         if let Some(id) = device {
             b = b.device_id(id);
         }
@@ -230,16 +239,16 @@ impl ExclusiveOutput {
         let refuse = |why: String, r: Renderer| -> Refused { Box::new((why, r)) };
         let dev = {
             let devices = DEVICES.locked();
-            let wanted = cfg
-                .bit_perfect_device
-                .as_deref()
-                .and_then(|d| d.strip_prefix("usb:"))
-                .and_then(|d| d.parse::<i32>().ok());
-            devices
+            let dacs: Vec<_> = devices
                 .iter()
                 .filter(|d| d.usb)
-                .find(|d| wanted.is_none_or(|w| w == d.id))
-                .cloned()
+                .map(|d| (d.id, d.name.as_str()))
+                .collect();
+            let id = match cfg.bit_perfect_device.as_deref() {
+                Some(saved) => find_saved_dac(saved, &dacs),
+                None => dacs.first().map(|d| d.0),
+            };
+            devices.iter().find(|d| Some(d.id) == id).cloned()
         };
         let Some(dev) = dev else {
             return Err(refuse("no USB DAC is connected".into(), renderer));

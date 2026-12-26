@@ -355,6 +355,31 @@ fn order_of(p: &AmpParams) -> [Option<Kind>; MAX_UNITS] {
     o
 }
 
+/// `new` with what's still to glide out of `old` left where it was: right
+/// after the device it followed. There's a slot for every kind, so it
+/// always fits. No allocating here either.
+fn with_leaving(
+    old: &[Option<Kind>; MAX_UNITS],
+    new: &[Option<Kind>; MAX_UNITS],
+    leaving: impl Fn(Kind) -> bool,
+) -> [Option<Kind>; MAX_UNITS] {
+    let mut out = *new;
+    for (i, k) in old.iter().enumerate() {
+        let Some(k) = k.filter(|k| !new.contains(&Some(*k)) && leaving(*k)) else {
+            continue;
+        };
+        let after = old[..i]
+            .iter()
+            .rev()
+            .flatten()
+            .find_map(|b| out.iter().position(|o| *o == Some(*b)));
+        let at = after.map_or(0, |n| n + 1);
+        out[at..].rotate_right(1);
+        out[at] = Some(k);
+    }
+    out
+}
+
 /// Whether the devices in both orders come in a different sequence.
 /// Runs on the output thread, so no allocating: fixed arrays.
 fn reordered(old: &[Option<Kind>; MAX_UNITS], new: &[Option<Kind>; MAX_UNITS]) -> bool {
@@ -459,7 +484,7 @@ impl AmpRt {
         }
         // Devices added or removed come and go on their own glides; only
         // a change in the order of the ones that stay waits for a glide out.
-        let order = order_of(p);
+        let order = with_leaving(&self.order, &order_of(p), |k| self.devices.is_active(k));
         if self.mix > 0.0 && reordered(&self.order, &order) {
             self.pending_order = true;
         } else if !self.pending_order {
@@ -520,7 +545,9 @@ impl AmpRt {
                 // A new order alone keeps every device's memory, so they
                 // come back in without a start-up transient.
                 self.pending_order = false;
-                self.order = order_of(&self.params);
+                self.order = with_leaving(&self.order, &order_of(&self.params), |k| {
+                    self.devices.is_active(k)
+                });
                 let p = self.params;
                 self.set(&p);
             } else {
@@ -611,6 +638,56 @@ mod tests {
             im += s * a.sin();
         }
         2.0 * (re * re + im * im).sqrt() / l.len() as f64
+    }
+
+    /// A device taken out goes the way one switched off does, and starts
+    /// clean when it's put back.
+    #[test]
+    fn taking_a_device_out_and_putting_it_back_glides() {
+        let rate = 48000;
+        let mut comp = Unit::new(Kind::Compressor);
+        comp.trim_out = 12.0;
+        let console = Unit::new(Kind::Console);
+        let mut amp = AmpRt::new(2, rate);
+        amp.set(&stack(&[comp, console]));
+        amp.reset();
+        let mut x = sine(100.0, 0.05, rate, 0.75);
+        let third = x.len() / 6 * 2;
+        for (i, part) in x.chunks_mut(third).enumerate() {
+            if i > 0 {
+                let all = [comp, console];
+                amp.set(&stack(if i == 1 { &all[1..] } else { &all }));
+            }
+            for c in part.chunks_mut(512) {
+                amp.process(c);
+            }
+            assert_eq!(amp.devices.is_active(Kind::Compressor), i != 1);
+        }
+        let left: Vec<f64> = x.chunks(2).map(|f| f[0]).collect();
+        let jump = left[2400..]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f64::max);
+        // A 100 Hz tone moves by 1.3% of its height a sample.
+        assert!(jump < 0.2 * 0.02, "a step of {jump}");
+    }
+
+    #[test]
+    fn what_leaves_keeps_its_place() {
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| Some(Kind::ALL[i]));
+        let row = |k: &[Option<Kind>]| {
+            let mut o = [None; MAX_UNITS];
+            o[..k.len()].copy_from_slice(k);
+            o
+        };
+        let old = row(&[a, b, c]);
+        assert_eq!(with_leaving(&old, &row(&[a, c]), |_| true), old);
+        assert_eq!(with_leaving(&old, &row(&[c]), |_| true), old);
+        assert_eq!(
+            with_leaving(&old, &row(&[b, d]), |k| Some(k) == a),
+            row(&[a, b, d])
+        );
+        assert_eq!(with_leaving(&old, &row(&[d]), |_| false), row(&[d]));
     }
 
     /// Swapping two devices while music plays glides out to the dry

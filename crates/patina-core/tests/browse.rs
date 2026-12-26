@@ -8,7 +8,8 @@ use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
 use patina_core::browse::{
-    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, Source, Startup,
+    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, SideEntry, Source,
+    Startup,
 };
 use patina_core::config::Config;
 use patina_core::library::Library;
@@ -881,4 +882,96 @@ fn folders_to_leave_out_are_kept_in_the_config() {
     let kept = Config::load_from(&b.config_path).unwrap().library.leave_out;
     assert_eq!(kept.len(), 3);
     assert!(kept[2].ends_with("Other"), "{kept:?}");
+}
+
+/// Playlist "Mix" with `titles` in it, opened.
+fn open_mix(b: &mut Browser, titles: &[&str]) {
+    let lib = b.lib.as_mut().unwrap();
+    let id = lib.create_playlist("Mix").unwrap();
+    let songs = lib
+        .songs(patina_core::library::SongSort::Title, false)
+        .unwrap();
+    let uri = |t: &&str| songs.iter().find(|s| s.title == **t).unwrap().uri();
+    let uris: Vec<_> = titles.iter().map(uri).collect();
+    lib.set_playlist_items(id, &uris).unwrap();
+    b.switch(Section::Playlists);
+    let i = index_of(b, |it| matches!(it, Item::Playlist(p) if p.name == "Mix"));
+    b.select(i);
+    b.activate();
+    assert_eq!(items(b).len(), titles.len());
+}
+
+#[test]
+fn the_second_copy_of_a_song_plays_from_there() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    let songs = ["Other Thing", "Bleach Song 1", "Other Thing"];
+    open_mix(&mut b, &songs);
+    b.select(2);
+    b.activate();
+    wait_queue(&b, "a song", |q| q.current().is_some());
+    let q = b.player.queue();
+    assert_eq!(q.len(), 3);
+    assert_eq!(q.current().and_then(|id| q.position(id)), Some(2));
+}
+
+#[test]
+fn undoing_from_another_section_leaves_that_one_alone() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    open_mix(&mut b, &["Bleach Song 1", "Bleach Song 2", "Other Thing"]);
+    b.select(0);
+    b.edit_playlist(true, 0);
+    assert_eq!(items(&b).len(), 2);
+    b.switch(Section::Songs);
+    b.select(2);
+    b.undo();
+    assert_eq!(b.level().unwrap().selected, 2);
+    b.switch(Section::Playlists);
+    assert_eq!(items(&b).len(), 3, "the open playlist has it back");
+    // And the next change is made from that.
+    b.select(2);
+    b.edit_playlist(true, 0);
+    let mix = b.playlists().into_iter().find(|p| p.name == "Mix").unwrap();
+    assert_eq!(mix.items, 2);
+}
+
+#[test]
+fn the_sidebar_stays_where_it_was_when_its_made_again() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.switch(Section::Songs);
+    let is_folder = |e: &SideEntry| matches!(e, SideEntry::Source { .. });
+    let i = b.sidebar.iter().position(is_folder).unwrap();
+    b.activate_sidebar(i);
+    b.rebuild_sidebar();
+    assert!(is_folder(&b.sidebar[b.sidebar_sel]));
+}
+
+#[test]
+fn a_range_in_the_queue_starts_at_the_song_it_was_started_on() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.switch(Section::Songs);
+    b.queue_view();
+    wait_queue(&b, "three songs", |q| q.len() == 3);
+    let ids: Vec<_> = (0..3).map(|i| b.player.queue().at(i).unwrap().id).collect();
+    b.toggle_queue_mark(1);
+    b.remove_queue_position(0);
+    wait_queue(&b, "two songs", |q| q.len() == 2);
+    b.mark_queue_range(0);
+    assert!(b.queue_marks.contains(&ids[1]));
+    assert!(!b.queue_marks.contains(&ids[2]), "past the range");
+}
+
+#[test]
+fn another_kind_of_output_starts_on_its_own_device() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    b.config.output.device = Some("a device of another kind".into());
+    b.change_setting(&Key::Backend, Change::Step(1));
+    assert_ne!(b.config.output.backend, Backend::default());
+    assert_eq!(b.config.output.device, None);
+    let kept = Config::load_from(&fx.config).unwrap();
+    assert_eq!(kept.output.device, None);
 }

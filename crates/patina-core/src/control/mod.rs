@@ -146,6 +146,11 @@ struct Order {
     cmd: Cmd,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sync: Option<Sync>,
+    /// How long the controller waits for the answer, in milliseconds. It
+    /// has told the person that nothing came of it by then, so it isn't
+    /// done any more after.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    within: Option<u64>,
 }
 
 /// Which picture to fetch: a song's, a folder's or an artist's.
@@ -205,12 +210,13 @@ mod tests {
                 q: "björk".to_string(),
             },
             sync: Some(Sync::default()),
+            within: Some(3000),
         };
         let s = serde_json::to_string(&o).unwrap();
         assert!(s.starts_with(r#"{"cmd":"set_search","q":"björk""#), "{s}");
         let o: Order = serde_json::from_str(&s).unwrap();
         assert!(matches!(o.cmd, Cmd::SetSearch { q } if q == "björk"));
-        assert!(o.sync.is_some());
+        assert!(o.sync.is_some() && o.within == Some(3000));
     }
 
     #[test]

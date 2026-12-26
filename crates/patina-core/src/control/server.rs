@@ -6,7 +6,7 @@ use std::net::{IpAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use serde::Serialize;
@@ -22,7 +22,7 @@ use super::{
 };
 use crate::audio::scope::Scope;
 use crate::browse::covers::CoverTarget;
-use crate::cast::{Kind, Target};
+use crate::cast::{Kind, Target, controller};
 use crate::http_server::{self, Conn, DEADLINE, Request, Serving};
 use crate::locks::LockExt;
 use crate::player::Player;
@@ -34,6 +34,8 @@ pub struct Ask {
     pub sync: Option<(Sync, Sender<Reply>)>,
     /// The controller that asks, by its id.
     pub from: String,
+    /// Not to be done after this: whoever asked has given up on it.
+    pub until: Option<Instant>,
 }
 
 /// Rouses the app when there's something for it in [`App::asks`]. A front
@@ -132,12 +134,19 @@ impl Controlled {
     }
 
     /// The same, and wait for its answer.
-    fn ask(&self, cmd: Option<Cmd>, sync: Sync, from: String) -> Option<Reply> {
+    fn ask(
+        &self,
+        cmd: Option<Cmd>,
+        sync: Sync,
+        from: String,
+        until: Option<Instant>,
+    ) -> Option<Reply> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.tell(Ask {
             cmd,
             sync: Some((sync, tx)),
             from,
+            until,
         });
         rx.recv_timeout(ANSWER).ok()
     }
@@ -359,13 +368,22 @@ fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
                         if conn.body(&mut req, max).is_none() {
                             return;
                         }
-                        let answer = unseal(std::mem::take(&mut req.body), &id, &keys, proved, ctx);
-                        // Only for one that could be read: anyone can say
-                        // whose it is.
-                        if answer.is_ok() && line.is_none() {
-                            line = ctx.door.pick_up(&id);
+                        let body = std::mem::take(&mut req.body);
+                        match unseal(body, &id, &keys, proved, ctx) {
+                            Ok((n, said)) => {
+                                // Only for one that could be read: anyone
+                                // can say whose it is. And before what it
+                                // asks for, which can take seconds: its
+                                // last connection may close meanwhile.
+                                drop(stranger.take());
+                                line = line.or_else(|| ctx.door.pick_up(&id));
+                                let answer = answer(n, said, &id, &keys, ctx);
+                                // Or it said who it is just now.
+                                line = line.or_else(|| ctx.door.pick_up(&id));
+                                answer
+                            }
+                            Err(no) => Err(no),
                         }
-                        answer
                     }
                 }
             }
@@ -378,7 +396,6 @@ fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
         let stay = answer.is_ok();
         if stay && req.path == "/api/sealed" {
             patience = IDLE;
-            drop(stranger.take());
         }
         let (status, kind, body) = answer.unwrap_or_else(|no| no);
         if !http_server::respond_and_stay(&sock, &req, stay, status, kind, &body) {
@@ -403,14 +420,14 @@ fn pair(req: &Request, ip: IpAddr, ctx: &ServerCtx) -> Result<Answer, Answer> {
     }))
 }
 
-/// Do what an encrypted message asks, and encrypt the answer.
+/// What an encrypted message says, and its number.
 fn unseal(
     body: Vec<u8>,
     id: &str,
     keys: &Keys,
     proved: bool,
     ctx: &ServerCtx,
-) -> Result<Answer, Answer> {
+) -> Result<(u64, Vec<u8>), Answer> {
     let Some((n, said)) = keys.hear(body) else {
         if proved {
             // Changed on the way, or sent a second time. Whoever paired is
@@ -422,6 +439,11 @@ fn unseal(
         return Err(text("401 Unauthorized", WRONG_CODE));
     };
     ctx.door.proved(id);
+    Ok((n, said))
+}
+
+/// Do what message `n` asks, and encrypt the answer.
+fn answer(n: u64, said: Vec<u8>, id: &str, keys: &Keys, ctx: &ServerCtx) -> Result<Answer, Answer> {
     let (status, kind, body) = match unpack_request(said) {
         Some(req) => route(req, id, ctx),
         None => text("400 Bad Request", ""),
@@ -519,11 +541,11 @@ fn control(req: &Request, id: &str, ctx: &ServerCtx, here: &Controlled) -> Answe
             json(&serde_json::json!({ "ok": true }))
         }
         ("POST", "/api/state") => match serde_json::from_slice::<Sync>(&req.body) {
-            Ok(sync) => reply(here.ask(None, sync, from())),
+            Ok(sync) => reply(here.ask(None, sync, from(), None)),
             Err(e) => bad(e),
         },
         ("POST", "/api/cmd") => {
-            let Order { cmd, sync } = match serde_json::from_slice(&req.body) {
+            let Order { cmd, sync, within } = match serde_json::from_slice(&req.body) {
                 Ok(o) => o,
                 Err(e) => return bad(e),
             };
@@ -537,13 +559,16 @@ fn control(req: &Request, id: &str, ctx: &ServerCtx, here: &Controlled) -> Answe
                 None => Some(cmd),
             };
             if let Some(sync) = sync {
-                return reply(here.ask(cmd, sync, from()));
+                let within = within.map(Duration::from_millis);
+                let until = within.and_then(|t| Instant::now().checked_add(t));
+                return reply(here.ask(cmd, sync, from(), until));
             }
             if cmd.is_some() {
                 here.tell(Ask {
                     cmd,
                     sync: None,
                     from: from(),
+                    until: None,
                 });
             }
             json(&serde_json::json!({ "ok": true }))
@@ -562,9 +587,14 @@ fn control(req: &Request, id: &str, ctx: &ServerCtx, here: &Controlled) -> Answe
         ("GET", "/api/scope") => ("200 OK", SEALED, sound(req, here.player.scope())),
         ("GET", "/api/stream") => {
             let (from, frames) = (number(req, "from"), number(req, "frames"));
+            let how = controller::Ask::read(|name| number(req, name));
             let piece = ctx.door.who(id).and_then(|who| {
                 let outlet = here.player.outlet();
-                outlet.take(&who, from, frames as usize, &ctx.stop)
+                let piece = outlet.take(&who, from, frames as usize, how, &ctx.stop);
+                // It was here all along: that can have taken a while, and
+                // a phone in a pocket asks for nothing else.
+                ctx.door.still_here(&who);
+                piece
             });
             match piece {
                 Some(p) => ("200 OK", "audio/pcm", p.to_bytes()),

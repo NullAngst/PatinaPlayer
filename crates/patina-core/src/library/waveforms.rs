@@ -22,7 +22,14 @@ impl Library {
             .optional()?;
         let now = || file_size(&info.path).map(|s| s as i64);
         Ok(row
-            .filter(|(_, size)| info.remote.is_some() || size.is_none() || *size == now())
+            .filter(|(points, size)| {
+                info.remote.is_some()
+                    || match size {
+                        Some(_) => *size == now(),
+                        // Nothing, of a file that wasn't there at the time.
+                        None => !points.is_empty(),
+                    }
+            })
             .map(|(points, _)| points))
     }
 

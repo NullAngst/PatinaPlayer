@@ -243,19 +243,17 @@ impl Browser {
         if !self.queue_marks.remove(&id) {
             self.queue_marks.insert(id);
         }
-        self.queue_anchor = Some(pos);
+        self.queue_anchor = Some(id);
         self.touch();
     }
 
     pub fn mark_queue_range(&mut self, pos: usize) {
-        let from = self.queue_anchor.unwrap_or(pos);
-        let (a, b) = if from <= pos {
-            (from, pos)
-        } else {
-            (pos, from)
-        };
         let ids: Vec<u64> = {
             let q = self.player.queue();
+            // By which song it was: the queue moves on in the meantime.
+            let from = self.queue_anchor.and_then(|id| q.position(id));
+            let from = from.unwrap_or(pos);
+            let (a, b) = (from.min(pos), from.max(pos));
             (a..=b).filter_map(|i| q.at(i).map(|e| e.id)).collect()
         };
         self.queue_marks.extend(ids);

@@ -171,15 +171,28 @@ impl Worker {
                 }
             }
         }
-        if self.active.is_none()
-            && let Some((k, kind)) = wants.first().cloned()
-            && let Err(e) = self.start(k.clone(), kind)
-        {
-            self.fail(&k, e.to_string());
-            // Try the next one rather than wait for a tick.
-            return self.plan();
+        if self.active.is_none() {
+            self.start_first(wants);
         }
         self.publish();
+    }
+
+    /// Start the first of these that will.
+    fn start_first(&mut self, wants: Vec<(JobKey, JobKind)>) {
+        for (k, kind) in wants {
+            // Nobody to ask for it. It keeps its place for when the server
+            // is back, which isn't a failure.
+            if let JobKey::Song(s) = &k
+                && !self.stopping.contains_key(&k)
+                && registry().client(&s.server).is_err()
+            {
+                continue;
+            }
+            match self.start(k.clone(), kind) {
+                Ok(()) => return,
+                Err(e) => self.fail(&k, e.to_string()),
+            }
+        }
     }
 
     pub(super) fn fail(&mut self, k: &JobKey, error: String) {

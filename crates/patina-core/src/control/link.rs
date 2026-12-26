@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, never};
 
+use super::WRONG_CODE;
 use super::name::tidy;
 use super::pace::{AGAIN, EVERY, Pace};
 use super::speaker::Speaker;
-use super::{API, APP, BUSY, Client, Cmd, FULL, Picture, Reply, SHOWN_OUT, Sync, WRONG_CODE};
+use super::{API, APP, BUSY, Client, Cmd, FULL, PLAY_ONLY, Picture, Reply, SHOWN_OUT, Sync};
 use crate::Command;
 use crate::audio::AtomicF64;
 use crate::audio::output::OutputConfig;
@@ -37,6 +38,11 @@ const LONG: Duration = Duration::from_secs(20);
 /// Without an answer for this long, say so, and for the other, give up.
 const TROUBLE: Duration = Duration::from_secs(2);
 pub(crate) const LOST: Duration = Duration::from_secs(12);
+/// How long the output here may refuse the sound: another app has it for a
+/// moment, or headphones are changing over.
+const REFUSES: Duration = Duration::from_secs(5);
+/// Between two tries for sound, at the most.
+const SELDOM: Duration = Duration::from_secs(2);
 
 /// A player that answered, and the first of what it said.
 pub struct Connected {
@@ -55,6 +61,16 @@ struct Health {
     trouble: Option<String>,
     /// It's over, and why.
     lost: Option<String>,
+    /// Sound from there got here, whatever became of the rest.
+    sound: Option<Instant>,
+}
+
+impl Health {
+    /// It has been failing for long enough not to try once more while a
+    /// window waits.
+    fn is_bad(&self) -> bool {
+        self.failing.is_some_and(|t| t.elapsed() >= TROUBLE)
+    }
 }
 
 /// The line to the player being controlled.
@@ -67,6 +83,8 @@ pub struct Link {
     /// Answers for the copy to take in.
     inbox: Mutex<Vec<(Reply, Instant)>>,
     commands: Mutex<Option<Receiver<Command>>>,
+    /// Commands that didn't get there, for the next try.
+    unsent: Mutex<Vec<Cmd>>,
     pace: Mutex<Pace>,
     /// The pace has changed.
     kick: (Sender<()>, Receiver<()>),
@@ -115,6 +133,7 @@ pub fn connect(addr: &str, code: &str, name: &str) -> Result<Connected, String> 
             now: Mutex::default(),
             inbox: Mutex::default(),
             commands: Mutex::default(),
+            unsent: Mutex::default(),
             pace: Mutex::default(),
             kick: bounded(1),
             health: Mutex::default(),
@@ -195,18 +214,17 @@ impl Link {
 
     /// Do `cmd`, and wait for what it gives.
     pub fn send(&self, cmd: Cmd, sync: Sync) -> Result<Reply, String> {
-        if self.health.locked().failing.is_some() {
+        if self.health.locked().is_bad() {
             return Err(self.no_answer());
         }
         let client = self.client();
+        let asked = Instant::now();
         let until = Instant::now() + PATIENCE;
         let left = || until.saturating_duration_since(Instant::now());
         // In the order they were asked for.
         let waiting = self.commands.locked().clone();
-        let r = waiting
-            .iter()
-            .flat_map(gather)
-            .try_for_each(|c| client.send_within(&c, left()))
+        let r = self
+            .pass_on(&client, waiting.as_ref(), left)
             .and_then(|()| client.sync(Some(cmd), sync, left()));
         match r {
             Ok(r) => {
@@ -217,7 +235,7 @@ impl Link {
                 Ok(r)
             }
             Err(e) => {
-                self.unwell(&client, &e);
+                self.unwell(&client, &e, asked);
                 self.ask_at(Instant::now());
                 log::warn!("remote control: {e}");
                 Err(self.no_answer())
@@ -270,7 +288,8 @@ impl Link {
         *self.health.locked() = Health::default();
     }
 
-    fn unwell(&self, asked_by: &Client, e: &str) {
+    /// Something that `asked_by` asked at `asked` came to nothing.
+    fn unwell(&self, asked_by: &Client, e: &str, asked: Instant) {
         let mut h = self.health.locked();
         if e == WRONG_CODE {
             // Unless it was changed from here a moment ago.
@@ -286,18 +305,20 @@ impl Link {
             ));
             return;
         }
-        if e == FULL || e == SHOWN_OUT {
+        if e == FULL || e == SHOWN_OUT || e == PLAY_ONLY {
             // Out of touch for a while, and another one has its place. Or
             // someone there would rather not.
             h.lost = Some(format!("Can't control {} any more: {e}", self.name()));
             return;
         }
-        let since = *h.failing.get_or_insert_with(Instant::now);
+        let since = *h.failing.get_or_insert(asked);
         if since.elapsed() >= TROUBLE && !h.told {
             h.told = true;
             h.trouble = Some(format!("{}. Trying again…", self.no_answer()));
         }
-        if since.elapsed() >= LOST {
+        // While its sound still comes, it's there, and only busy.
+        let sounds = h.sound.is_some_and(|t| t.elapsed() < LOST);
+        if since.elapsed() >= LOST && !sounds {
             h.lost = Some(format!("Lost {}: {e}", self.name()));
         }
     }
@@ -320,46 +341,71 @@ impl Link {
             if self.stop.load(Ordering::Relaxed) || self.lost().is_some() {
                 return;
             }
-            let mut cmds = Vec::new();
-            for c in first.iter().filter_map(Cmd::of).chain(gather(commands)) {
-                c.queue(&mut cmds);
-            }
-            if cmds.is_empty() && !due {
+            if let Some(c) = first.as_ref().and_then(Cmd::of) {
+                c.queue(&mut self.unsent.locked());
+            } else if !due && commands.is_empty() {
                 continue;
             }
-            let client = self.client();
-            // The last one brings what's new, if the copy here is ready
-            // for that.
-            let last = at.and_then(|_| cmds.pop());
-            let mut r = cmds.iter().try_for_each(|c| client.send(c));
-            if r.is_ok() && at.is_some() {
-                r = self.ask(&client, last);
-            } else if r.is_ok() {
+            let (client, asked) = (self.client(), Instant::now());
+            let did = first.is_some();
+            let mut r = self.pass_on(&client, Some(commands), || NEWS);
+            if r.is_ok() && did {
                 self.pace.locked().done();
+            }
+            if r.is_ok() && at.is_some() {
+                r = self.ask(&client);
             }
             match r {
                 Ok(()) => self.well(),
                 Err(e) => {
-                    self.unwell(&client, &e);
+                    self.unwell(&client, &e, asked);
                     self.ask_at(Instant::now() + AGAIN);
                 }
             }
         }
     }
 
-    /// Ask what's new, having done `cmd` if there is one.
-    fn ask(&self, client: &Client, cmd: Option<Cmd>) -> Result<(), String> {
-        let did = cmd.is_some();
+    /// Send what waits to go, in the order it was asked for. What doesn't
+    /// get there stays for the next try, if it means the same then and did
+    /// no harm if it got there after all: a pause does, one song further
+    /// doesn't. The person hears at once of what's dropped.
+    fn pass_on(
+        &self,
+        client: &Client,
+        commands: Option<&Receiver<Command>>,
+        patience: impl Fn() -> Duration,
+    ) -> Result<(), String> {
+        let mut cmds = std::mem::take(&mut *self.unsent.locked());
+        for c in commands.into_iter().flat_map(gather) {
+            c.queue(&mut cmds);
+        }
+        for at in 0..cmds.len() {
+            let Err(e) = client.send_within(&cmds[at], patience()) else {
+                continue;
+            };
+            let all = cmds.len() - at;
+            let mut keep: Vec<Cmd> = cmds.drain(at..).filter(Cmd::can_repeat).collect();
+            if keep.len() < all {
+                self.health.locked().trouble = Some(self.no_answer());
+            }
+            let mut unsent = self.unsent.locked();
+            // Before what came in meanwhile.
+            for c in std::mem::take(&mut *unsent) {
+                c.queue(&mut keep);
+            }
+            *unsent = keep;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Ask what's new.
+    fn ask(&self, client: &Client) -> Result<(), String> {
         let (sync, more) = self.now.locked().clone();
         let patience = if more { LONG } else { NEWS };
         let asked = Instant::now();
-        let r = client.sync(cmd, sync, patience)?;
-        let mut p = self.pace.locked();
-        p.heard(&r, asked.elapsed());
-        if did {
-            p.done();
-        }
-        drop(p);
+        let r = client.sync(None, sync, patience)?;
+        self.pace.locked().heard(&r, asked.elapsed());
         self.put(r, asked);
         Ok(())
     }
@@ -430,8 +476,9 @@ impl Link {
 
     /// Play what the other player sends for as long as it does.
     fn sound_out(&self, mut out: Speaker) -> Result<(), String> {
-        // Nowhere in particular: from what's playing now.
-        let mut from = u64::MAX;
+        out = out.wherever_it_is();
+        let mut wait = Duration::ZERO;
+        let mut refused: Option<Instant> = None;
         while !self.stop.load(Ordering::Relaxed) && self.lost().is_none() {
             if self.moved.swap(false, Ordering::Relaxed)
                 && let Some(cfg) = self.output.locked().clone()
@@ -441,19 +488,32 @@ impl Link {
             let frames = match out.room() {
                 Ok(frames) => frames,
                 Err(wait) => {
-                    std::thread::sleep(wait);
+                    std::thread::sleep(wait.min(LOOK));
                     continue;
                 }
             };
-            match self.client().stream(from, frames) {
+            match self.client().stream_to(&out, frames) {
                 Ok(Some(p)) => {
-                    from = p.end();
-                    out.play(&p)?;
+                    wait = Duration::ZERO;
+                    self.health.locked().sound = Some(Instant::now());
+                    match out.play(&p) {
+                        Ok(()) => refused = None,
+                        // It's asked for again.
+                        Err(why) => {
+                            if refused.get_or_insert_with(Instant::now).elapsed() >= REFUSES {
+                                return Err(why);
+                            }
+                            std::thread::sleep(AGAIN);
+                        }
+                    }
                 }
                 Ok(None) => break,
                 Err(e) => {
                     log::info!("remote control: no sound: {e}");
-                    std::thread::sleep(AGAIN);
+                    // At once the first time: the connection broke, and a
+                    // new one may do. There's sound left for a few seconds.
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).clamp(AGAIN, SELDOM);
                 }
             }
         }
@@ -488,7 +548,7 @@ impl Link {
     /// Any picture the other player has, `size` pixels square. None if it
     /// has none, an error if it couldn't say. Waits on the network.
     pub fn picture(&self, p: &Picture, size: u32) -> Result<Option<image::RgbaImage>, String> {
-        if self.health.locked().failing.is_some() {
+        if self.health.locked().is_bad() {
             return Err(self.no_answer());
         }
         let Some(b) = self.client().picture(p, size)? else {
