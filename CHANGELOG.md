@@ -2,6 +2,12 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.25 - v4.9.0 - Android windows keep the top of the app in view
+
+* Fixed the top of the app hiding under the window's bar on Android, in desktop mode or any other window. The app starts right under the bar now, and moves back up when it fills the screen again.
+
+Why: The app measured the bars of the whole screen, and a window's own bar, the one with the close button, isn't one of those.
+
 ## 2026.12.25 - README rewritten for people who just want a music player
 
 * Changed the README to start with what PatinaPlayer is good at, with screenshots. It gets more technical the further down you read.

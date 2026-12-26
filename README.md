@@ -76,7 +76,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
-3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-4.8.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
+3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-4.9.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
 4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
@@ -232,7 +232,7 @@ All of these are in Settings, Appearance.
 
 ### On Android
 
-It's the same app as on the desktop, for arm64 phones on Android 9 or later. Your Music folder is in the library from the first start, and you add more with Android's folder picker.
+It's the same app as on the desktop, for arm64 phones and tablets on Android 9 or later. Your Music folder is in the library from the first start, and you add more with Android's folder picker.
 
 - **It plays in the background** with the screen off, with the notification, lock screen controls and Bluetooth buttons. It pauses when headphones come out or a call comes in. When the sound moves to another device on its own (a Bluetooth headset connects or goes away), the song pauses where it was, and Play carries on from there.
 - **Gestures**: swipe up on the bottom bar to open Now Playing, and down anywhere on it to close it. Swipe the cover left or right for the next or previous song. There's a light buzz on a long press, on picking rows and on each letter of the scrubber, following Android's own touch feedback setting.
@@ -251,6 +251,7 @@ It's the same app as on the desktop, for arm64 phones on Android 9 or later. You
 - **The volume** is the phone's media volume: the volume buttons, the app's slider and a player controlling the phone all move the same thing. On Now Playing, the volume button opens a tall slider that's easier to hit with a thumb.
 - **Bit-perfect** to a USB DAC on Android 14 and later, where the phone's maker offers it.
 - **Back** closes what's open first (a dialog, the sidebar, a panel, Now Playing), then goes up a level. At the top, a swipe in from the left edge pulls the sidebar out. From the right, or with the button, it leaves the app with the music playing. Telling the edges apart needs Android 14. On 13 both do what the right one does.
+- **In a window**: on a tablet with desktop or windowed mode, the app starts right under the window's own bar, so the top of it stays in view.
 - **A mouse works too**, USB, Bluetooth or a tablet's touchpad: the wheel scrolls, right-click opens the menu, and a drag drags.
 - **Back up the library** (Settings, Library) saves your play counts, ratings, playlists, smart playlists, listening history and podcast positions to Downloads, Drive or wherever you pick. Passwords and tokens aren't in it.
 - Settings leaves out what doesn't apply on a phone: the Desktop, iPod and Files groups, Sample format and Dither (AAudio always takes float), and Hold on metered connections (that comes from NetworkManager, which Android doesn't have).

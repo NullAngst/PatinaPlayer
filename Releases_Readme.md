@@ -92,8 +92,8 @@ To time indexing on your own collection: `cargo run --release -p patina-core --e
 The Release workflow builds the AppImage, the Flatpak, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v4.8.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
-3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v4.8.0 - Tag editor, ...`), and the notes are everything under that header. Click Publish release.
+2. Under Choose a tag, type a new tag (like `v4.9.0`) and create it there, on `main`. A release moves the middle number up (4.3.0, 4.4.0 ... 4.9.0), and after 4.9.0 comes 5.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v4.9.0 - Android windows keep ...`), and the notes are everything under that header. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
 6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it.
