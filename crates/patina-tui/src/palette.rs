@@ -98,8 +98,8 @@ pub const COMMANDS: &[Cmd] = &[
     c("Save the mix playing (Queue)", "M", 'M', true),
     ctrl("Lyrics", "Ctrl+L", 'l'),
     ctrl("Now Playing", "Ctrl+N", 'n'),
-    ctrl("Play on another device", "Ctrl+T", 't'),
-    ctrl("Control another player", "Ctrl+R", 'r'),
+    ctrl("Play on a device", "Ctrl+T", 't'),
+    ctrl("Control a device", "Ctrl+R", 'r'),
     ctrl("Exit remote control", "Ctrl+X", 'x'),
     ctrl("Undo", "Ctrl+Z", 'z'),
     ctrl("Output device", "Ctrl+O", 'o'),
@@ -185,7 +185,7 @@ mod tests {
         let m = matches("lyrics");
         assert_eq!(m[0].name, "Lyrics");
         let m = matches("play on");
-        assert_eq!(m[0].name, "Play on another device");
+        assert_eq!(m[0].name, "Play on a device");
         assert!(matches("zzzz qqqq").is_empty());
     }
 }

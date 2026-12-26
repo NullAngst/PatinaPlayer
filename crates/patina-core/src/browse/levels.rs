@@ -107,6 +107,7 @@ impl Browser {
                 outputs: &self.outputs,
                 remote_port: self.remote_port(),
                 controllers: &self.controllers,
+                guest: self.guest_name(),
                 snap: self.snap.live.clone(),
                 open_groups: &self.settings_open,
                 filter: &self.settings_filter,

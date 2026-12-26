@@ -274,7 +274,7 @@ export component ListRow inherits Rectangle {
                 changed width => { root.title-cut = self.preferred-width > self.width + 0.5px; }
                 changed text => { root.title-cut = self.preferred-width > self.width + 0.5px; }
                 font-weight: item.playing || item.kind == 15 ? (P.kawaii ? 800 : 600) : 400;
-                color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? P.wave : (item.dim ? P.muted : P.text)));
+                color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? (P.wash ? P.muted : P.wave) : (item.dim ? P.muted : P.text)));
             }
             if item.stars != "": Text {
                 text: item.stars;
@@ -291,7 +291,7 @@ export component ListRow inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
             font-size: Ui.airy ? 14px : 12.5px;
-            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? P.wave : P.muted));
+            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? (P.wash ? P.muted : P.wave) : P.muted));
         }
         if !root.drop-meta && (item.meta != "" || item.kind <= 2) && (!slim || item.kind == 10): Text {
             horizontal-stretch: 2.5;
@@ -301,7 +301,7 @@ export component ListRow inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
             font-size: Ui.airy ? 14px : 12.5px;
-            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? P.wave : P.muted));
+            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? (P.wash ? P.muted : P.wave) : P.muted));
         }
         Text {
             min-width: root.width < 400px ? 44px : 64px;
@@ -537,7 +537,7 @@ export component ListRow inherits Rectangle {
             y: (parent.height - self.height) / 2 + (root.dragging ? root.drag-dy : 0px);
             d: Icons.grip;
             size: 16px;
-            stroke: root.lifted || root.dragging || gta.has-hover ? P.accent-text : P.wave;
+            stroke: root.lifted || root.dragging || gta.has-hover ? P.accent-text : (P.wash ? P.muted : P.wave);
         }
         gta := TouchArea {
             mouse-cursor: Ui.touch ? pointer : grab;

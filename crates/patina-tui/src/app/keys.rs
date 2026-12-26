@@ -217,6 +217,26 @@ impl App {
                 }
                 return;
             }
+            Modal::PickOwnDevice {
+                options,
+                mut selected,
+            } => {
+                match k.code {
+                    KeyCode::Esc => return,
+                    KeyCode::Enter => {
+                        let home = self.home_mut();
+                        home.cast_to(None);
+                        return home.change_setting(&SettingKey::Device, Change::Choose(selected));
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        selected = (selected + 1).min(options.len().saturating_sub(1));
+                    }
+                    _ => {}
+                }
+                self.modal = Modal::PickOwnDevice { options, selected };
+                return;
+            }
             Modal::PickPlayer {
                 rows,
                 mut selected,

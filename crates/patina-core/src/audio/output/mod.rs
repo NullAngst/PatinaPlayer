@@ -346,7 +346,7 @@ fn alsa_outputs() -> Vec<OutDevice> {
 /// Open an output for this renderer's format.
 pub fn open(cfg: &OutputConfig, renderer: Renderer) -> Result<Box<dyn Output>, OutputError> {
     if let Some(t) = &cfg.cast
-        && t.kind == crate::cast::Kind::Controller
+        && t.has_outlet()
     {
         let out = crate::cast::controller::ControllerOutput::start(t, renderer)?;
         return Ok(Box::new(out));

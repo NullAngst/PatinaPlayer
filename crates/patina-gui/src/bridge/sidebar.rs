@@ -44,6 +44,7 @@ impl State {
         // In icons only there are no headings to open them from, so
         // nothing is folded there.
         let icons_only = ui.get_side_folded() && !ui.get_drawer();
+        self.side_icons = icons_only;
         let folded = if icons_only || !self.classic() {
             Vec::new()
         } else {
@@ -228,6 +229,12 @@ impl State {
     /// the view is the one already open: that's how you get the breadcrumbs
     /// back after the page scrolled them away.
     pub(super) fn open_place(&mut self, ui: &AppWindow, i: i32) {
+        match i {
+            places::OTHER_DEVICES => return self.open_remote_menu(ui),
+            places::UP_NEXT => return self.go_tab(ui, 1),
+            places::LYRICS => return self.go_tab(ui, 2),
+            _ => {}
+        }
         match self.side_map.get(i.max(0) as usize).copied() {
             Some(SideTarget::NowPlaying) => ui.set_np_open(true),
             Some(SideTarget::Core(j)) => {

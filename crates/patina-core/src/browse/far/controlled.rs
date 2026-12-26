@@ -6,34 +6,49 @@ use crate::cast::Target;
 use crate::config;
 
 impl Browser {
-    /// Start or stop the remote control server to match the config.
+    /// Start or stop what others come in by, to match the config: for
+    /// controlling this player, for playing on this device, or both.
     pub(in crate::browse) fn apply_remote_control(&mut self) {
-        let want = self.config.remote.enabled && !self.config.remote.code.is_empty();
-        let port = self.config.remote.port;
-        let running = self.remote_server.as_ref().map(|s| s.port());
-        if !want {
+        let r = &self.config.remote;
+        let (control, port) = (r.enabled, r.port);
+        let code = r.code.clone();
+        let play = self.receiver();
+        if !(control || play.is_some()) || code.is_empty() {
             self.remote_server = None;
             return;
         }
-        if running == Some(port) {
-            return;
+        if let Some(s) = &self.remote_server
+            && (s.port() == port || port == 0)
+            && s.controls() == control
+        {
+            return s.set_play(play);
         }
         self.remote_server = None;
-        match crate::control::Server::start(
-            self.player.clone(),
-            port,
-            self.config.remote.player_name(),
-            &self.config.remote.code,
-            crate::control::App {
+        let control = control.then(|| crate::control::Control {
+            player: self.player.clone(),
+            app: crate::control::App {
                 asks: self.remote_asks.0.clone(),
                 waker: self.remote_waker.clone(),
                 library: self.settings_info.db_path.clone(),
                 away: self.away.clone(),
             },
-        ) {
+        });
+        let name = self.config.remote.player_name();
+        match crate::control::Server::start(port, name, &code, control, play) {
             Ok(s) => self.remote_server = Some(s),
-            Err(e) => self.error(format!("Remote control can't listen on port {port}: {e}")),
+            Err(e) => self.error(format!("Other players can't come in on port {port}: {e}")),
         }
+    }
+
+    /// Make up a code, if there's none yet.
+    pub(in crate::browse) fn make_code(&mut self) -> Result<(), String> {
+        if self.config.remote.code.is_empty() {
+            let code = crate::control::new_code();
+            config::set_value(&self.config_path, "remote", "code", code.as_str())
+                .map_err(|e| e.to_string())?;
+            self.config.remote.code = code;
+        }
+        Ok(())
     }
 
     /// A new code for the remote control: whoever had the old one is out.
@@ -50,7 +65,7 @@ impl Browser {
             Some(s) => s.set_code(&code),
             None => self.apply_remote_control(),
         }
-        self.note(format!("The remote control code is now {code}"));
+        self.note(format!("This player's code is now {code}"));
         self.refresh_or_stale(Section::Settings);
     }
 

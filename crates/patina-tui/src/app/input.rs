@@ -245,6 +245,16 @@ impl App {
                     self.b.call_player(&addr, &text, &name);
                 }
             }
+            InputPurpose::PlayAddr => {
+                if !text.is_empty() {
+                    self.ask_play_code(text.clone(), text);
+                }
+            }
+            InputPurpose::PlayCode { addr, name } => {
+                if !text.is_empty() {
+                    self.b.play_on_device(&addr, &text, &name);
+                }
+            }
             InputPurpose::Sleep => {
                 if self.b.set_sleep_text(&text).is_err() {
                     // Keep the box up to fix it; the note says what's wrong.

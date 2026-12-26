@@ -68,6 +68,7 @@ mod playback;
 mod playlist_files;
 mod prompts;
 mod queue_panel;
+mod remote_menu;
 mod row_art;
 mod row_menu;
 mod rows;
@@ -176,6 +177,16 @@ enum Dlg {
     PlayerCode(String, String),
     /// Typing a player's address and code.
     PlayerAddr,
+    /// The remote button's list.
+    Remote(Vec<remote_menu::RemoteRow>),
+    /// Where this device's own sound goes, while the window shows another
+    /// player.
+    Own(Vec<remote_menu::OwnRow>),
+    /// The code of a device to play on, for this device's own player or
+    /// the one on screen.
+    PlayCode(patina_core::cast::Target, bool),
+    /// Typing the address and code of one.
+    PlayAddr,
 }
 
 /// A row of the Play on picker.
@@ -184,7 +195,11 @@ enum CastRow {
     Here,
     To(patina_core::cast::Target),
     Looking,
+    /// A PatinaPlayer, by address.
+    Patina,
     Snapcast,
+    /// Where this device's own sound goes, while another one is controlled.
+    OwnSound,
 }
 
 /// A row of the player picker.
@@ -240,6 +255,10 @@ pub struct State {
     places: Rc<VecModel<Place>>,
     /// The library section last open, for the Library tab.
     library_section: Section,
+    /// The page Up next was opened from, in the library or not.
+    page_before: Section,
+    /// A seek the player may not have done yet: the song, where to, and when.
+    seeking: Option<(Option<patina_core::queue::EntryId>, Duration, Instant)>,
     /// The source menu, and what each row is.
     source_rows: Rc<VecModel<SourceRow>>,
     source_at: Vec<SourceAt>,
@@ -266,6 +285,8 @@ pub struct State {
     /// Whether the sidebar was last drawn with Now Playing open, so it's
     /// redrawn when the page opens or closes from the bottom bar or Esc.
     np_shown: bool,
+    /// Whether the sidebar's rows are those for icons only.
+    side_icons: bool,
     /// Identity of the open level, to scroll back to the top on change.
     level_key: String,
     queue_sel: usize,
@@ -536,6 +557,8 @@ impl State {
             words: Rc::default(),
             places: Rc::default(),
             library_section: Section::Albums,
+            page_before: Section::Albums,
+            seeking: None,
             source_rows: Rc::default(),
             source_at: Vec::new(),
             queue_before: QueuePart::new(queue.clone(), true),
@@ -555,6 +578,7 @@ impl State {
             last_gen: u64::MAX,
             last_queue_ver: u64::MAX,
             np_shown: false,
+            side_icons: false,
             level_key: String::new(),
             queue_sel: 0,
             follow: true,

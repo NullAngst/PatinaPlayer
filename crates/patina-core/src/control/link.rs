@@ -75,6 +75,8 @@ pub struct Link {
     me: Target,
     /// The output here, for playing on it.
     output: Mutex<Option<OutputConfig>>,
+    /// It's another one than the speaker has open.
+    moved: AtomicBool,
     scope: Mutex<Option<Arc<Scope>>>,
     /// The other player plays here.
     sounding: AtomicBool,
@@ -118,6 +120,7 @@ pub fn connect(addr: &str, code: &str, name: &str) -> Result<Connected, String> 
             health: Mutex::default(),
             me,
             output: Mutex::default(),
+            moved: AtomicBool::default(),
             scope: Mutex::default(),
             sounding: AtomicBool::new(false),
             volume: Arc::new(AtomicF64::new(1.0)),
@@ -368,9 +371,10 @@ impl Link {
         &self.me
     }
 
-    /// The output to use when the other player plays here.
+    /// The output to use when the other player plays here, from now on.
     pub fn set_output(&self, cfg: OutputConfig) {
         *self.output.locked() = Some(cfg);
+        self.moved.store(true, Ordering::Relaxed);
     }
 
     /// It could.
@@ -429,6 +433,11 @@ impl Link {
         // Nowhere in particular: from what's playing now.
         let mut from = u64::MAX;
         while !self.stop.load(Ordering::Relaxed) && self.lost().is_none() {
+            if self.moved.swap(false, Ordering::Relaxed)
+                && let Some(cfg) = self.output.locked().clone()
+            {
+                out.set_output(cfg);
+            }
             let frames = match out.room() {
                 Ok(frames) => frames,
                 Err(wait) => {

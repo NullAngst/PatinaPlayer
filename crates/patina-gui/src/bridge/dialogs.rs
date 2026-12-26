@@ -45,7 +45,13 @@ impl State {
                     return;
                 }
             },
-            Dlg::PlayerCode(addr, name) => self.b.call_player(&addr, &t1, &name),
+            Dlg::PlayerCode(addr, name) => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::PlayerCode(addr, name);
+                    return no_code(ui);
+                }
+                self.b.call_player(&addr, &t1, &name);
+            }
             Dlg::PlayerAddr => {
                 if t1.is_empty() {
                     self.dlg = Dlg::PlayerAddr;
@@ -54,6 +60,23 @@ impl State {
                     return;
                 }
                 self.b.call_player(&t1, &t2, &t1);
+            }
+            Dlg::PlayCode(t, own) => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::PlayCode(t, own);
+                    return no_code(ui);
+                }
+                let b = if own { self.home_mut() } else { &mut self.b };
+                b.play_on_device(&t.addr, &t1, &t.name);
+            }
+            Dlg::PlayAddr => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::PlayAddr;
+                    ui.set_dlg_note(ss("Type the other device's address"));
+                    ui.set_dlg_note_warn(true);
+                    return;
+                }
+                self.b.play_on_device(&t1, &t2, &t1);
             }
             Dlg::EqSave => self.b.eq_save_preset(&t1),
             Dlg::AmpSave => self.b.amp_save_preset(&t1),
@@ -185,6 +208,8 @@ impl State {
             | Dlg::Covers
             | Dlg::Cast(_)
             | Dlg::Players(_)
+            | Dlg::Remote(_)
+            | Dlg::Own(_)
             | Dlg::None => {}
         }
         ui.set_dlg_note(SharedString::new());
@@ -211,6 +236,22 @@ impl State {
                 if let Some(r) = rows.get(i).cloned() {
                     self.dlg = Dlg::Cast(rows);
                     return self.cast_pick(ui, r);
+                }
+                ui.set_dialog(0);
+                return;
+            }
+            Dlg::Remote(rows) => {
+                if let Some(&r) = rows.get(i) {
+                    self.dlg = Dlg::Remote(rows);
+                    return self.remote_pick(ui, r);
+                }
+                ui.set_dialog(0);
+                return;
+            }
+            Dlg::Own(rows) => {
+                if let Some(r) = rows.get(i).cloned() {
+                    self.dlg = Dlg::Own(rows);
+                    return self.own_pick(ui, r);
                 }
                 ui.set_dialog(0);
                 return;
@@ -281,4 +322,10 @@ impl State {
         ui.set_dialog(0);
         ui.invoke_focus_root();
     }
+}
+
+/// The code's box stays up: there's nothing in it.
+fn no_code(ui: &AppWindow) {
+    ui.set_dlg_note(ss("Type the code"));
+    ui.set_dlg_note_warn(true);
 }

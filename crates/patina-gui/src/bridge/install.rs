@@ -280,7 +280,12 @@ pub fn install(
             s.b.clear_queue();
         }
     });
-    on!(on_play_pause, |s, u| s.b.player.send(Command::TogglePause));
+    on!(on_play_pause, |s, u| {
+        if s.snap.track.is_none() && s.b.player.queue().is_empty() {
+            s.b.note("Play something first");
+        }
+        s.b.player.send(Command::TogglePause);
+    });
     on!(on_prev, |s, u| s.b.player.send(Command::Back));
     on!(on_next, |s, u| s.b.player.send(Command::Next));
     on!(on_toggle_shuffle, |s, u| s
@@ -293,8 +298,11 @@ pub fn install(
         .send(Command::CycleRepeat));
     on!(on_seek, |s, u, f| {
         if let Some(d) = s.snap.duration {
-            s.b.player
-                .send(Command::Seek(d.mul_f64(f.clamp(0.0, 1.0) as f64)));
+            let to = d.mul_f64(f.clamp(0.0, 1.0) as f64);
+            s.b.player.send(Command::Seek(to));
+            s.seeking = Some((s.snap.current, to, Instant::now()));
+            // Now, not at the next look: the bar was let go of.
+            u.set_position(f.clamp(0.0, 1.0));
         }
     });
     on!(on_set_volume, |s, u, f| s
@@ -323,6 +331,7 @@ pub fn install(
     on!(on_trim_toggle, |s, _u| s.b.toggle_trim());
     on!(on_dlg_accept, |s, u| s.dlg_accept(&u));
     on!(on_cast_clicked, |s, u| s.open_cast(&u));
+    on!(on_remote_clicked, |s, u| s.open_remote_menu(&u));
     on!(on_smart_name_edited, |s, _u, t| {
         if let Some(e) = &mut s.smart_edit {
             e.name = t.to_string();

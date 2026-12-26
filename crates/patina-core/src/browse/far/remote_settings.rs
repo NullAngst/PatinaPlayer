@@ -46,12 +46,9 @@ impl Browser {
                 ))?;
                 self.config.remote.pause_when_controlling = *on;
             }
+            (Key::PlayHere, Control::Toggle(on)) => self.set_play_here(*on)?,
             (Key::RemoteEnabled, Control::Toggle(on)) => {
-                if *on && self.config.remote.code.is_empty() {
-                    let code = crate::control::new_code();
-                    w(config::set_value(&path, "remote", "code", code.as_str()))?;
-                    self.config.remote.code = code;
-                }
+                self.make_code()?;
                 w(config::set_value(&path, "remote", "enabled", *on))?;
                 self.config.remote.enabled = *on;
                 self.apply_remote_control();

@@ -1,4 +1,5 @@
-//! The sound of the player being controlled, played on this device.
+//! The sound of another player, played on this device: the one that's
+//! controlled from here, or one that plays here ([`super::play_here`]).
 //!
 //! It arrives in pieces, with a little kept ahead of what's playing for
 //! when the network takes its time. The same renderer and outputs play it
@@ -35,6 +36,8 @@ pub(super) struct Speaker {
     open: Option<Open>,
     /// The frame that comes next.
     next: u64,
+    /// Why the output doesn't open, so the log says it once.
+    broken: Option<String>,
 }
 
 struct Open {
@@ -58,17 +61,40 @@ impl Speaker {
             ahead: AHEAD,
             open: None,
             next: 0,
+            broken: None,
         }
     }
 
     /// How many frames to fetch now, or how long to wait before asking
     /// again: half of what's kept ahead goes at a time.
     pub fn room(&self) -> Result<usize, Duration> {
-        let left = self.open.as_ref().map_or(Duration::ZERO, Open::left);
+        // One that went away plays nothing more: the next piece opens another.
+        let plays = self.open.as_ref().filter(|o| o.out.error().is_none());
+        let left = plays.map_or(Duration::ZERO, Open::left);
         match left.checked_sub(self.ahead / 2) {
             Some(wait) if !wait.is_zero() => Err(wait),
             _ => Ok(((self.ahead - left).as_secs_f64() * f64::from(RATE)) as usize),
         }
+    }
+
+    /// Use another output from here on.
+    pub fn set_output(&mut self, cfg: OutputConfig) {
+        let now = &self.cfg;
+        let same = (now.backend, &now.device, now.buffer_ms, now.resampler)
+            == (cfg.backend, &cfg.device, cfg.buffer_ms, cfg.resampler);
+        self.cfg = OutputConfig { cast: None, ..cfg };
+        if !same {
+            self.open = None;
+        }
+    }
+
+    /// [`Self::play`], unless it came before: its sender didn't hear that
+    /// it had.
+    pub fn play_once(&mut self, p: &Piece) -> Result<(), String> {
+        if !p.pcm.is_empty() && p.end() <= self.next {
+            return Ok(());
+        }
+        self.play(p)
     }
 
     pub fn play(&mut self, p: &Piece) -> Result<(), String> {
@@ -80,6 +106,8 @@ impl Speaker {
         if p.pcm.is_empty() {
             // Paused, and for long enough to have played what there was.
             self.open = None;
+            // What the network needed before a pause, it may not need now.
+            self.ahead = (self.ahead * 2 / 3).max(AHEAD);
             return Ok(());
         }
         let late = self.open.as_ref().is_some_and(|o| o.left().is_zero());
@@ -87,15 +115,25 @@ impl Speaker {
             self.ahead = (self.ahead * 3 / 2).min(AHEAD_MAX);
             log::info!("remote control: sound came late, keeping {:?}", self.ahead);
         }
-        self.next = p.end();
         let open = match &mut self.open {
             Some(o) => o,
-            None => {
-                let open = Open::new(&self.cfg, &self.scope, &self.volume)?;
-                self.open.insert(open)
-            }
+            None => match Open::new(&self.cfg, &self.scope, &self.volume) {
+                Ok(open) => {
+                    self.broken = None;
+                    self.open.insert(open)
+                }
+                Err(why) => {
+                    if self.broken.as_ref() != Some(&why) {
+                        log::warn!("can't play what another device sends: {why}");
+                        self.broken = Some(why.clone());
+                    }
+                    return Err(why);
+                }
+            },
         };
         open.push(&p.pcm);
+        // Only now: a piece that didn't play is sent again.
+        self.next = p.end();
         Ok(())
     }
 }
@@ -222,6 +260,20 @@ mod tests {
         // Nothing to play for a while: the sound card rests.
         s.play(&piece(first.end(), Duration::ZERO)).unwrap();
         assert!(s.open.is_none());
+    }
+
+    /// A sound card somebody else has, say.
+    #[test]
+    fn a_piece_that_didnt_play_isnt_taken_for_one_that_did() {
+        let cfg = OutputConfig {
+            backend: Backend::Alsa,
+            device: Some("no-such-card".into()),
+            ..Default::default()
+        };
+        let mut s = Speaker::new(cfg, Arc::default(), Arc::new(AtomicF64::new(1.0)));
+        let p = piece(0, AHEAD);
+        assert!(s.play_once(&p).is_err());
+        assert!(s.play_once(&p).is_err(), "it still doesn't play");
     }
 
     #[test]

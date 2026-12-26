@@ -42,6 +42,7 @@ impl Browser {
             }
             Key::PlexSignIn => return self.plex_sign_in(),
             Key::ShowOut(id) => return self.show_out(id),
+            Key::EndGuest => return self.end_guest(),
             _ => {}
         }
         let Some(new) = settings::stepped(&row.control, &change) else {
@@ -293,6 +294,7 @@ impl Browser {
                 (Key::CastSnapcast, _) => self.change_cast_setting(&new)?,
                 (
                     Key::RemoteEnabled
+                    | Key::PlayHere
                     | Key::PlayerName
                     | Key::ControlOnStart
                     | Key::RemoteStream

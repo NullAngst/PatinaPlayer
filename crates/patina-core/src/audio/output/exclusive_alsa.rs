@@ -46,7 +46,13 @@ pub fn list_devices() -> Vec<HwDevice> {
             let Ok(pi) = ctl.pcm_info(dev, 0, Direction::Playback) else {
                 continue;
             };
-            let pcm_name = pi.get_name().unwrap_or("").to_string();
+            let mut pcm_name = pi.get_name().unwrap_or("").to_string();
+            // Newer kernels put the screen's name there, and only the id
+            // still says that it's HDMI.
+            let pcm_id = pi.get_id().unwrap_or("");
+            if pcm_id.contains("HDMI") && !pcm_name.contains("HDMI") {
+                pcm_name = format!("{pcm_id} {pcm_name}").trim().to_string();
+            }
             out.push(HwDevice {
                 id: format!("hw:CARD={id},DEV={dev}"),
                 name: if pcm_name.is_empty() {

@@ -20,6 +20,8 @@ pub(super) struct Home {
     pub(super) b: Browser,
     scroll_mem: HashMap<String, [f32; 3]>,
     queue_sel: usize,
+    library_section: Section,
+    page_before: Section,
 }
 
 impl State {
@@ -113,11 +115,12 @@ impl State {
         open_text(
             ui,
             &format!("Control {name}"),
-            "Its code (Settings, Remote control, on that one)",
+            "Its code",
             "",
             None,
             "Connect",
         );
+        ui.set_dlg_note(ss(CODE_WHERE));
         self.dlg = Dlg::PlayerCode(addr, name);
     }
 
@@ -134,6 +137,8 @@ impl State {
             b,
             scroll_mem: std::mem::take(&mut self.scroll_mem),
             queue_sel: self.queue_sel,
+            library_section: self.library_section,
+            page_before: self.page_before,
         });
         self.queue_sel = 0;
         self.app_changed(ui);
@@ -148,6 +153,8 @@ impl State {
         self.b.come_back();
         self.scroll_mem = h.scroll_mem;
         self.queue_sel = h.queue_sel;
+        self.library_section = h.library_section;
+        self.page_before = h.page_before;
         self.app_changed(ui);
         ui.invoke_cross(false, ss(name));
     }
@@ -158,6 +165,7 @@ impl State {
         self.art = ArtCache::new(self.b.link());
         self.snap = self.b.player.snapshot();
         self.follow = true;
+        self.seeking = None;
         self.loading_shown = false;
         for shown in [
             &mut self.last_gen,
@@ -222,6 +230,9 @@ impl State {
         }));
     }
 }
+
+/// Where the code of another player is.
+const CODE_WHERE: &str = "It's in that one's Settings, under Remote control.";
 
 pub(super) const EXIT_FIRST: &str =
     "Exit remote control first (it's with your views), then pick another player";

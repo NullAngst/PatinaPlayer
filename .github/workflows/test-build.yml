@@ -1,7 +1,7 @@
 name: Test build
 
-# The same four builds as Release (the AppImage, the Flatpak, the APK and
-# the FreeBSD tarball), from any branch or tag, with no release needed and nothing
+# The same builds as Release (the AppImage, the Flatpak, the two APKs, the
+# FreeBSD tarball and the Docker image), from any branch or tag, with no release needed and nothing
 # published. The files land on the run's summary page as artifacts. Run it
 # from Actions, Run workflow, on the branch to try, before making a release.
 on:

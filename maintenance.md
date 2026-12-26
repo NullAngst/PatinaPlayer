@@ -34,6 +34,7 @@ You don't need to release to check it. The parts that drift are the actions it u
 - The builds themselves are in `.github/workflows/build.yml`, a reusable workflow. `appimage.yml` (Release) and `test-build.yml` (Test build) only call it, so a change to a build goes in `build.yml` once. Before a release, run Test build on the branch: it's the same builds with nothing published.
 - `actions/checkout`, `actions/cache`, `actions/upload-artifact`, `actions/download-artifact`, `actions/setup-java`, `actions/attest`, `vmactions/freebsd-vm` and `Swatinem/rust-cache` are all on major-version tags, so they get fixes on their own. When GitHub announces a new major (a deprecation warning shows on the run's summary page), bump the number in `.github/workflows/*.yml`.
 - The APK attestation needs `id-token: write` and `attestations: write` on the publish job. If GitHub changes what it asks for, the Attest the APK step says so.
+- The Docker image goes on ghcr.io with the workflow's own token, so there's no secret for it. If the run warns that the package is private, see "Making a release" in [Releases_Readme.md](Releases_Readme.md).
 - Check the release key secrets are still there (Settings, Secrets and variables, Actions): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `FLATPAK_GPG_KEY_BASE64` for the Flatpak. KEEP A COPY OF THE KEYSTORE OUTSIDE GITHUB. Lose it and every phone has to uninstall to get the next version. The same goes for the Flatpak's key: lose it and nobody's copy updates until they add the remote again.
 
 ## 4.5. The Flatpak
@@ -66,7 +67,7 @@ The Java code is built without Gradle by `packaging/build-apk.sh`, against the n
 2. Play on a DLNA renderer (gmrender-resurrect or Kodi will do, on any Linux box). `crates/patina-core/src/cast/dlna.rs` sends SetAVTransportURI, then Play. A renderer that refuses the stream usually says why in its SOAP fault; the app shows it.
 2.5. Control a phone from the desktop and move the remote volume: the phone's media volume and the slider in its app should move with it, and the phone's volume buttons should move the desktop's slider. `cargo test -p patina-core --test device_volume` checks the player's side with a made-up phone. Android's is `crates/patina-android/src/media_volume.rs`.
 3. Play on Snapcast: a snapserver with `source = tcp://0.0.0.0:4953?name=Patina&mode=server`. `cargo test -p patina-core --test cast` already checks the PCM that goes out, with a stand-in snapserver.
-4. Remote control: turn it on in Settings on the desktop, then from a phone, Settings, Remote control, Control another player. The desktop should be listed by its player name (Settings, Remote control, or else its hostname), and its whole app should come up on the phone, in the desktop's theme, with "remote" in orange under PatinaPlayer. Open an album, play it, change a setting, then Exit remote control at the bottom of the sidebar. Try it the other way round and with the terminal app on one end. `cargo test -p patina-core --test control` drives a real player through the client, and checks that New code and a restart on the same port work. It also listens in between the two: nothing said can be read, sent again or changed, and guessing the code runs out. Four more run a whole app through a controller's stand-in for it: `--test control_app` (its views and commands), `control_sound` (playing it on the controller), `control_players` (finding, remembering and disconnecting) and `control_limits` (what a controller can't do). They share `tests/far_host`.
+4. Remote control: turn it on in Settings on the desktop, then from a phone, Settings, Remote control, Control a device. The desktop should be listed by its player name (Settings, Remote control, or else its hostname), and its whole app should come up on the phone, in the desktop's theme, with "remote" in orange under PatinaPlayer. Open an album, play it, change a setting, then Exit remote control at the bottom of the sidebar. Try it the other way round and with the terminal app on one end. `cargo test -p patina-core --test control` drives a real player through the client, and checks that New code and a restart on the same port work. It also listens in between the two: nothing said can be read, sent again or changed, and guessing the code runs out. Four more run a whole app through a controller's stand-in for it: `--test control_app` (its views and commands), `control_sound` (playing it on the controller), `control_players` (finding, remembering and disconnecting) and `control_limits` (what a controller can't do). They share `tests/far_host`.
    - While it's going on, Settings, Remote control on the desktop should list the phone. Disconnect there should put the phone back in its own app, with a note that says why.
    - Anything in a command can be sent as anything its type holds. **A number or a place in a list that a command brings gets checked where it's used** (`get_mut`, `clamp`), and a file it writes goes through `typed_new` in `far/calls.rs`, so the code opens this app and not the rest of the device. `no_command_brings_it_down` sends every command there is with odd values, and `a_controller_writes_no_other_files` tries the files: add yours there. **Pictures go through `control/pictures.rs`**, which only reads and saves them for music on a server, in a library folder or in the queue. Nothing else hands a controller a file.
    - How it works is at the top of `crates/patina-core/src/browse/far/mod.rs`. The short version: a front end calls methods on `Browser`, and on a controller each of them sends itself across as a command. **A new `Browser` method that a front end calls needs a line in `far/calls.rs` and a `far!` (it does something) or `far_look!` (it asks something) at its top**, or it will act on the controller's empty stand-in and seem to do nothing. A new public field a front end reads goes in `Main` in `far/mod.rs`.
@@ -162,7 +163,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.0.0` for `v5.0.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.1.0` for `v5.1.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
@@ -183,6 +184,31 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 4. The colors that come from a cover are made in `bridge/cover_palette.rs` (Library) and `bridge/wall_colors.rs` (an album on the wall). Text has to stay readable on every cover: `cargo test -p patina-gui wall_colors` checks the contrast on a range of colors. If a cover of yours comes out hard to read, add its color to that test first.
 5. Scroll the Record Wall quickly on a big library, on the slowest device you have. It only makes the covers near the screen, at the size they're shown (`bridge/wall.rs`). If it stutters or memory keeps growing, look at `wall_range` there.
 6. A new view or button has to be reachable in all three. Views come from the same list everywhere: the sidebar shows it in Classic, and `bridge/places.rs` sorts it into the words at the top, the "…" menu and the wall's list of places. A new kind of server also needs a line in `source_menu.slint` under Add music and in `source_add` in `bridge/source_menu.rs`.
+
+## 5.20. Play on a device
+
+1. Turn on Let others play here on one computer (Settings, Remote control). On another, press the remote button under the volume bar, Play on a device, pick it and type the code. Its speakers should play within a second, the song and cover should show on a TV, and pause should be heard almost at once.
+2. While that's going on, press Stop ... playing here on the one with the speakers. The other should say so and pause, with the sound back on its own speakers.
+3. Play something on the one with the speakers first, then play on it from the other. Its own song should pause and stay where it was. It lets go of the sound card for that (`Command::LetGo` in `crates/patina-core/src/player.rs`).
+4. `cargo test -p patina-core --test play_on_device` does all of it with stand-ins for the speakers. It also checks that a device that only lets others play can't be controlled.
+5. While controlling another player, the remote button has This device's own sound. Pick another output there: the one being controlled should keep its own.
+
+## 5.21. The TV app
+
+1. Install it on a TV box, open it, and play on it from a phone. The cover should fill the left side, and the TV's remote should pause and skip.
+2. Change the PIN with the arrows and OK. The phone should have to type the new one.
+3. Press Back while it plays: the music goes on, and it's in the TV's own list of what's playing. Press Home and put the TV to sleep, and see whether it goes on after ten minutes. TV makers differ in how hard they stop apps; `adb logcat -s PatinaPlayerTV` says what happened.
+4. It's drawn by Slint's software renderer, since Skia has no ready-made build for 32-bit Android. If the picture stutters on a slow box, look at what `crates/patina-tv/src/screen.rs` redraws. The big blurred cover is made once per song.
+5. `TARGET_SDK` is held at 36 in `packaging/build-apk.sh`. From 37 on, Android asks for a permission before an app may talk to the local network, and neither app asks for it yet. Add that before raising it.
+6. Only the part of the picture that changed is copied to the TV's screen (`crates/patina-tv/src/android/window.rs`). If old numbers or bits of a song's name stay behind after a Slint update, look there first.
+7. To look at the screen without a TV: `cargo run -p patina-tv --bin patina-tv-preview`.
+
+## 5.22. The Docker image
+
+1. Pull `latest` on a server and look at its log: it lists the sound cards and says which one it plays on. Play on it, then restart the container and play again.
+2. The base is Debian 13 (`trixie`) in `docker/Dockerfile`. When it's old stable, move both `FROM` lines to the next one and run Test build, which starts the image in all three modes (`docker/smoke-test.sh`).
+3. Run it with `CONTROL_PLAY: both`, control it and press New code in its Settings. Restart the container: the new code should still work, until `PATINA_KEY` is set to something else.
+4. `CONTROL_PLAY: control` needs the same remote control version as the app. If the app says one of them has to be updated, pull the image again.
 
 ## 6. ListenBrainz and Last.fm
 
@@ -224,7 +250,7 @@ With a real iPod, every few months is enough: plug it in, send an album, eject, 
 
 ## 7.5. The icon
 
-The SVGs in `assets/` are the source of every icon; the PNGs are rendered from them. After changing an SVG, run `bash packaging/make-icons.sh` and commit the PNGs it writes. It needs `rsvg-convert`.
+The SVGs in `assets/` are the source of every icon; the PNGs are rendered from them. After changing an SVG, run `bash packaging/make-icons.sh` and commit the PNGs it writes. It needs `rsvg-convert`. `assets/banner.svg` is the wide one, for the README and the TV's row of apps.
 
 Once in a while, after a release:
 

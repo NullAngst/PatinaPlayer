@@ -142,6 +142,12 @@ pub enum InputPurpose {
         addr: String,
         name: String,
     },
+    /// The address of a device to play on, then its code.
+    PlayAddr,
+    PlayCode {
+        addr: String,
+        name: String,
+    },
     /// The sleep timer: a length, a time, or "end".
     Sleep,
 }
@@ -213,6 +219,11 @@ pub enum Modal {
         selected: usize,
         shown: u64,
     },
+    /// This device's own output, while another player is controlled.
+    PickOwnDevice {
+        options: Vec<String>,
+        selected: usize,
+    },
     /// Another player to control. `shown` as above.
     PickPlayer {
         rows: Vec<PlayerRow>,
@@ -228,8 +239,12 @@ pub enum CastRow {
     To(patina_core::cast::Target),
     /// Still looking: not a choice.
     Looking,
+    /// Type the address of a PatinaPlayer that lets others play on it.
+    Patina,
     /// Type a snapserver's address.
     Snapcast,
+    /// Where this device's own sound goes, while another one is controlled.
+    OwnSound,
 }
 
 pub struct App {
@@ -475,7 +490,13 @@ impl App {
     }
 
     fn take_notes(&mut self) {
-        for n in self.b.take_notes() {
+        // This device's own app has things to say too while the screen
+        // shows another player's: a device it plays on going away, say.
+        let mut notes = self.b.take_notes();
+        if let Some(h) = &mut self.home {
+            notes.extend(h.b.take_notes());
+        }
+        for n in notes {
             self.toast = Some(match n {
                 // Something just done that can be put back: say how.
                 Note::Info(m) if self.b.undo_offer() == Some(m.as_str()) => {

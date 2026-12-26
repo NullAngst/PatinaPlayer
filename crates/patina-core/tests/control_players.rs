@@ -108,7 +108,7 @@ fn it_goes_by_the_name_its_given() {
         controllers(b) == ["Kitchen  ·  Remote control"]
     });
 
-    // Between turning remote control on and its code.
+    // Between its switches and its code.
     far.set_settings_groups(true);
     until(&mut far, "the rows", |b| {
         let rows = b.level().into_iter().flat_map(|l| &l.items);
@@ -118,8 +118,13 @@ fn it_goes_by_the_name_its_given() {
                 _ => None,
             })
             .collect();
-        let three = [Key::RemoteEnabled, Key::PlayerName, Key::RemoteCode];
-        keys.windows(3).any(|w| w == three)
+        let four = [
+            Key::RemoteEnabled,
+            Key::PlayHere,
+            Key::PlayerName,
+            Key::RemoteCode,
+        ];
+        keys.windows(4).any(|w| w == four)
     });
 
     let typed = Change::Set("  Living \t room ".into());

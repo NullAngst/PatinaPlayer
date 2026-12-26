@@ -27,6 +27,9 @@ pub use device_volume::DeviceVolume;
 use device_volume::Followed;
 pub use stand_in::StandIn;
 
+/// How long a pause may be before the output is closed.
+const REST: Duration = Duration::from_secs(30);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum PlayState {
     #[default]
@@ -81,6 +84,9 @@ pub enum Command {
     TogglePause,
     Play,
     Pause,
+    /// Pause, and let go of the sound card until it plays again: something
+    /// else on this device needs it.
+    LetGo,
     Stop,
     Next,
     /// Restart the track if more than 3 seconds in, otherwise go back one.
@@ -372,8 +378,8 @@ impl Player {
         &self.scope
     }
 
-    /// What goes out, for a player controlling this one.
-    pub(crate) fn outlet(&self) -> &Outlet {
+    /// What goes out, for another device to play.
+    pub(crate) fn outlet(&self) -> &Arc<Outlet> {
         &self.outlet
     }
 
@@ -465,6 +471,9 @@ struct Core {
     muted: bool,
     /// Turn sound back on once the decoder announces the new segment.
     resume_on_segment: bool,
+    /// Paused without an output: see [`Command::LetGo`].
+    let_go: bool,
+    paused_at: Option<Instant>,
     last_error: Option<String>,
     probe_tx: Sender<Vec<(u64, PathBuf)>>,
     /// The reason the last exclusive open failed, while that track plays.
@@ -554,6 +563,8 @@ impl Core {
             heading: (0, Duration::ZERO),
             seeks: 0,
             starts: 0,
+            let_go: false,
+            paused_at: None,
             all_decoded: false,
             state: PlayState::Stopped,
             current: None,
@@ -582,7 +593,8 @@ impl Core {
                 recv(self.feed_rx) -> msg => {
                     if let Ok(m) = msg { self.feed_msg(m) }
                 },
-                default(tick) => {}
+                // Only what plays moves by itself.
+                default(if self.state == PlayState::Playing { tick } else { tick * 8 }) => {}
             }
             self.update();
         }
@@ -765,11 +777,11 @@ impl Core {
     /// Tell the ways out which of them is used now.
     fn set_out_cast(&self) {
         let cast = self.cfg.output.cast.as_ref();
-        let controller = cast.filter(|t| t.kind == crate::cast::Kind::Controller);
-        if cast.is_none() || controller.is_some() {
+        let elsewhere = cast.filter(|t| t.has_outlet());
+        if cast.is_none() || elsewhere.is_some() {
             crate::cast::end();
         }
-        self.shared.outlet.give(controller.map(|t| t.addr.clone()));
+        self.shared.outlet.give(elsewhere.map(|t| t.addr.clone()));
     }
 
     /// The output stopped under us. Most often the device changed: a
@@ -907,6 +919,7 @@ impl Core {
     /// Send the decoder to `pos` in `entry`, or with no entry, stop it.
     fn send_start(&mut self, start: Option<(EntryId, Duration)>) {
         self.starts += 1;
+        self.let_go = false;
         self.send_feed(match start {
             Some((entry, pos)) => FeedCmd::Start { entry, pos },
             None => FeedCmd::Stop,
@@ -927,6 +940,12 @@ impl Core {
 
     /// Go to `entry`, and wait there if it was paused.
     fn move_to_entry(&mut self, entry: EntryId, pos: Duration) {
+        if self.let_go {
+            // It opens there once it plays. Until then somebody else may
+            // have the output.
+            self.clear_segments(entry, pos);
+            return;
+        }
         let paused = self.state == PlayState::Paused;
         self.start_entry(entry, pos);
         if paused {
@@ -950,7 +969,7 @@ impl Core {
     /// what's heard, and further with a crossfade, so it can be into a
     /// song that isn't next any more, or done with a queue that goes on.
     fn check_lined_up(&mut self) {
-        if self.state == PlayState::Stopped || self.current_is_live() {
+        if self.state == PlayState::Stopped || self.let_go || self.current_is_live() {
             return;
         }
         let Some(cur) = self.playing().map(|s| s.entry) else {
@@ -1072,13 +1091,59 @@ impl Core {
             Some(d) => pos.min(d.saturating_sub(Duration::from_millis(250))),
             None => pos,
         };
+        if self.let_go {
+            // It opens there once it plays.
+            self.heading.1 = pos;
+            return;
+        }
         let playing = self.state == PlayState::Playing;
+        // Said before the fade: a seek bar let go of would go back to the
+        // old place for as long as that takes.
+        self.snapshot.locked().position = pos;
         self.fade_out_and_wait();
         let entry = self.playing().map_or(self.heading.0, |s| s.entry);
         self.clear_segments(entry, pos);
         self.resume_on_segment = playing;
         self.seeks += 1;
         self.send_feed(FeedCmd::Seek { entry, pos });
+    }
+
+    /// Paused for a while, it closes the output: an open one keeps a sound
+    /// card, and a phone, awake with silence.
+    fn rest(&mut self) {
+        if self.state != PlayState::Paused {
+            self.paused_at = None;
+            return;
+        }
+        let since = *self.paused_at.get_or_insert_with(Instant::now);
+        if since.elapsed() >= REST && !self.let_go && !self.current_is_live() {
+            self.let_go();
+        }
+    }
+
+    /// Pause where it is, and close the output. The song opens again, on a
+    /// new one, once it plays.
+    fn let_go(&mut self) {
+        // Another device's output is in nobody's way here.
+        if self.output.is_none() || self.cfg.output.cast.is_some() {
+            return;
+        }
+        if self.current_is_live() {
+            self.stop();
+        }
+        let here = self.on_the_way().or(self.current);
+        if let Some(cur) = here.filter(|_| self.state != PlayState::Stopped) {
+            self.command(Command::Pause);
+            let pos = self.position();
+            self.fade_out_and_wait();
+            self.flush_progress(false);
+            self.send_start(None);
+            self.clear_segments(cur, pos);
+            self.let_go = true;
+        }
+        self.output = None;
+        // A new ring, so the decoder opens a new output for the next song.
+        self.send_feed(FeedCmd::NewRing);
     }
 
     fn stop(&mut self) {
@@ -1212,6 +1277,10 @@ impl Core {
                 _ => self.command(Command::Play),
             },
             Command::Play => match self.state {
+                PlayState::Paused if self.let_go => {
+                    let (entry, pos) = self.heading;
+                    self.start_entry(entry, pos);
+                }
                 PlayState::Paused => {
                     self.shared.playing.store(true, Ordering::Relaxed);
                     self.set_state(PlayState::Playing);
@@ -1242,6 +1311,7 @@ impl Core {
                     self.set_state(PlayState::Paused);
                 }
             }
+            Command::LetGo => self.let_go(),
             Command::Stop => self.stop(),
             Command::SetSleep(t) => {
                 if t == Some(crate::sleep::SleepTimer::EndOfSong) && self.current_is_live() {
@@ -1733,6 +1803,7 @@ impl Core {
                 }
             }
         }
+        self.rest();
         self.run_sleep();
         let (shuffle, repeat) = {
             let q = self.queue.locked();
@@ -1780,7 +1851,6 @@ impl Core {
         snap.muted = self.muted;
         snap.shuffle = shuffle;
         snap.repeat = repeat;
-        snap.output = self.output.as_ref().map(|o| o.describe());
         snap.buffering = buffering;
         snap.last_error = self.last_error.clone();
         snap.live = snap.track.as_ref().is_some_and(|t| t.is_live());
@@ -1790,8 +1860,12 @@ impl Core {
         snap.podcast_trim = self.shared.podcast_trim.load(Ordering::Relaxed);
         snap.bit_perfect = self.cfg.output.bit_perfect;
         snap.cast = self.cfg.output.cast.clone();
-        snap.exclusive = self.output.as_ref().and_then(|o| o.exclusive());
-        snap.volume_locked = snap.exclusive.as_ref().is_some_and(|e| !e.hw_volume);
+        if !self.let_go {
+            // What it goes back to is still what it says while it rests.
+            snap.output = self.output.as_ref().map(|o| o.describe());
+            snap.exclusive = self.output.as_ref().and_then(|o| o.exclusive());
+            snap.volume_locked = snap.exclusive.as_ref().is_some_and(|e| !e.hw_volume);
+        }
         if let Some(d) = self.output.as_ref().and_then(|o| o.device()) {
             self.last_device = Some(d);
         }

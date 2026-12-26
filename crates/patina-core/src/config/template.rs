@@ -83,11 +83,20 @@ target = "alac"
 # Chromecasts, DLNA renderers and snapservers that announce themselves are
 # found on their own; this is for one that doesn't.
 snapcast = ""
+# The PatinaPlayers this one has played on, the last one first, to pick
+# again without their code. The app keeps this list.
+# [[cast.player]]
+# name = "Living room TV"
+# addr = "192.168.1.6:7373"
+# code = "12345678"
 
 [remote]
 # Let PatinaPlayer on a phone or another computer on this network control
 # this one, all of it. Off until you turn it on.
 enabled = false
+# Let PatinaPlayer on other devices play their own music on this one, with
+# the same code. It's under "Play on" there.
+play_here = false
 # What this player is called on the other device, whichever controls the
 # other. Empty for the device's own name, or its hostname.
 name = ""
@@ -100,7 +109,7 @@ code = ""
 stream_to_controller = false
 # Pause this one's own music while it controls another player.
 pause_when_controlling = false
-# Control another player as soon as the app starts: the address of one of
+# Control a device (another player) as soon as the app starts: the address of one of
 # those below. Empty for none.
 control_on_start = ""
 # The players this one has controlled, the last one first, to pick again
@@ -160,8 +169,8 @@ sidebar_landscape = "auto"
 sidebar_portrait = "auto"
 # The playing song's cover, blurred, washed over the theme: off,
 # now-playing (behind Now Playing) or everywhere (behind the views too).
-# Its strength is 10 to 100 percent. The Library layout always shows it.
-# Window only, not the TUI.
+# Its strength is 10 to 100 percent. The Library layout always shows it, and
+# the Record Wall always has it behind Now Playing. Window only, not the TUI.
 backdrop = "off"
 backdrop_strength = 60
 # Color the play button, seek bar and Now Playing's buttons with the

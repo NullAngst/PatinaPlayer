@@ -83,6 +83,7 @@ impl Browser {
                 outputs: self.outputs.clone(),
                 remote_port: self.remote_port(),
                 controllers: self.controllers.clone(),
+                guest: self.guest_name(),
                 snap: self.snap.live.clone(),
             },
         )

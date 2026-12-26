@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
-# Build the Android app: PatinaPlayer-<version>-arm64.apk in target/apk/.
+# Build one of the two Android apps, in target/apk/:
+#   phone  PatinaPlayer-<version>-arm64.apk, the whole player
+#   tv     PatinaPlayer-<version>-AndroidTV.apk, the screen for a TV that
+#          others play on, for 64-bit and 32-bit boxes in one file
 #
 # No Gradle. The pieces are few enough to put together by hand: the Rust
-# library (the whole app) built with the NDK, the four Java classes in
-# android/java compiled and dexed, the manifest and icons linked by aapt2,
-# then zipalign and apksigner.
+# library (the whole app) built with the NDK, the few Java classes beside
+# it compiled and dexed, the manifest and icons linked by aapt2, then
+# zipalign and apksigner.
 #
-# Usage: packaging/build-apk.sh
+# Usage: packaging/build-apk.sh [phone|tv]
 #
 # Needs: the Android SDK with build-tools and a platform (ANDROID_HOME),
 # the NDK (ANDROID_NDK_ROOT, or ANDROID_NDK_LATEST_HOME as on GitHub's
-# runners), a JDK 17 or newer, rustup's aarch64-linux-android target, and
-# whatever build-ffmpeg-android.sh needs.
+# runners), a JDK 17 or newer, rustup's aarch64-linux-android target (for
+# the TV armv7-linux-androideabi too), and whatever build-ffmpeg-android.sh
+# needs.
 #
 # Environment:
 #   VERSION              version name, like v0.3.0 or 0.3.0 (default: the
 #                        workspace version from Cargo.toml)
-#   SKIP_FFMPEG=1        reuse target/ffmpeg-android if it's already built
+#   SKIP_FFMPEG=1        reuse target/ffmpeg-android (for the TV,
+#                        target/ffmpeg-tv-*) if it's already built
 #   ANDROID_API          the lowest Android the app runs on, as an API
 #                        level (default 28, Android 9)
 #   Signing, all four or none:
@@ -32,12 +37,28 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 API="${ANDROID_API:-28}"
-TARGET=aarch64-linux-android
 OUT="$ROOT/target/apk"
-WORK="$ROOT/target/apk-build"
-FFMPEG="$ROOT/target/ffmpeg-android"
 
 die() { printf '%s\n' "error: $*" >&2; exit 1; }
+
+APP="${1:-phone}"
+case "$APP" in
+    phone)
+        CRATE=patina-android
+        SOURCE="$ROOT/android"
+        ABIS=(arm64-v8a)
+        KIND=arm64
+        ;;
+    tv)
+        CRATE=patina-tv
+        SOURCE="$ROOT/android-tv"
+        ABIS=(arm64-v8a armeabi-v7a)
+        KIND=AndroidTV
+        ;;
+    *) die "which app? phone or tv, not $APP" ;;
+esac
+LIB="lib${CRATE//-/_}.so"
+WORK="$ROOT/target/apk-build-$APP"
 
 # ----- Find the SDK and NDK -----
 
@@ -83,16 +104,20 @@ PLATFORM="$(newest "${platforms[@]}")"
 [ -f "$PLATFORM/android.jar" ] || die "no platform in $SDK/platforms. Install one with sdkmanager."
 ANDROID_JAR="$PLATFORM/android.jar"
 TARGET_SDK="${PLATFORM##*android-}"
+# From 37 on, an app has to ask before it may talk to anything on the local
+# network, and these don't yet: servers, speakers and other players would
+# all be out of reach.
+if [ "$TARGET_SDK" -gt 36 ]; then
+    TARGET_SDK=36
+fi
 [ "$TARGET_SDK" -ge 34 ] || die "platform android-$TARGET_SDK is too old; the app needs 34 or newer to build."
 
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-CLANG="$TC/bin/$TARGET$API-clang"
-[ -x "$CLANG" ] || die "$CLANG is missing. Is ANDROID_API ($API) supported by this NDK?"
 
 printf '%s\n' "SDK:         $SDK"
 printf '%s\n' "NDK:         $NDK"
 printf '%s\n' "Build tools: ${BT##*/}"
-printf '%s\n' "Platform:    android-$TARGET_SDK (minimum android-$API)"
+printf '%s\n' "Platform:    ${PLATFORM##*/}, for android-$TARGET_SDK (minimum android-$API)"
 
 # ----- Version -----
 
@@ -110,68 +135,115 @@ VERSION_CODE=$(( ${vmaj:-0} * 1000000 + ${vmin:-0} * 1000 + ${vpat:-0} ))
 [ "$VERSION_CODE" -gt 0 ] || VERSION_CODE=1
 printf '%s\n' "Version:     $VERSION (code $VERSION_CODE)"
 
-# ----- FFmpeg -----
+# ----- The Rust library, for each kind of processor -----
 
-if [ "${SKIP_FFMPEG:-}" != 1 ] || [ ! -f "$FFMPEG/lib/libavcodec.a" ]; then
-    bash "$ROOT/packaging/build-ffmpeg-android.sh" "$FFMPEG"
-fi
+rm -rf "$WORK"
+mkdir -p "$WORK/gen" "$WORK/classes" "$WORK/dex" "$OUT"
 
-# ----- The Rust library -----
-
-export "CC_${TARGET//-/_}=$CLANG"
-export "CXX_${TARGET//-/_}=$CLANG++"
-export "AR_${TARGET//-/_}=$TC/bin/llvm-ar"
-export "RANLIB_${TARGET//-/_}=$TC/bin/llvm-ranlib"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
-# 16 KB pages: Android 15 devices can use them, and Play asks for it.
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-# bindgen (FFmpeg's bindings) parses the headers as Android's.
-export "BINDGEN_EXTRA_CLANG_ARGS_${TARGET//-/_}=--sysroot=$TC/sysroot --target=$TARGET$API"
+# bindgen (FFmpeg's bindings) and the C parts find the NDK's headers here.
 export CARGO_NDK_SYSROOT_PATH="$TC/sysroot"
 # pkg-config sees only the Android FFmpeg, and only for the Android build
 # (build scripts for the build machine keep the system's).
 export PKG_CONFIG_ALLOW_CROSS=1
-export "PKG_CONFIG_PATH_${TARGET//-/_}=$FFMPEG/lib/pkgconfig"
-export "PKG_CONFIG_LIBDIR_${TARGET//-/_}=$FFMPEG/lib/pkgconfig"
 
-# Slint's Android backend, patched for mice (a wheel crashed it, and a
-# click counted as a finger too): see patch-slint-android.sh. Cargo takes
-# it as a [patch] for this build only. While it builds, Cargo.lock lists
-# the patched copy by its path, so the lockfile is put back afterwards.
-SLINT_DIR="$(bash "$ROOT/packaging/patch-slint-android.sh" "$ROOT/target/slint-android")"
 CARGO_PATCH=()
-if [ -n "$SLINT_DIR" ]; then
-    CARGO_PATCH=(--config "patch.crates-io.i-slint-backend-android-activity.path=\"$SLINT_DIR\"")
+if [ "$APP" = phone ]; then
+    # Slint's Android backend, patched for mice (a wheel crashed it, and a
+    # click counted as a finger too): see patch-slint-android.sh. Cargo takes
+    # it as a [patch] for this build only. While it builds, Cargo.lock lists
+    # the patched copy by its path, so the lockfile is put back afterwards.
+    # The TV app doesn't use that backend.
+    SLINT_DIR="$(bash "$ROOT/packaging/patch-slint-android.sh" "$ROOT/target/slint-android")"
+    if [ -n "$SLINT_DIR" ]; then
+        CARGO_PATCH=(--config "patch.crates-io.i-slint-backend-android-activity.path=\"$SLINT_DIR\"")
+    fi
 fi
 LOCK_SAVED="$ROOT/target/Cargo.lock.before-apk"
 cp -- "$ROOT/Cargo.lock" "$LOCK_SAVED"
 trap 'cp -- "$LOCK_SAVED" "$ROOT/Cargo.lock"' EXIT
 
-cargo build --release --target "$TARGET" -p patina-android --features static-ffmpeg "${CARGO_PATCH[@]}"
-SO="$ROOT/target/$TARGET/release/libpatina_android.so"
-[ -f "$SO" ] || die "the build made no $SO"
+# Build the library for one ABI, and put it with what it needs in the APK.
+build_library() {
+    local abi="$1" target clang libs ffmpeg var so lib
+    # Rust, clang and the sysroot each have their own name for 32-bit ARM.
+    case "$abi" in
+        arm64-v8a)
+            target=aarch64-linux-android
+            clang=aarch64-linux-android
+            libs=aarch64-linux-android
+            ;;
+        armeabi-v7a)
+            target=armv7-linux-androideabi
+            clang=armv7a-linux-androideabi
+            libs=arm-linux-androideabi
+            ;;
+    esac
+    [ -x "$TC/bin/$clang$API-clang" ] ||
+        die "$TC/bin/$clang$API-clang is missing. Is ANDROID_API ($API) supported by this NDK?"
 
-# ----- Stage the APK's files -----
-
-rm -rf "$WORK"
-mkdir -p "$WORK/lib/arm64-v8a" "$WORK/gen" "$WORK/classes" "$WORK/dex" "$OUT"
-"$TC/bin/llvm-strip" --strip-unneeded -o "$WORK/lib/arm64-v8a/libpatina_android.so" "$SO"
-
-# Libraries the NDK ships that the app needs at run time (the C++
-# runtime, if anything links it shared). System libraries aren't copied.
-NDK_LIBS="$TC/sysroot/usr/lib/$TARGET"
-for lib in $("$TC/bin/llvm-readelf" -d "$SO" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
-    if [ -f "$NDK_LIBS/$lib" ]; then
-        printf '%s\n' "Bundling $lib"
-        cp "$NDK_LIBS/$lib" "$WORK/lib/arm64-v8a/"
+    # The TV app decodes nothing. FFmpeg only has to be there to build the
+    # core, and the linker leaves it out again, so an empty one will do.
+    if [ "$APP" = tv ]; then
+        ffmpeg="$ROOT/target/ffmpeg-tv-$abi"
+    else
+        ffmpeg="$ROOT/target/ffmpeg-android"
     fi
+    if [ "${SKIP_FFMPEG:-}" != 1 ] || [ ! -f "$ffmpeg/lib/libavcodec.a" ]; then
+        ANDROID_ABI="$abi" FFMPEG_EMPTY="$([ "$APP" = tv ] && printf 1)" \
+            bash "$ROOT/packaging/build-ffmpeg-android.sh" "$ffmpeg"
+    fi
+
+    var="${target//-/_}"
+    export "CC_$var=$TC/bin/$clang$API-clang"
+    export "CXX_$var=$TC/bin/$clang$API-clang++"
+    export "AR_$var=$TC/bin/llvm-ar"
+    export "RANLIB_$var=$TC/bin/llvm-ranlib"
+    export "BINDGEN_EXTRA_CLANG_ARGS_$var=--sysroot=$TC/sysroot --target=$clang$API"
+    export "PKG_CONFIG_PATH_$var=$ffmpeg/lib/pkgconfig"
+    export "PKG_CONFIG_LIBDIR_$var=$ffmpeg/lib/pkgconfig"
+    var="$(printf '%s' "$var" | tr '[:lower:]' '[:upper:]')"
+    export "CARGO_TARGET_${var}_LINKER=$TC/bin/$clang$API-clang"
+    # 16 KB pages: Android 15 devices can use them, and Play asks for it.
+    export "CARGO_TARGET_${var}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
+
+    cargo build --release --target "$target" -p "$CRATE" --lib \
+        --features static-ffmpeg "${CARGO_PATCH[@]}"
+    so="$ROOT/target/$target/release/$LIB"
+    [ -f "$so" ] || die "the build made no $so"
+
+    mkdir -p "$WORK/lib/$abi"
+    "$TC/bin/llvm-strip" --strip-unneeded -o "$WORK/lib/$abi/$LIB" "$so"
+    # Libraries the NDK ships that the app needs at run time (the C++
+    # runtime, if anything links it shared). System libraries aren't copied.
+    for lib in $("$TC/bin/llvm-readelf" -d "$so" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+        if [ -f "$TC/sysroot/usr/lib/$libs/$lib" ]; then
+            printf '%s\n' "Bundling $lib ($abi)"
+            cp "$TC/sysroot/usr/lib/$libs/$lib" "$WORK/lib/$abi/"
+        fi
+    done
+}
+for abi in "${ABIS[@]}"; do
+    build_library "$abi"
 done
 
+# ----- The rest of the APK -----
+
+RES="$SOURCE/res"
+if [ "$APP" = tv ]; then
+    # The same icon as the phone's, from there.
+    RES="$WORK/res"
+    cp -R "$SOURCE/res" "$RES"
+    cp -R "$ROOT"/android/res/mipmap-* "$RES/"
+    mkdir -p "$RES/drawable"
+    cp "$ROOT/android/res/drawable/ic_launcher_background.xml" \
+        "$ROOT/android/res/drawable/ic_stat_patina.xml" "$RES/drawable/"
+fi
+
 # Resources and manifest.
-"$BT/aapt2" compile --dir "$ROOT/android/res" -o "$WORK/res.zip"
+"$BT/aapt2" compile --dir "$RES" -o "$WORK/res.zip"
 "$BT/aapt2" link -o "$WORK/base.apk" \
     -I "$ANDROID_JAR" \
-    --manifest "$ROOT/android/AndroidManifest.xml" \
+    --manifest "$SOURCE/AndroidManifest.xml" \
     --min-sdk-version "$API" \
     --target-sdk-version "$TARGET_SDK" \
     --version-code "$VERSION_CODE" \
@@ -180,7 +252,7 @@ done
     "$WORK/res.zip"
 
 # Java, then dex.
-find "$ROOT/android/java" "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
+find "$SOURCE/java" "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
 javac --release 11 -nowarn -encoding UTF-8 \
     -cp "$ANDROID_JAR" -d "$WORK/classes" @"$WORK/sources.txt"
 D8="$BT/d8"
@@ -205,7 +277,7 @@ fi
 
 # ----- Sign -----
 
-APK="$OUT/PatinaPlayer-$VERSION-arm64.apk"
+APK="$OUT/PatinaPlayer-$VERSION-$KIND.apk"
 rm -f "$APK"
 if [ -n "${ANDROID_KEYSTORE:-}" ]; then
     [ -f "$ANDROID_KEYSTORE" ] || die "ANDROID_KEYSTORE points at $ANDROID_KEYSTORE, which isn't there"

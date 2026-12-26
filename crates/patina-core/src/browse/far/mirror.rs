@@ -46,6 +46,11 @@ pub struct Far {
     kept: Vec<(u64, Level)>,
     undo: Option<String>,
     looking: bool,
+    /// Devices to play on over there, and those that take a code it
+    /// doesn't know.
+    play_devices: Vec<Target>,
+    locked: Vec<String>,
+    guest: Option<String>,
     /// It just started answering, here or at its end.
     pub(super) arrived: bool,
     /// Answers to questions, until something changes over there.
@@ -111,6 +116,9 @@ impl Browser {
             kept: Vec::new(),
             undo: None,
             looking: false,
+            play_devices: Vec::new(),
+            locked: Vec::new(),
+            guest: None,
             arrived: false,
             answers: RefCell::default(),
             side: Side::default(),
@@ -263,6 +271,18 @@ impl Browser {
 
     pub(in crate::browse) fn far_looking(&self) -> Option<bool> {
         self.far.as_ref().map(|f| f.looking)
+    }
+
+    pub(in crate::browse) fn far_locked(&self) -> Option<&[String]> {
+        self.far.as_ref().map(|f| f.locked.as_slice())
+    }
+
+    pub(in crate::browse) fn far_play_devices(&self) -> Option<Vec<Target>> {
+        self.far.as_ref().map(|f| f.play_devices.clone())
+    }
+
+    pub(in crate::browse) fn far_guest(&self) -> Option<Option<String>> {
+        self.far.as_ref().map(|f| f.guest.clone())
     }
 
     pub(in crate::browse) fn far_dlna(&mut self) -> Option<Vec<Found>> {
@@ -498,6 +518,9 @@ impl Browser {
         f.has = m.has;
         f.undo = m.undo;
         f.looking = m.cast.looking;
+        f.locked = m.cast.locked;
+        f.play_devices = m.cast.players;
+        f.guest = m.cast.guest;
         *f.answers.borrow_mut() = m
             .facts
             .into_iter()

@@ -1,0 +1,45 @@
+[package]
+name = "patina-tv"
+description = "PatinaPlayer for Android TV: a screen and speakers for the player on your phone or PC to play on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The app's native library (packaging/build-tv-apk.sh).
+[lib]
+name = "patina_tv"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+# The same screen in a window, to work on it without a TV.
+[[bin]]
+name = "patina-tv-preview"
+path = "src/bin/preview.rs"
+
+[features]
+# Link the FFmpeg built by packaging/build-ffmpeg-android.sh. The linker
+# leaves all of it out again: nothing here decodes.
+static-ffmpeg = ["patina-core/static-ffmpeg"]
+
+[dependencies]
+patina-core = { path = "../patina-core", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+log = "0.4"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+patina-core = { path = "../patina-core", default-features = false, features = ["alsa"] }
+slint = "1.18"
+env_logger = "0.11"
+
+# Slint's own Android backend draws with Skia, which has no ready-made
+# build for 32-bit boxes. The software renderer needs nothing.
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "renderer-software", "software-renderer-systemfonts"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+ndk = "0.9"
+jni = "0.21"
+android_logger = "0.15"
+
+[build-dependencies]
+slint-build = "1.18"

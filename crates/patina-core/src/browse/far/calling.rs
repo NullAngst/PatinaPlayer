@@ -195,6 +195,10 @@ impl Browser {
     pub fn poll_behind(&mut self, far: &mut Browser) -> Option<String> {
         self.poll();
         self.make_way(far);
+        self.far_makes_way(far);
+        if let (Some(cfg), Some(l)) = (self.moved_to.take(), far.link()) {
+            l.set_output(cfg);
+        }
         let code = far.take_far_code();
         if let Some(l) = far.link() {
             let (addr, name) = (l.addr(), l.name());

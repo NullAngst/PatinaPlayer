@@ -12,7 +12,7 @@ use super::envelope::{ANSWER_MAX, SEALED, pack_request, unpack_answer};
 use super::name::{device_name, tidy};
 use super::sealed::{End, Keys, Pairing};
 use super::server::controller;
-use super::{BUSY, FULL, SHOWN_OUT, UNREACHED, WRONG_CODE};
+use super::{BUSY, FULL, PLAY_ONLY, SHOWN_OUT, UNREACHED, WRONG_CODE};
 use super::{Cmd, Hello, IDLE, Order, Pair, Picture, Reply, SERVICE, STRANGER_MAX, Sync};
 use crate::audio::scope::Sound;
 use crate::browse::covers::CoverTarget;
@@ -21,7 +21,7 @@ use crate::cast::controller::{HOLD, Piece};
 use crate::http_server::percent_encode;
 use crate::locks::LockExt;
 
-/// A player on the network that can be controlled.
+/// A player on the network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub name: String,
@@ -31,6 +31,10 @@ pub struct Found {
     pub known: bool,
     /// It answered this time.
     pub here: bool,
+    /// It can be controlled.
+    pub controls: bool,
+    /// It lets others play on it.
+    pub plays: bool,
 }
 
 impl Found {
@@ -85,6 +89,9 @@ pub fn discover(wait: Duration, me: Option<&str>) -> Vec<Found> {
                     addr,
                     known: false,
                     here: true,
+                    // One from before 5.1 doesn't say.
+                    controls: s.get_property_val_str("control") != Some("0"),
+                    plays: s.get_property_val_str("play") == Some("1"),
                 });
             }
             Ok(_) => {}
@@ -115,6 +122,8 @@ pub struct Client {
     pub(super) code: String,
     http: reqwest::blocking::Client,
     line: Arc<Mutex<Option<Arc<Line>>>>,
+    /// It's here to play its own music there, not to control the player.
+    plays: bool,
     /// Said goodbye: no pairing again.
     gone: Arc<AtomicBool>,
 }
@@ -154,6 +163,7 @@ impl Client {
             code: code.trim().to_string(),
             http,
             line: Arc::default(),
+            plays: false,
             gone: Arc::default(),
         })
     }
@@ -162,6 +172,12 @@ impl Client {
     /// device's own name.
     pub fn called(mut self, name: &str) -> Self {
         self.name = name.into();
+        self
+    }
+
+    /// For playing on the device at the other end, not controlling it.
+    pub fn to_play(mut self) -> Self {
+        self.plays = true;
         self
     }
 
@@ -255,7 +271,10 @@ impl Client {
         });
         // Whether the codes were the same shows now, to both ends. Until
         // then this is a stranger, who gets nothing worth having.
-        let me = say(&Hello::from(&self.name, &self.id))?;
+        let me = say(&Hello {
+            play: self.plays,
+            ..Hello::from(&self.name, &self.id)
+        })?;
         let (status, _) = self
             .through(&l, "POST /api/hello", &me, until, STRANGER_MAX)?
             .ok_or_else(odd)?;
@@ -305,7 +324,12 @@ impl Client {
 
     /// Ask something: "GET /api/scope". The status and the body it gives,
     /// within `patience`, whatever it takes to get them.
-    fn ask(&self, what: &str, body: &[u8], patience: Duration) -> Result<(u16, Vec<u8>), String> {
+    pub(super) fn ask(
+        &self,
+        what: &str,
+        body: &[u8],
+        patience: Duration,
+    ) -> Result<(u16, Vec<u8>), String> {
         let until = Instant::now() + patience;
         let l = self.line(until)?;
         if let Some(a) = self.through(&l, what, body, until, ANSWER_MAX)? {
@@ -432,6 +456,7 @@ fn check(status: u16) -> Result<(), String> {
         200..=299 => Ok(()),
         401 => Err(WRONG_CODE.into()),
         403 => Err(SHOWN_OUT.into()),
+        405 => Err(PLAY_ONLY.into()),
         409 => Err(BUSY.into()),
         423 => Err(FULL.into()),
         429 => Err("too many wrong codes: wait a minute".into()),

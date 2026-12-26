@@ -1,0 +1,431 @@
+// The TV's screen, laid out for 1920 by 1080 and read from a sofa. The
+// software renderer draws it, so the big pictures (the cover with its
+// shadow, the blurred backdrop) come ready made from Rust: ../src/stage.rs.
+//
+// It's worked with a TV remote: four arrows, OK and Back.
+
+import "../../patina-gui/ui/fonts/Inter-Regular.otf";
+import "../../patina-gui/ui/fonts/Inter-SemiBold.otf";
+import "../../patina-gui/ui/fonts/Inter-Bold.otf";
+import "../../patina-gui/ui/fonts/NotoSerif-Bold.ttf";
+
+global Look {
+    out property <color> text: #f3ead6;
+    out property <color> soft: #b9c9c3;
+    out property <color> accent: #7fd3c0;
+    out property <color> copper: #e09a5f;
+    out property <color> dark: #0e1917;
+    out property <string> serif: "Noto Serif";
+}
+
+component Words inherits Text {
+    color: Look.text;
+    font-family: "Inter";
+    overflow: elide;
+}
+
+// One step of how to get music here.
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> text <=> words.text;
+    spacing: 24px;
+    Words {
+        width: 30px;
+        text: root.number;
+        color: Look.copper;
+        font-size: 28px;
+        font-weight: 700;
+    }
+    words := Words {
+        font-size: 28px;
+        color: Look.soft;
+        wrap: word-wrap;
+    }
+}
+
+component TvButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> focused;
+    height: 76px;
+    border-radius: 38px;
+    background: root.focused ? Look.text : #ffffff1f;
+    HorizontalLayout {
+        padding-left: 40px;
+        padding-right: 40px;
+        Words {
+            text: root.text;
+            font-size: 30px;
+            font-weight: 600;
+            color: root.focused ? Look.dark : Look.text;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Points up; `down` for the other way.
+component Chevron inherits Rectangle {
+    in property <bool> down;
+    height: 30px;
+    // Without paths, which would bring in a lot of code for two arrows.
+    for i in 9: Rectangle {
+        property <length> half: (root.down ? 9 - i : i + 1) * 3px;
+        x: root.width / 2 - self.half;
+        y: 1px + i * 3px;
+        width: self.half * 2;
+        height: 3px;
+        background: Look.copper;
+    }
+}
+
+component Digit inherits Rectangle {
+    in property <string> digit;
+    in property <bool> editing;
+    in property <bool> here;
+    width: root.editing ? 104px : 92px;
+    if root.editing: Rectangle {
+        height: 150px;
+        border-radius: 18px;
+        background: root.here ? Look.text : #ffffff1f;
+    }
+    if root.here: Chevron { y: -48px; }
+    if root.here: Chevron { y: 168px; down: true; }
+    Words {
+        width: 100%;
+        height: 150px;
+        text: root.digit;
+        font-size: 124px;
+        font-weight: 700;
+        color: root.here ? Look.dark : Look.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component TvWindow inherits Window {
+    title: "PatinaPlayer TV";
+    width: 1920px;
+    height: 1080px;
+    background: Look.dark;
+
+    // ----- What's here -----
+    in property <string> name;
+    in property <string> address;
+    in property <string> pin;
+    in property <string> trouble;
+    // The waves and the cassette, or the cover on its blurred self. Bigger
+    // than the screen by `slack` on each side, to drift.
+    in property <image> stage;
+    // Nothing stays in one spot for hours: some TVs burn it in.
+    in property <length> drift-x;
+    in property <length> drift-y;
+    property <length> slack: 8px;
+
+    // ----- What's playing -----
+    in property <bool> playing-here;
+    in property <string> from;
+    in property <string> song;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> next;
+    in property <bool> paused;
+    in property <bool> live;
+    in property <float> progress;
+    in property <string> at;
+    in property <string> length;
+
+    callback toggle();
+    callback skip();
+    callback back-up();
+    callback set-pin(string);
+    callback new-pin();
+    callback leave();
+
+    // ----- Changing the PIN -----
+    property <bool> editing;
+    // The digits as they're being changed, and which one is.
+    property <[int]> digits: [0, 0, 0, 0, 0, 0];
+    property <int> cursor;
+    property <int> button;
+    // While something plays, the PIN is one press away.
+    property <bool> show-pin;
+
+    changed playing-here => {
+        root.editing = false;
+        root.show-pin = false;
+    }
+
+    pure function digit(i: int) -> string {
+        root.editing ? root.digits[i] : root.shown(i)
+    }
+    in property <[string]> pin-digits;
+    pure function shown(i: int) -> string { root.pin-digits[i] }
+
+    function edit() {
+        root.digits[0] = root.pin-digits[0].to-float();
+        root.digits[1] = root.pin-digits[1].to-float();
+        root.digits[2] = root.pin-digits[2].to-float();
+        root.digits[3] = root.pin-digits[3].to-float();
+        root.digits[4] = root.pin-digits[4].to-float();
+        root.digits[5] = root.pin-digits[5].to-float();
+        root.cursor = 0;
+        root.editing = true;
+    }
+
+    function save() {
+        root.editing = false;
+        root.set-pin(root.digits[0] + "" + root.digits[1] + root.digits[2] + root.digits[3] + root.digits[4] + root.digits[5]);
+    }
+
+    function turn(by: int) {
+        root.digits[root.cursor] = mod(root.digits[root.cursor] + by + 10, 10);
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            // Held down, a key only moves through the PIN's numbers. OK would
+            // make up one PIN after another.
+            if (e.repeat && !(root.editing && (e.text == Key.UpArrow || e.text == Key.DownArrow
+                || e.text == Key.LeftArrow || e.text == Key.RightArrow))) {
+                return accept;
+            }
+            if (root.editing) {
+                if (e.text == Key.UpArrow) {
+                    root.turn(1);
+                } else if (e.text == Key.DownArrow) {
+                    root.turn(-1);
+                } else if (e.text == Key.LeftArrow) {
+                    root.cursor = max(0, root.cursor - 1);
+                } else if (e.text == Key.RightArrow) {
+                    root.cursor = min(5, root.cursor + 1);
+                } else if (e.text == Key.Return) {
+                    root.save();
+                } else if (e.text == Key.Back || e.text == Key.Escape) {
+                    root.editing = false;
+                } else if (e.text >= "0" && e.text <= "9") {
+                    root.digits[root.cursor] = e.text.to-float();
+                    root.cursor = min(5, root.cursor + 1);
+                } else {
+                    return reject;
+                }
+                return accept;
+            }
+            if (root.playing-here) {
+                if (e.text == Key.Return || e.text == " ") {
+                    root.toggle();
+                } else if (e.text == Key.LeftArrow) {
+                    root.back-up();
+                } else if (e.text == Key.RightArrow) {
+                    root.skip();
+                } else if (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                    root.show-pin = !root.show-pin;
+                } else if (e.text == Key.Back || e.text == Key.Escape) {
+                    if (root.show-pin) {
+                        root.show-pin = false;
+                    } else {
+                        root.leave();
+                    }
+                } else {
+                    return reject;
+                }
+                return accept;
+            }
+            if (e.text == Key.LeftArrow || e.text == Key.UpArrow) {
+                root.button = 0;
+            } else if (e.text == Key.RightArrow || e.text == Key.DownArrow) {
+                root.button = 1;
+            } else if (e.text == Key.Return) {
+                if (root.button == 0) {
+                    root.edit();
+                } else {
+                    root.new-pin();
+                }
+            } else if (e.text == Key.Back || e.text == Key.Escape) {
+                root.leave();
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+    forward-focus: keys;
+
+    Image {
+        x: root.drift-x - root.slack;
+        y: root.drift-y - root.slack;
+        source: root.stage;
+        width: 1936px;
+        height: 1096px;
+    }
+
+    // ----- Waiting -----
+    if !root.playing-here: Rectangle {
+        x: root.drift-x;
+        y: root.drift-y;
+        Words {
+            x: 110px;
+            y: 84px;
+            text: "PatinaPlayer";
+            font-family: Look.serif;
+            font-size: 40px;
+            font-weight: 700;
+            color: Look.copper;
+        }
+        Words {
+            x: 110px;
+            y: 142px;
+            width: 1100px;
+            text: root.trouble == "" ? "Ready to play" : root.trouble;
+            font-size: root.trouble == "" ? 64px : 36px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+        Words {
+            x: 110px;
+            y: 268px;
+            text: root.editing ? "Up and down change a number, left and right go to the next. OK saves." : "PIN";
+            font-size: 30px;
+            font-weight: 600;
+            color: Look.accent;
+        }
+        HorizontalLayout {
+            x: 104px;
+            y: root.editing ? 362px : 300px;
+            height: 150px;
+            spacing: root.editing ? 14px : 0px;
+            for i in 3: Digit { digit: root.digit(i); editing: root.editing; here: root.editing && root.cursor == i; }
+            Rectangle { width: 34px; }
+            for i in 3: Digit { digit: root.digit(i + 3); editing: root.editing; here: root.editing && root.cursor == i + 3; }
+        }
+        if !root.editing: Words {
+            x: 110px;
+            y: 458px;
+            width: 900px;
+            text: root.address == "" ? root.name : root.address + "   " + root.name;
+            font-size: 30px;
+            color: Look.soft;
+        }
+        if !root.editing: HorizontalLayout {
+            x: 110px;
+            y: 526px;
+            spacing: 24px;
+            alignment: start;
+            TvButton { text: "Change the PIN"; focused: root.button == 0; }
+            TvButton { text: "Make up a new one"; focused: root.button == 1; }
+        }
+        if !root.editing: VerticalLayout {
+            x: 110px;
+            y: 646px;
+            width: 960px;
+            spacing: 14px;
+            alignment: start;
+            Step { number: "1"; text: "In PatinaPlayer, press the remote button, or open Settings, Remote control."; }
+            Step { number: "2"; text: "Pick Play on a device, then " + root.name + ", and type the PIN."; }
+        }
+        if root.editing: Words {
+            x: 110px;
+            y: 640px;
+            text: "Back leaves it as it was.";
+            font-size: 30px;
+            color: Look.soft;
+        }
+    }
+
+    // ----- Playing -----
+    if root.playing-here: Rectangle {
+        x: root.drift-x;
+        y: root.drift-y;
+        VerticalLayout {
+            x: 900px;
+            y: 190px;
+            width: 900px;
+            height: 520px;
+            alignment: center;
+            spacing: 14px;
+            Words {
+                text: root.song;
+                font-family: Look.serif;
+                font-size: 72px;
+                font-weight: 700;
+                wrap: word-wrap;
+                height: min(self.preferred-height, 290px);
+            }
+            Words {
+                text: root.artist;
+                font-size: 44px;
+                font-weight: 600;
+            }
+            Words {
+                text: root.album;
+                font-size: 34px;
+                color: Look.soft;
+            }
+        }
+        if !root.live: Rectangle {
+            x: 900px;
+            y: 744px;
+            width: 900px;
+            height: 10px;
+            border-radius: 5px;
+            background: #ffffff33;
+            Rectangle {
+                x: 0px;
+                width: max(10px, parent.width * clamp(root.progress, 0, 1));
+                border-radius: 5px;
+                background: Look.accent;
+            }
+        }
+        Words {
+            x: 900px;
+            y: 774px;
+            text: root.live ? "Live" : root.at;
+            font-size: 28px;
+            color: root.live ? Look.copper : Look.soft;
+        }
+        if root.paused: Words {
+            x: 900px;
+            y: 774px;
+            width: 900px;
+            text: "Paused";
+            font-size: 28px;
+            font-weight: 600;
+            color: Look.copper;
+            horizontal-alignment: center;
+        }
+        if !root.live: Words {
+            x: 900px;
+            y: 774px;
+            width: 900px;
+            text: root.length;
+            font-size: 28px;
+            color: Look.soft;
+            horizontal-alignment: right;
+        }
+        Words {
+            x: 140px;
+            y: 960px;
+            width: 700px;
+            text: "Playing from " + root.from + (root.show-pin ? "" : ".  Up shows the PIN");
+            font-size: 28px;
+            color: Look.soft;
+        }
+        if root.next != "" && !root.show-pin: Words {
+            x: 900px;
+            y: 960px;
+            width: 900px;
+            text: "Next: " + root.next;
+            font-size: 28px;
+            color: Look.soft;
+            horizontal-alignment: right;
+        }
+        if root.show-pin: Words {
+            x: 900px;
+            y: 952px;
+            width: 900px;
+            text: "PIN " + root.pin + "   " + root.address;
+            font-size: 36px;
+            font-weight: 700;
+            color: Look.copper;
+            horizontal-alignment: right;
+        }
+    }
+}

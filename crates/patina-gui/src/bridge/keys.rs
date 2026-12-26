@@ -146,8 +146,10 @@ impl State {
                 return false;
             }
         } else if is(Key::LeftArrow) {
+            self.seeking = None;
             p.send(Command::SeekBy(if shift { -30.0 } else { -5.0 }));
         } else if is(Key::RightArrow) {
+            self.seeking = None;
             p.send(Command::SeekBy(if shift { 30.0 } else { 5.0 }));
         } else if is(Key::Delete) {
             if matches!(

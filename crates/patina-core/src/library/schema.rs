@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-pub const VERSION: i64 = 13;
+pub const VERSION: i64 = 14;
 
 /// Paths and dirs are stored as BLOBs of their raw bytes, since Linux
 /// filenames don't have to be UTF-8 and a lossy copy can't be opened.
@@ -349,6 +349,13 @@ CREATE TABLE waveforms (
 );
 "#;
 
+/// A song that moved takes its plays and its places in playlists along,
+/// and looked through all of them for each one that did.
+const V14: &str = r#"
+CREATE INDEX plays_song ON plays(song);
+CREATE INDEX playlist_items_uri ON playlist_items(uri);
+"#;
+
 /// Songs whose files went away, with what was known about them, so a file
 /// that was moved or renamed is recognized when it turns up again. And which
 /// file on its disk each song is, which finds one that was renamed and had
@@ -438,6 +445,9 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     if current < 13 {
         tx.execute_batch(V13)?;
+    }
+    if current < 14 {
+        tx.execute_batch(V14)?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()

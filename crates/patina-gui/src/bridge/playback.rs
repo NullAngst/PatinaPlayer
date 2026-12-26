@@ -3,6 +3,30 @@
 use super::*;
 
 impl State {
+    /// The seek bar stays where it was let go of until the player is there:
+    /// for a moment it's still at the old place, and one on another device
+    /// for longer.
+    fn hold_seek(&mut self) {
+        const WAIT: Duration = Duration::from_secs(2);
+        /// Near enough to be there, and played on a little since.
+        const NEAR: Duration = Duration::from_millis(600);
+        let Some((song, to, since)) = self.seeking else {
+            return;
+        };
+        // One on another device tells where it is now and then, and an
+        // answer from before the seek can come after one from past it.
+        let far = self.b.is_far();
+        let passed = since.elapsed();
+        let at = self.snap.position;
+        let there = at + NEAR >= to && at <= to + passed + NEAR;
+        if (there && !far) || passed > WAIT || self.snap.current != song {
+            self.seeking = None;
+        } else {
+            let playing = far && self.snap.state == PlayState::Playing;
+            self.snap.position = if playing { to + passed } else { to };
+        }
+    }
+
     pub(super) fn sync_playback(&mut self, ui: &AppWindow) {
         // Every tick: the stars follow the song, and synced lyrics the
         // position.
@@ -83,6 +107,7 @@ impl State {
                 ui.set_level_label(SharedString::new());
             }
         }
+        self.hold_seek();
         let s = &self.snap;
         // In whole pixels of the seek bar. Any change draws the window
         // again, and one too small to see did that 20 times a second.
@@ -115,6 +140,7 @@ impl State {
         ui.set_volume_locked(s.volume_locked);
         ui.set_muted(s.muted);
         ui.set_output_label(ss(s.output.clone().unwrap_or_default()));
+        ui.set_guest_name(ss(self.home().guest_name().unwrap_or_default()));
         ui.set_casting(s.cast.is_some());
         ui.set_cast_name(ss(s
             .cast

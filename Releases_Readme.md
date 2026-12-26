@@ -51,9 +51,15 @@ FreeBSD's libutil has a `pw_init()` of its own, so FreeBSD's PipeWire renames Pi
 
 A plain `cargo build` on FreeBSD needs the same `--config` line; the script prints the folder to point it at: `cargo build --release --config "patch.crates-io.pipewire-sys.path=\"$(bash packaging/patch-pipewire-freebsd.sh target/pipewire-freebsd)\""`
 
-### The APK, locally
+### The APKs, locally
 
-`bash packaging/build-apk.sh`. It needs the Android SDK with build-tools and a platform of 34 or newer (`ANDROID_HOME`), the NDK (`ANDROID_NDK_ROOT`), JDK 17 or newer, cmake, `curl` and `patch`, and `rustup target add aarch64-linux-android`. It builds FFmpeg and Mbed TLS for Android first, then the Rust library, the Java side and the APK, without Gradle. The result lands in `target/apk/`.
+`bash packaging/build-apk.sh` makes the phone's, and `bash packaging/build-apk.sh tv` the TV app's. They need the Android SDK with build-tools and a platform of 34 or newer (`ANDROID_HOME`), the NDK (`ANDROID_NDK_ROOT`), JDK 17 or newer, cmake, `curl` and `patch`, and `rustup target add aarch64-linux-android` (and `armv7-linux-androideabi` for the TV's, which has both in it since most TV boxes run only 32-bit apps). The script builds FFmpeg for Android first, then the Rust library, the Java side and the APK, without Gradle. The TV app decodes nothing itself, so its FFmpeg is an empty one. The result lands in `target/apk/`.
+
+The TV app also runs in a window on Linux, which is the quick way to work on its screen: `cargo run -p patina-tv --bin patina-tv-preview`. The arrow keys, Enter and Escape are the remote. Add `-- null` for no sound.
+
+### The Docker image, locally
+
+`docker build -f docker/Dockerfile -t patinaplayer .` from the top of the repository, then `bash docker/smoke-test.sh patinaplayer`, which starts it in each of its three modes. Without Docker, `cargo run -p patina-headless` with the settings from [docker/README.md](docker/README.md) in front (`CONTROL_PLAY=play PATINA_KEY=... `) is the same program.
 
 Slint's Android backend panics on a mouse wheel (scroll events hit a `todo!()` in it, as of Slint 1.19) and took a mouse click as a finger press on top of the button press. `packaging/patch-slint-android.sh` fixes that for the build: it downloads the backend at the version `Cargo.lock` has, checks it against the lockfile's checksum, applies `packaging/slint-android-mouse.patch`, and hands the patched copy to cargo with `--config` for that one build. Nothing is pinned and nothing is vendored in the repo, so it follows Slint as `cargo update` moves it. `Cargo.lock` is put back the way it was afterwards. If a Slint release changes that code so the patch no longer applies, the build stops and says so while the wheel still crashes, or warns and goes on without the patch once Slint handles it itself.
 
@@ -61,7 +67,7 @@ Without a release key in the environment it signs with a debug key kept in `targ
 
 ## How it's put together
 
-It's two apps on one core: a desktop app (Slint) that's also the Android app, and a terminal app (ratatui). They share the config, the library and every view, so a fix to how something behaves lands in both.
+It's two apps on one core: a desktop app (Slint) that's also the Android app, and a terminal app (ratatui). They share the config, the library and every view, so a fix to how something behaves lands in both. Two small ones use the same core for playing on another device: the TV app and the Docker version.
 
 ```
 crates/
@@ -69,13 +75,19 @@ crates/
   patina-gui/       the desktop app (Slint), and the window the Android app shows
   patina-tui/       the terminal app (ratatui)
   patina-android/   the Android app's native library and its JNI glue
+  patina-tv/        the TV app: its screen, its PIN and its JNI glue
+  patina-headless/  the program in the Docker image, with no screen
 android/            manifest, icons and the Java side (permissions, media session, Android Auto, devices)
+android-tv/         the same for the TV app
+docker/             the Dockerfile, the compose file and how to run it
 assets/             app icon (SVG sources and their PNGs) and desktop file
 packaging/          AppImage, Flatpak, APK and FreeBSD builds, FFmpeg for each, and the patches they need
 .github/workflows/  tests on every push, real servers in containers, releases when you run them on a tag
 ```
 
 Each feature has a file of its own, named for what it does: the bridge between the window and the core is `patina-gui/src/bridge/` (the rows, the sidebar, the EQ panel, choosing a cover, the keyboard...), the window's Slint is split the same way in `patina-gui/ui/` (the three layouts share the pages, and `room_bar.slint`, `wall.slint`, `places_menu.slint` and `source_menu.slint` are what Library and Record Wall add), and Settings' rows are one file per group in `patina-core/src/browse/settings/`. To check or change a feature, read its file.
+
+Play on a device is three files in the core: `control/play_there.rs` sends the sound, `control/play_here.rs` receives it, and `browse/play_here.rs` lets it have the sound card when this device was playing something itself. It uses the remote control's server, port and encryption, with a permission of its own.
 
 The core owns all the state, and every view and what each action does lives in `patina-core/src/browse`, so both frontends only draw and take input. The library runs on its own thread with SQLite in WAL mode, so views read while a scan writes. The queue refers to entries by id, never by position, which is what lets you reorder while the decoder is already reading the next song.
 
@@ -89,20 +101,22 @@ To time indexing on your own collection: `cargo run --release -p patina-core --e
 
 ## Making a release
 
-The Release workflow builds the AppImage, the Flatpak, the APK and the FreeBSD tarball from a tag and attaches them to that tag's release. It only runs when you start it, never on a push.
+The Release workflow builds the AppImage, the Flatpak, both APKs, the FreeBSD tarball and the Docker image from a tag, attaches the files to that tag's release and puts the image on ghcr.io. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
-2. Under Choose a tag, type a new tag (like `v5.0.0`) and create it there, on `main`. A release moves the middle number up (5.0.0, 5.1.0 ... 5.9.0), and after 5.9.0 comes 6.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
-3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v5.0.0 - Three layouts ...`), and the notes are everything under that header. Click Publish release.
+2. Under Choose a tag, type a new tag (like `v5.1.0`) and create it there, on `main`. A release moves the middle number up (5.0.0, 5.1.0 ... 5.9.0), and after 5.9.0 comes 6.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
+3. The title is the version's header in [CHANGELOG.md](CHANGELOG.md) without the date (`v5.1.0 - Play on another device ...`), and the notes are everything under that header. Click Publish release.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
-6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, the APK, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it.
+6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, both APKs, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it, and the Docker image gets the `latest` tag beside its version.
 
 If it was run on a branch, or there's no release for the tag yet, it stops in the first few seconds and says which. Running it again on the same tag replaces the files on the release.
 
-To try the builds before making a release, run the Test build workflow instead: Actions, Test build, Run workflow, on whichever branch. It runs the same four builds with no release needed and publishes nothing; the files are on the run's page under Artifacts. Once it's green, make the release and its tag as above.
+To try the builds before making a release, run the Test build workflow instead: Actions, Test build, Run workflow, on whichever branch. It runs the same builds with no release needed and publishes nothing; the files are on the run's page under Artifacts. Once it's green, make the release and its tag as above.
 
-THE APK HAS TO BE SIGNED WITH THE SAME KEY EVERY RELEASE, or Android refuses to install it over the old one and the app's data is lost to a reinstall. Put the keystore and its passwords in the repository's secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Until they're there, the APK build fails on purpose and the AppImage still ships.
+AFTER THE FIRST RELEASE WITH A DOCKER IMAGE, MAKE IT PUBLIC ONCE, or nobody else can pull it: your GitHub profile, Packages, patinaplayer, Package settings, Change visibility, Public. GitHub starts every new package private and has no way for the workflow to change that. The run warns about it until it's done.
+
+THE APKS HAVE TO BE SIGNED WITH THE SAME KEY EVERY RELEASE, or Android refuses to install it over the old one and the app's data is lost to a reinstall. Put the keystore and its passwords in the repository's secrets once (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). The TV app uses the same key. Until they're there, the APK builds fail on purpose and the AppImage still ships.
 
 The Flatpak needs two things set up once:
 

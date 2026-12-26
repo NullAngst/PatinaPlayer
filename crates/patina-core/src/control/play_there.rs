@@ -1,0 +1,391 @@
+//! Playing on another PatinaPlayer that lets others do that
+//! ([`super::play_here`]): this player's sound goes there, with what it's
+//! from, and the buttons pressed there come back.
+//!
+//! The player's output fills an [`Outlet`], as it does for a controller.
+//! One thread here takes the sound out of that and sends it on, as fast as
+//! the answers ask for it. Another says what's playing, twice a second:
+//! that's also how the other end knows this one is still here while
+//! nothing plays.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use super::UNREACHED;
+use super::client::Client;
+use super::play_here::{ENDED, Press, Song, Told, Took};
+use crate::cast::Target;
+use crate::cast::controller::{Outlet, Piece};
+use crate::http_server::percent_encode;
+use crate::locks::LockExt;
+use crate::player::{Command, PlayState, Player};
+
+/// How often it says what's playing.
+const TELL: Duration = Duration::from_millis(500);
+/// How long the other end may be out of reach before that's it. Wi-Fi
+/// takes a few seconds to come back by itself.
+const PATIENCE: Duration = Duration::from_secs(12);
+/// Before trying again.
+const AGAIN: Duration = Duration::from_millis(400);
+/// For an answer that waits until there's room for more sound, a few
+/// seconds at the very most.
+const SOUND: Duration = Duration::from_secs(6);
+const ANSWER: Duration = Duration::from_secs(4);
+/// A cover is a few hundred kilobytes.
+const COVER: Duration = Duration::from_secs(20);
+/// How long the last song's may stay up while this one's is on its way.
+const STALE: Duration = Duration::from_secs(2);
+/// Its size, for a TV.
+const COVER_SIZE: u32 = 900;
+
+/// Why it can't play there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum No {
+    /// It started again, or gave up on this end: begin anew.
+    StartFirst,
+    /// Perhaps in a moment.
+    Unreached(String),
+    /// That won't change.
+    Never(String),
+}
+
+/// This player's sound going to another device, until it's dropped.
+pub struct PlayThere {
+    target: Target,
+    stop: Arc<AtomicBool>,
+    why: Arc<Mutex<Option<String>>>,
+}
+
+struct Way {
+    client: Client,
+    player: Player,
+    outlet: Arc<Outlet>,
+    target: Target,
+    stop: Arc<AtomicBool>,
+    why: Arc<Mutex<Option<String>>>,
+}
+
+/// See whether `client` can play there, and be the one who does from now
+/// on. For the moment a device is picked: a wrong code shows right away.
+pub fn start(client: &Client) -> Result<(), String> {
+    say_start(client).map_err(|no| match no {
+        No::Unreached(why) | No::Never(why) => why,
+        No::StartFirst => "it didn't answer".into(),
+    })
+}
+
+impl PlayThere {
+    /// Send what `player` plays to `target`, by way of `client`, which has
+    /// [`start`]ed.
+    pub fn new(client: Client, player: &Player, target: Target) -> Self {
+        let there = Self {
+            target: target.clone(),
+            stop: Arc::default(),
+            why: Arc::default(),
+        };
+        let way = Arc::new(Way {
+            client,
+            player: player.clone(),
+            outlet: player.outlet().clone(),
+            target,
+            stop: there.stop.clone(),
+            why: there.why.clone(),
+        });
+        let telling = way.clone();
+        let threads = [
+            spawn("patina-play-there", move || way.send()),
+            spawn("patina-play-tell", move || telling.tell()),
+        ];
+        if let Some(e) = threads.into_iter().find_map(Result::err) {
+            *there.why.locked() = Some(e.to_string());
+        }
+        there
+    }
+
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    /// Why it stopped, once it has.
+    pub fn over(&self) -> Option<String> {
+        self.why.locked().clone()
+    }
+}
+
+impl Drop for PlayThere {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> std::io::Result<JoinHandle<()>> {
+    std::thread::Builder::new().name(name.into()).spawn(f)
+}
+
+impl Way {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    fn give_up(&self, why: String) {
+        self.why.locked().get_or_insert(why);
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Do `f` until it works, starting anew where that's what it takes.
+    /// None if it's over.
+    fn keep_at<T>(&self, f: impl Fn() -> Result<T, No>) -> Option<T> {
+        let until = Instant::now() + PATIENCE;
+        while !self.stopped() {
+            let no = match f() {
+                Ok(t) => return Some(t),
+                Err(No::StartFirst) => match say_start(&self.client) {
+                    Ok(()) => continue,
+                    Err(no) => no,
+                },
+                Err(no) => no,
+            };
+            match no {
+                No::Never(why) => self.give_up(why),
+                No::Unreached(why) if Instant::now() >= until => self.give_up(why),
+                _ => std::thread::sleep(AGAIN),
+            }
+        }
+        None
+    }
+
+    /// The sound, for as long as it goes there.
+    fn send(&self) {
+        let (mut from, mut frames) = (0, 1);
+        while !self.stopped() {
+            let who = &self.target.addr;
+            let Some(piece) = self.outlet.take(who, from, frames, &self.stop) else {
+                // The player hasn't got round to it yet, or it plays
+                // elsewhere now, and this is about to be dropped.
+                std::thread::sleep(AGAIN / 10);
+                continue;
+            };
+            from = piece.end();
+            let Some(took) = self.keep_at(|| send_piece(&self.client, &piece)) else {
+                return;
+            };
+            frames = took.frames.max(1);
+            self.pressed(took.presses);
+        }
+    }
+
+    /// What it's from, and what's pressed there. And that it's over.
+    fn tell(&self) {
+        let mut cover = Cover::default();
+        while !self.stopped() {
+            let song = Song {
+                cover: cover.key(&self.player),
+                ..now_playing(&self.player)
+            };
+            let Some(told) = self.keep_at(|| send_song(&self.client, &song)) else {
+                break;
+            };
+            self.pressed(told.presses);
+            if told.cover
+                && let Some(picture) = cover.picture(&song.cover)
+            {
+                let key = percent_encode(song.cover.as_bytes());
+                let _ = post(
+                    &self.client,
+                    &format!("/api/play/cover?key={key}"),
+                    &picture,
+                    COVER,
+                );
+            }
+            self.wait(&song, &cover);
+        }
+        // Not when the other end said it's over.
+        if self.why.locked().is_none() {
+            let _ = post(&self.client, "/api/play/end", &[], ANSWER);
+        }
+        self.client.bye();
+    }
+
+    /// Buttons pressed at the other end.
+    fn pressed(&self, all: Vec<Press>) {
+        for p in all {
+            self.player.send(match p {
+                Press::Toggle => Command::TogglePause,
+                Press::Play => Command::Play,
+                Press::Pause => Command::Pause,
+                Press::Next => Command::Next,
+                Press::Previous => Command::Back,
+            });
+        }
+    }
+
+    /// Until it's time to say it again, or there's something else to say.
+    fn wait(&self, said: &Song, cover: &Cover) {
+        let until = Instant::now() + TELL;
+        while Instant::now() < until && !self.stopped() {
+            std::thread::sleep(TELL / 10);
+            let now = now_playing(&self.player);
+            if now.playing != said.playing || now.title != said.title || cover.found_one() {
+                return;
+            }
+        }
+    }
+}
+
+/// The playing song's cover, looked for on a thread of its own: it may
+/// have to come from a server first.
+#[derive(Default)]
+struct Cover {
+    of: Option<PathBuf>,
+    /// What the thread came back with, once it has. It may be none.
+    found: Arc<Mutex<Option<Option<Picture>>>>,
+    /// The one to show. The last song's stays while this one's is looked
+    /// for: on an album it's the same one, and otherwise the picture would
+    /// go blank between any two songs.
+    shown: Option<Picture>,
+    since: Option<Instant>,
+}
+
+/// What tells it from others, and its file's bytes.
+type Picture = (String, Vec<u8>);
+
+impl Cover {
+    /// Tells the cover of what `player` plays from others. Empty for none.
+    fn key(&mut self, player: &Player) -> String {
+        let track = player.snapshot().track.map(|t| t.path);
+        if track != self.of {
+            self.found = Arc::default();
+            self.since = Some(Instant::now());
+            self.of.clone_from(&track);
+            match track.filter(|t| !t.as_os_str().is_empty()) {
+                Some(track) => {
+                    let found = self.found.clone();
+                    let _ = spawn("patina-play-cover", move || {
+                        let file = crate::art::cached_file(&track, COVER_SIZE);
+                        let bytes = file.and_then(|f| std::fs::read(f).ok());
+                        *found.locked() = Some(bytes.map(|b| (name_of(&b), b)));
+                    });
+                }
+                None => *self.found.locked() = Some(None),
+            }
+        }
+        if let Some(found) = self.found.locked().take() {
+            self.shown = found;
+            self.since = None;
+        } else if self.since.is_some_and(|t| t.elapsed() >= STALE) {
+            self.shown = None;
+        }
+        let shown = self.shown.as_ref();
+        shown.map(|(k, _)| k.clone()).unwrap_or_default()
+    }
+
+    /// There's another one to tell of.
+    fn found_one(&self) -> bool {
+        self.found.locked().is_some()
+    }
+
+    fn picture(&self, key: &str) -> Option<Vec<u8>> {
+        let shown = self.shown.as_ref().filter(|(k, _)| k == key);
+        shown.map(|(_, b)| b.clone())
+    }
+}
+
+/// The same for the same picture: an album's songs share one.
+fn name_of(picture: &[u8]) -> String {
+    let mut h = DefaultHasher::new();
+    picture.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn now_playing(player: &Player) -> Song {
+    let s = player.snapshot();
+    let Some(t) = s.track else {
+        return Song::default();
+    };
+    let ms = |d: Duration| d.as_millis() as u64;
+    let next = {
+        let q = player.queue();
+        let after = q
+            .play_order()
+            .iter()
+            .skip_while(|id| Some(**id) != s.current);
+        let next = after.skip(1).find_map(|id| q.get(*id));
+        next.map(|e| e.info.display_title()).unwrap_or_default()
+    };
+    // Radio says what's on in its stream, and its name is the title.
+    let station = t.display_title();
+    let (title, artist) = match s.live_title.filter(|l| s.live && !l.is_empty()) {
+        Some(on) => (on, station),
+        None => (station, t.artist.unwrap_or_default()),
+    };
+    Song {
+        title,
+        artist,
+        album: t.album.unwrap_or_default(),
+        next,
+        playing: s.state == PlayState::Playing,
+        live: s.live,
+        at_ms: ms(s.position),
+        length_ms: s.duration.map_or(0, ms),
+        cover: String::new(),
+    }
+}
+
+// ----- What goes over -----
+
+fn say_start(c: &Client) -> Result<(), No> {
+    post(c, "/api/play/start", &[], ANSWER).map(|_| ())
+}
+
+fn send_piece(c: &Client, p: &Piece) -> Result<Took, No> {
+    read(&post(c, "/api/play", &p.to_bytes(), SOUND)?)
+}
+
+fn send_song(c: &Client, s: &Song) -> Result<Told, No> {
+    let body = serde_json::to_vec(s).map_err(|e| No::Never(e.to_string()))?;
+    read(&post(c, "/api/play/song", &body, ANSWER)?)
+}
+
+fn read<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, No> {
+    serde_json::from_slice(body).map_err(|e| No::Never(e.to_string()))
+}
+
+fn post(c: &Client, path: &str, body: &[u8], patience: Duration) -> Result<Vec<u8>, No> {
+    let (status, answer) = c
+        .ask(&format!("POST {path}"), body, patience)
+        .map_err(|e| unreached(c, e))?;
+    match status {
+        200..=299 => Ok(answer),
+        428 => Err(No::StartFirst),
+        409 => Err(No::Never(ENDED.into())),
+        404 => Err(No::Never(format!(
+            "{} needs PatinaPlayer 5.1 or newer",
+            c.addr()
+        ))),
+        501 => Err(No::Never(format!(
+            "{} doesn't let others play on it. \"Let others play here\" is in its Settings, under Remote control",
+            c.addr()
+        ))),
+        // Its own music may only just be making way for this.
+        500 => Err(No::Unreached(String::from_utf8(answer).unwrap_or_default())),
+        _ => Err(No::Never(match String::from_utf8(answer) {
+            Ok(why) if !why.is_empty() => why,
+            _ => format!("{} answered {status}", c.addr()),
+        })),
+    }
+}
+
+/// Only what says so is worth another try: a wrong code stays wrong, and
+/// each try counts as a guess.
+fn unreached(c: &Client, why: String) -> No {
+    let slow = why == format!("{} took too long", c.addr());
+    if slow || why.starts_with(UNREACHED) {
+        No::Unreached(why)
+    } else {
+        No::Never(why)
+    }
+}

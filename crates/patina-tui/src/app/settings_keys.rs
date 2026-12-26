@@ -132,12 +132,14 @@ impl App {
                 Control::Action(_) if st.key == SettingKey::FindDlna => self.b.find_dlna(),
                 Control::Action(_) if st.key == SettingKey::RemoteCode => self.b.new_remote_code(),
                 Control::Action(_) if st.key == SettingKey::ControlAnother => self.open_players(),
+                Control::Action(_) if st.key == SettingKey::PlayOnDevice => self.open_cast(),
                 Control::Action(_)
                     if matches!(
                         st.key,
                         SettingKey::PlexSignIn
                             | SettingKey::SnapRefresh
                             | SettingKey::SnapListen(_)
+                            | SettingKey::EndGuest
                             | SettingKey::ShowOut(_)
                     ) =>
                 {
@@ -226,7 +228,6 @@ impl App {
         true
     }
 
-    /// Change a setting, asking first if it needs a yes.
     /// Where the sound goes, picked from the devices there are now.
     pub(super) fn pick_device(&mut self) {
         let Some(st) = self.b.device_setting() else {
@@ -245,6 +246,21 @@ impl App {
         }
     }
 
+    /// The same for this device's own player, while another one is
+    /// controlled.
+    pub(super) fn pick_own_device(&mut self) {
+        let Some(st) = self.home_mut().device_setting() else {
+            return;
+        };
+        if let Control::Choice { options, index } = st.control {
+            self.modal = Modal::PickOwnDevice {
+                options: options.into_iter().map(|(_, l)| l).collect(),
+                selected: index,
+            };
+        }
+    }
+
+    /// Change a setting, asking first if it needs a yes.
     pub(super) fn change_setting(&mut self, key: SettingKey, change: Change) {
         match self.b.setting_warning(&key, &change) {
             Some(w) => {
