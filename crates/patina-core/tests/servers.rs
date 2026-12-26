@@ -3,14 +3,18 @@
 
 mod common;
 
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Ampache, Flavor, Subsonic};
 use patina_core::library::Library;
+use patina_core::remote::service::Job;
 use patina_core::remote::{
-    self, Client, RemoteError, ServerConfig, ServerKind, StreamFormat, sync,
+    self, Client, RemoteError, RemoteEvent, RemoteService, ServerConfig, ServerKind, ServerState,
+    ServerStatus, StreamFormat, sync,
 };
+use patina_core::secrets::Secrets;
 
 fn cfg(name: &str, url: &str, user: &str, kind: ServerKind) -> ServerConfig {
     ServerConfig {
@@ -147,6 +151,197 @@ fn navidrome_syncs_whole_then_only_what_changed() {
 }
 
 #[test]
+fn a_server_that_lists_nothing_keeps_its_songs_here() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = remote::connect(&cfg("Mt", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
+    // One that never had any is simply empty.
+    let albums = std::mem::take(&mut srv.state.lock().unwrap().albums);
+    sync_all(&mut lib, "Mt", ServerKind::Subsonic, c.as_ref());
+    srv.state.lock().unwrap().albums = albums;
+    sync_all(&mut lib, "Mt", ServerKind::Subsonic, c.as_ref());
+    // Its music folder isn't mounted.
+    srv.state.lock().unwrap().albums.clear();
+    let r = sync::sync_library(
+        &mut lib,
+        "Mt",
+        ServerKind::Subsonic,
+        c.as_ref(),
+        false,
+        &|_, _| {},
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(r, Err(sync::SyncError::Empty)));
+    assert_eq!(lib.track_count().unwrap(), 5);
+}
+
+#[test]
+fn an_album_the_server_fails_on_doesnt_hold_up_the_rest() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = remote::connect(&cfg("Hf", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
+    let broken = |n| {
+        let mut st = srv.state.lock().unwrap();
+        st.broken.insert("getAlbum".into(), (500, n));
+    };
+    broken(1);
+    let s = sync_all(&mut lib, "Hf", ServerKind::Subsonic, c.as_ref());
+    assert_eq!((s.albums, s.added), (1, 2), "the second one came");
+    // The other one is asked for again.
+    let s = sync_all(&mut lib, "Hf", ServerKind::Subsonic, c.as_ref());
+    assert_eq!((s.albums, s.added), (1, 3));
+}
+
+#[test]
+fn songs_keep_their_place_when_their_album_gets_a_new_id() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = remote::connect(&cfg("Mv", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
+    sync_all(&mut lib, "Mv", ServerKind::Subsonic, c.as_ref());
+    let row = |lib: &Library, id: &str| {
+        let rows = lib.tracks_by_remote("Mv", &[id.to_string()]).unwrap();
+        rows.into_iter().next().unwrap()
+    };
+    let before = row(&lib, "11").unwrap();
+    {
+        let mut st = srv.state.lock().unwrap();
+        st.albums[0].id = "9".into();
+        // And one song that's new to it, by its id.
+        st.albums[0].songs[1].id = "99".into();
+    }
+    sync_all(&mut lib, "Mv", ServerKind::Subsonic, c.as_ref());
+    assert_eq!(lib.track_count().unwrap(), 5);
+    // The same row, so its date and its plays.
+    assert_eq!(row(&lib, "11").unwrap().id, before.id);
+    let new = row(&lib, "99").unwrap();
+    assert!(
+        new.path.ends_with("02 - Floyd the Barber.flac"),
+        "{:?}",
+        new.path
+    );
+    assert!(row(&lib, "12").is_none());
+}
+
+#[test]
+fn a_server_renamed_while_it_syncs_gets_no_songs_under_its_old_name() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = remote::connect(&cfg("Rn", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("lib.db");
+    let mut lib = Library::open(&db).unwrap();
+    let r = sync::sync_library(
+        &mut lib,
+        "Rn",
+        ServerKind::Subsonic,
+        c.as_ref(),
+        false,
+        // Between the list of albums and the first one's songs.
+        &|_, _| {
+            let mut lib = Library::open(&db).unwrap();
+            remote::rename_source(&mut lib, "Rn", "Rn 2").unwrap();
+        },
+        &AtomicBool::new(false),
+    );
+    assert!(matches!(r, Err(sync::SyncError::Cancelled)));
+    assert_eq!(lib.track_count().unwrap(), 0);
+}
+
+/// The server threads, with one server and its password.
+fn service(dir: &std::path::Path, c: &ServerConfig) -> RemoteService {
+    Library::open(&dir.join("lib.db")).unwrap();
+    let secrets = dir.join("secrets.toml");
+    common::write_secret(&secrets, &c.secret_key(), &c.user, "pw");
+    RemoteService::start(
+        &dir.join("lib.db"),
+        vec![c.clone()],
+        Arc::new(Secrets::with(None, secrets)),
+    )
+}
+
+fn first(s: &RemoteService) -> Option<ServerStatus> {
+    s.statuses().into_iter().next()
+}
+
+fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !f() {
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_server_edited_while_it_syncs_stays_connected() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    srv.state.lock().unwrap().album_pause = Duration::from_millis(400);
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = cfg("Ed", &srv.url, "user", ServerKind::Subsonic);
+    let s = service(dir.path(), &c);
+    wait_for("the sync to start", || {
+        first(&s).is_some_and(|s| matches!(s.state, ServerState::Syncing { total: 2, .. }))
+    });
+    c.stream = StreamFormat::Opus;
+    s.set_servers(vec![c]);
+    let connected = || remote::registry().client("Ed").ok();
+    wait_for("the edited one", || {
+        connected().is_some_and(|c| c.stream_setting().0 == StreamFormat::Opus)
+    });
+    let done = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < done {
+        assert!(connected().is_some(), "the old thread took it down");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(first(&s).unwrap().state, ServerState::Ready);
+}
+
+#[test]
+fn a_playlist_cut_off_halfway_is_sent_again() {
+    let srv = Ampache::start("user", "pw");
+    let dir = tempfile::tempdir().unwrap();
+    let c = cfg("Cut", &srv.url, "user", ServerKind::Ampache);
+    let s = service(dir.path(), &c);
+    wait_for("the sync", || {
+        first(&s).is_some_and(|s| s.state == ServerState::Ready && s.last_sync.is_some())
+    });
+    let songs = ["11", "12", "13"].map(String::from).to_vec();
+    s.job(
+        "Cut",
+        Job::CreatePlaylist {
+            name: "Mix".into(),
+            songs: songs.clone(),
+        },
+    );
+    let on_server = || {
+        let st = srv.state.lock().unwrap();
+        st.playlists
+            .first()
+            .map(|p| (p.id.clone(), p.songs.clone()))
+    };
+    wait_for("the list", || on_server().is_some_and(|p| p.1.len() == 3));
+    let id = on_server().unwrap().0;
+    // It empties the list, and can't fill it.
+    srv.state
+        .lock()
+        .unwrap()
+        .broken
+        .insert("playlist_add_song".into(), (502, 1));
+    let want = vec!["13".to_string(), "11".into()];
+    let songs = want.clone();
+    s.job("Cut", Job::ReplacePlaylist { id, songs });
+    wait_for("the trouble", || {
+        s.events()
+            .try_iter()
+            .any(|e| matches!(e, RemoteEvent::Error(_)))
+    });
+    assert_ne!(on_server().unwrap().1, want);
+    s.sync(None);
+    wait_for("the list again", || on_server().unwrap().1 == want);
+}
+
+#[test]
 fn gonic_quirks_sync_the_same() {
     let srv = Subsonic::start(Flavor::Gonic, "user", "pw", None);
     let c = remote::connect(&cfg("G", &srv.url, "user", ServerKind::Subsonic), "pw").unwrap();
@@ -186,7 +381,9 @@ fn playlists_round_trip_through_the_server() {
         let many: Vec<String> = ids.iter().cycle().take(400).cloned().collect();
         let id = c.create_playlist("Mix", &many).unwrap();
         assert_eq!(srv.state.lock().unwrap().playlists[0].songs.len(), 400);
-        c.replace_playlist(&id, &ids[..2]).unwrap();
+        c.replace_playlist(&id, &ids[..1]).unwrap();
+        c.add_to_playlist(&id, &ids[1..2]).unwrap();
+        assert_eq!(srv.state.lock().unwrap().playlists[0].songs, ids[..2]);
         c.rename_playlist(&id, "Mix 2").unwrap();
         let lists = c.playlists().unwrap();
         assert_eq!((lists[0].name.as_str(), lists[0].song_count), ("Mix 2", 2));

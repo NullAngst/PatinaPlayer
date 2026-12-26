@@ -9,7 +9,7 @@
 use crate::locks::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,8 @@ use crate::secrets::{Secrets, Stored};
 const RESYNC: Duration = Duration::from_secs(30 * 60);
 /// A streams-only server (Icecast) is read more often: mounts come and go.
 const RESYNC_STREAMS: Duration = Duration::from_secs(5 * 60);
+/// How soon to send a playlist again after that broke off.
+const SEND_AGAIN: Duration = Duration::from_secs(15);
 /// Waits between tries while a server can't be reached.
 const RETRY: [u64; 5] = [15, 30, 60, 120, 300];
 /// How often a connected server is checked for still being there, so a
@@ -114,6 +116,11 @@ pub enum Job {
     },
     /// Set a playlist's songs to exactly these.
     ReplacePlaylist {
+        id: String,
+        songs: Vec<String>,
+    },
+    /// Put these at a playlist's end.
+    AddToPlaylist {
         id: String,
         songs: Vec<String>,
     },
@@ -278,8 +285,35 @@ impl Drop for RemoteService {
     }
 }
 
+/// A server's thread, as the manager has it.
+struct Hand {
+    cfg: ServerConfig,
+    tx: Sender<WCmd>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Hand {
+    fn start(cfg: ServerConfig, ctx: &Arc<Ctx>) -> Self {
+        let (tx, rx) = unbounded();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (c2, ctx2, cancel2) = (cfg.clone(), ctx.clone(), cancel.clone());
+        std::thread::Builder::new()
+            .name(format!("patina-server-{}", cfg.name))
+            .spawn(move || worker(c2, rx, ctx2, cancel2))
+            .expect("spawn server thread");
+        Self { cfg, tx, cancel }
+    }
+
+    /// In the middle of a sync too. What it was asked for before still gets
+    /// done.
+    fn stop(self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        let _ = self.tx.send(WCmd::Stop);
+    }
+}
+
 fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
-    let mut workers: HashMap<String, (ServerConfig, Sender<WCmd>)> = HashMap::new();
+    let mut workers: HashMap<String, Hand> = HashMap::new();
     for cmd in rx {
         match cmd {
             Cmd::Servers(list) => {
@@ -291,8 +325,8 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
                     .cloned()
                     .collect();
                 for name in gone {
-                    if let Some((_, w)) = workers.remove(&name) {
-                        let _ = w.send(WCmd::Stop);
+                    if let Some(w) = workers.remove(&name) {
+                        w.stop();
                     }
                     forget(&ctx, &name);
                 }
@@ -310,41 +344,35 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
                     }
                 }
                 for cfg in list {
-                    let same = workers.get(&cfg.name).is_some_and(|(c, _)| *c == cfg);
+                    let same = workers.get(&cfg.name).is_some_and(|w| w.cfg == cfg);
                     if same {
                         continue;
                     }
-                    if let Some((_, w)) = workers.remove(&cfg.name) {
-                        let _ = w.send(WCmd::Stop);
+                    if let Some(w) = workers.remove(&cfg.name) {
+                        w.stop();
                     }
-                    let (wtx, wrx) = unbounded();
-                    let (c2, ctx2) = (cfg.clone(), ctx.clone());
-                    std::thread::Builder::new()
-                        .name(format!("patina-server-{}", cfg.name))
-                        .spawn(move || worker(c2, wrx, ctx2))
-                        .expect("spawn server thread");
-                    workers.insert(cfg.name.clone(), (cfg, wtx));
+                    workers.insert(cfg.name.clone(), Hand::start(cfg, &ctx));
                 }
             }
             Cmd::Sync(None) => {
-                for (_, w) in workers.values() {
-                    let _ = w.send(WCmd::Sync(false));
+                for w in workers.values() {
+                    let _ = w.tx.send(WCmd::Sync(false));
                 }
             }
             Cmd::Sync(Some(name)) => {
                 // Asked for by name, from Settings: read it all.
-                if let Some((_, w)) = workers.get(&name) {
-                    let _ = w.send(WCmd::Sync(true));
+                if let Some(w) = workers.get(&name) {
+                    let _ = w.tx.send(WCmd::Sync(true));
                 }
             }
             Cmd::Check(name) => {
-                if let Some((_, w)) = workers.get(&name) {
-                    let _ = w.send(WCmd::Check);
+                if let Some(w) = workers.get(&name) {
+                    let _ = w.tx.send(WCmd::Check);
                 }
             }
             Cmd::Job(name, job) => match workers.get(&name) {
-                Some((_, w)) => {
-                    let _ = w.send(WCmd::Job(job));
+                Some(w) => {
+                    let _ = w.tx.send(WCmd::Job(job));
                 }
                 None => {
                     let _ = ctx
@@ -363,8 +391,8 @@ fn manager(rx: Receiver<Cmd>, ctx: Arc<Ctx>, order: Arc<Mutex<Vec<String>>>) {
             Cmd::Quit => break,
         }
     }
-    for (_, (_, w)) in workers {
-        let _ = w.send(WCmd::Stop);
+    for (_, w) in workers {
+        w.stop();
     }
 }
 
@@ -475,12 +503,16 @@ struct Worker {
     next_sync: Instant,
     next_ping: Instant,
     tries: usize,
-    cancel: AtomicBool,
+    /// Told to stop. Another thread may look after the server by now, so
+    /// this one keeps what it finds to itself.
+    cancel: Arc<AtomicBool>,
+    /// Playlists whose songs couldn't be sent, by id, to send again.
+    unsent: HashMap<String, Vec<String>>,
     /// The next sync reads every album, not only changed ones.
     full: bool,
 }
 
-fn worker(cfg: ServerConfig, rx: Receiver<WCmd>, ctx: Arc<Ctx>) {
+fn worker(cfg: ServerConfig, rx: Receiver<WCmd>, ctx: Arc<Ctx>, cancel: Arc<AtomicBool>) {
     let lib = match Library::open(&ctx.db) {
         Ok(l) => l,
         Err(e) => {
@@ -500,21 +532,14 @@ fn worker(cfg: ServerConfig, rx: Receiver<WCmd>, ctx: Arc<Ctx>) {
         next_sync: Instant::now(),
         next_ping: Instant::now() + PING_EVERY,
         tries: 0,
-        cancel: AtomicBool::new(false),
+        cancel,
+        unsent: HashMap::new(),
         full: false,
     };
-    w.ctx
-        .set_state(&w.cfg.name, |s| s.state = ServerState::Connecting);
+    w.set_state(|s| s.state = ServerState::Connecting);
     loop {
-        let now = Instant::now();
-        if w.client.is_none() && now >= w.next_connect {
-            w.connect();
-        }
-        if w.client.is_some() && Instant::now() >= w.next_sync {
-            w.sync();
-        }
-        if w.client.is_some() && Instant::now() >= w.next_ping {
-            w.ping();
+        if !w.stopped() {
+            w.look_after();
         }
         let wake = if w.client.is_some() {
             w.next_sync.min(w.next_ping)
@@ -544,7 +569,7 @@ fn worker(cfg: ServerConfig, rx: Receiver<WCmd>, ctx: Arc<Ctx>) {
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
-    registry().set_client(&w.cfg.name, None);
+    w.disconnect();
 }
 
 impl Worker {
@@ -552,9 +577,37 @@ impl Worker {
         &self.cfg.name
     }
 
+    fn stopped(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn set_state(&self, f: impl FnOnce(&mut ServerStatus)) {
+        if !self.stopped() {
+            self.ctx.set_state(&self.cfg.name, f);
+        }
+    }
+
+    fn disconnect(&mut self) {
+        if let Some(c) = self.client.take() {
+            registry().drop_client(&self.cfg.name, &c);
+        }
+    }
+
+    /// Connect, sync or see that it's there, whichever is due.
+    fn look_after(&mut self) {
+        if self.client.is_none() && Instant::now() >= self.next_connect {
+            self.connect();
+        }
+        if self.client.is_some() && Instant::now() >= self.next_sync {
+            self.sync();
+        }
+        if self.client.is_some() && Instant::now() >= self.next_ping {
+            self.ping();
+        }
+    }
+
     fn connect(&mut self) {
-        self.ctx
-            .set_state(&self.cfg.name, |s| s.state = ServerState::Connecting);
+        self.set_state(|s| s.state = ServerState::Connecting);
         let saved = if self.cfg.kind.logs_in() {
             self.ctx.secrets.get(&self.cfg.secret_key(), &self.cfg.user)
         } else {
@@ -563,8 +616,7 @@ impl Worker {
         let secret = match saved {
             Ok(Some(s)) => s,
             Ok(None) => {
-                self.ctx
-                    .set_state(&self.cfg.name, |s| s.state = ServerState::NoPassword);
+                self.set_state(|s| s.state = ServerState::NoPassword);
                 // Nothing to retry with until a password is given.
                 self.next_connect = Instant::now() + Duration::from_secs(365 * 24 * 3600);
                 return;
@@ -575,6 +627,8 @@ impl Worker {
             }
         };
         match super::connect(&self.cfg, &secret) {
+            // That can take a while, and the server was edited meanwhile.
+            Ok(_) if self.stopped() => {}
             Ok(c) => {
                 self.save_fresh(c.as_ref());
                 registry().set_client(&self.cfg.name, Some(c.clone()));
@@ -582,14 +636,13 @@ impl Worker {
                 self.client = Some(c);
                 self.tries = 0;
                 self.next_sync = Instant::now();
-                self.ctx.set_state(&self.cfg.name, |s| {
+                self.set_state(|s| {
                     s.state = ServerState::Ready;
                     s.info = Some(info);
                 });
             }
             Err(RemoteError::Auth) => {
-                self.ctx
-                    .set_state(&self.cfg.name, |s| s.state = ServerState::BadLogin);
+                self.set_state(|s| s.state = ServerState::BadLogin);
                 self.next_connect = Instant::now() + Duration::from_secs(365 * 24 * 3600);
             }
             Err(e) => self.offline(e.to_string()),
@@ -634,10 +687,8 @@ impl Worker {
         let wait = RETRY[self.tries.min(RETRY.len() - 1)];
         self.tries += 1;
         self.next_connect = Instant::now() + Duration::from_secs(wait);
-        self.client = None;
-        registry().set_client(&self.cfg.name, None);
-        self.ctx
-            .set_state(&self.cfg.name, |s| s.state = ServerState::Offline(why));
+        self.disconnect();
+        self.set_state(|s| s.state = ServerState::Offline(why));
     }
 
     fn sync(&mut self) {
@@ -646,11 +697,12 @@ impl Worker {
         };
         let name = self.cfg.name.clone();
         let kind: ServerKind = self.cfg.kind;
-        self.ctx.set_state(&name, |s| {
-            s.state = ServerState::Syncing { done: 0, total: 0 }
-        });
-        let ctx = self.ctx.clone();
+        self.set_state(|s| s.state = ServerState::Syncing { done: 0, total: 0 });
+        let (ctx, cancel) = (self.ctx.clone(), self.cancel.clone());
         let progress = |done: usize, total: usize| {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             ctx.set_state(&name, |s| s.state = ServerState::Syncing { done, total });
             if done > 0 {
                 let _ = ctx.events.send(RemoteEvent::Changed);
@@ -663,7 +715,7 @@ impl Worker {
                 log::info!("{name} streams: {e}");
                 Vec::new()
             });
-            self.ctx.set_state(&name, |s| {
+            self.set_state(|s| {
                 s.state = ServerState::Ready;
                 s.last_sync = Some(crate::library::now_secs());
                 s.stations = stations;
@@ -680,6 +732,9 @@ impl Worker {
             &progress,
             &self.cancel,
         );
+        if self.stopped() {
+            return;
+        }
         match res {
             Ok(stats) => {
                 if stats.changed() {
@@ -687,10 +742,8 @@ impl Worker {
                 }
             }
             Err(SyncError::Remote(RemoteError::Auth)) => {
-                self.client = None;
-                registry().set_client(&name, None);
-                self.ctx
-                    .set_state(&name, |s| s.state = ServerState::BadLogin);
+                self.disconnect();
+                self.set_state(|s| s.state = ServerState::BadLogin);
                 self.next_connect = Instant::now() + Duration::from_secs(365 * 24 * 3600);
                 return;
             }
@@ -704,21 +757,30 @@ impl Worker {
                     .ctx
                     .events
                     .send(RemoteEvent::Error(format!("syncing {name}: {e}")));
+                if matches!(e, SyncError::Empty) {
+                    // Its playlists would come back empty as well.
+                    self.set_state(|s| s.state = ServerState::Ready);
+                    self.next_sync = Instant::now() + RESYNC;
+                    return;
+                }
             }
         }
         // The rest is smaller and less important: a failure in one doesn't
         // stop the others.
-        match sync::sync_playlists(&mut self.lib, &name, kind, client.as_ref()) {
-            Ok(true) => {
-                let _ = self.ctx.events.send(RemoteEvent::Changed);
-            }
-            Ok(false) => {}
-            Err(e) => {
-                log::warn!("{name} playlists: {e}");
-                let _ = self
-                    .ctx
-                    .events
-                    .send(RemoteEvent::Error(format!("{name}'s playlists: {e}")));
+        self.send_again(client.as_ref());
+        if self.unsent.is_empty() {
+            match sync::sync_playlists(&mut self.lib, &name, kind, client.as_ref()) {
+                Ok(true) => {
+                    let _ = self.ctx.events.send(RemoteEvent::Changed);
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    log::warn!("{name} playlists: {e}");
+                    let _ = self
+                        .ctx
+                        .events
+                        .send(RemoteEvent::Error(format!("{name}'s playlists: {e}")));
+                }
             }
         }
         // Your marks: what's waiting goes first, so the server's answer
@@ -743,12 +805,49 @@ impl Worker {
             }
             Err(e) => log::info!("{name} podcasts: {e}"),
         }
-        self.ctx.set_state(&name, |s| {
+        self.set_state(|s| {
             s.state = ServerState::Ready;
             s.last_sync = Some(crate::library::now_secs());
             s.stations = stations;
         });
-        self.next_sync = Instant::now() + RESYNC;
+        let next = if self.unsent.is_empty() {
+            RESYNC
+        } else {
+            SEND_AGAIN * 4
+        };
+        self.next_sync = Instant::now() + next;
+    }
+
+    /// Playlists that were cut off halfway, whole. Until they're through,
+    /// what the server has of them isn't read back: it could be half.
+    fn send_again(&mut self, c: &dyn Client) {
+        let name = self.cfg.name.clone();
+        self.unsent
+            .retain(|id, songs| match c.replace_playlist(id, songs) {
+                Ok(()) => false,
+                Err(e) => {
+                    log::info!("{name}: playlist {id} still can't be sent: {e}");
+                    matches!(e, RemoteError::Http(_))
+                }
+            });
+    }
+
+    /// Set a playlist's songs. Some servers can only empty it and fill it
+    /// again, so when that breaks off, it's kept to do over.
+    fn replace_playlist(
+        &mut self,
+        c: &dyn Client,
+        id: String,
+        songs: Vec<String>,
+    ) -> Result<(), RemoteError> {
+        let r = c.replace_playlist(&id, &songs);
+        if matches!(r, Err(RemoteError::Http(_))) {
+            self.unsent.insert(id, songs);
+            self.next_sync = Instant::now() + SEND_AGAIN;
+        } else {
+            self.unsent.remove(&id);
+        }
+        r
     }
 
     fn job(&mut self, job: Job) {
@@ -764,6 +863,7 @@ impl Worker {
             job,
             Job::CreatePlaylist { .. }
                 | Job::ReplacePlaylist { .. }
+                | Job::AddToPlaylist { .. }
                 | Job::RenamePlaylist { .. }
                 | Job::DeletePlaylist { .. }
         );
@@ -771,9 +871,21 @@ impl Worker {
             Job::CreatePlaylist { name: list, songs } => c
                 .create_playlist(&list, &songs)
                 .map(|_| Some(RemoteEvent::Done(format!("Made \"{list}\" on {name}")))),
-            Job::ReplacePlaylist { id, songs } => c.replace_playlist(&id, &songs).map(|_| None),
+            Job::ReplacePlaylist { id, songs } => {
+                self.replace_playlist(c.as_ref(), id, songs).map(|_| None)
+            }
+            Job::AddToPlaylist { id, songs } => match self.unsent.remove(&id) {
+                Some(mut all) => {
+                    all.extend(songs);
+                    self.replace_playlist(c.as_ref(), id, all).map(|_| None)
+                }
+                None => c.add_to_playlist(&id, &songs).map(|_| None),
+            },
             Job::RenamePlaylist { id, name: n } => c.rename_playlist(&id, &n).map(|_| None),
-            Job::DeletePlaylist { id } => c.delete_playlist(&id).map(|_| None),
+            Job::DeletePlaylist { id } => {
+                self.unsent.remove(&id);
+                c.delete_playlist(&id).map(|_| None)
+            }
             Job::SaveQueue { ids, current, pos } => {
                 c.save_queue(&ids, current.as_deref(), pos).map(|_| None)
             }
@@ -809,7 +921,7 @@ impl Worker {
                     .send(RemoteEvent::Error(format!("{name}: {e}")));
             }
         }
-        if playlists_changed {
+        if playlists_changed && self.unsent.is_empty() {
             // Read them back, so the copy here matches the server.
             match sync::sync_playlists(&mut self.lib, &name, self.cfg.kind, c.as_ref()) {
                 Ok(_) => {

@@ -771,18 +771,6 @@ impl Plex {
         )
     }
 
-    fn add_to_playlist(&self, id: &str, songs: &[String]) -> Result<()> {
-        for chunk in songs.chunks(PLAYLIST_CHUNK) {
-            self.call(
-                Method::PUT,
-                &format!("/playlists/{id}/items"),
-                &[("uri", self.uri_for(chunk))],
-                None,
-            )?;
-        }
-        Ok(())
-    }
-
     fn artist_key(&self, name: &str) -> Option<(String, Option<String>)> {
         self.artists.locked().get(&name.to_lowercase()).cloned()
     }
@@ -1195,6 +1183,18 @@ impl Client for Plex {
     fn replace_playlist(&self, id: &str, songs: &[String]) -> Result<()> {
         self.call(Method::DELETE, &format!("/playlists/{id}/items"), &[], None)?;
         self.add_to_playlist(id, songs)
+    }
+
+    fn add_to_playlist(&self, id: &str, songs: &[String]) -> Result<()> {
+        for chunk in songs.chunks(PLAYLIST_CHUNK) {
+            self.call(
+                Method::PUT,
+                &format!("/playlists/{id}/items"),
+                &[("uri", self.uri_for(chunk))],
+                None,
+            )?;
+        }
+        Ok(())
     }
 
     fn rename_playlist(&self, id: &str, name: &str) -> Result<()> {
