@@ -21,6 +21,7 @@ pub(crate) mod http;
 pub mod icecast;
 pub mod plex;
 pub mod plex_tv;
+mod rename;
 pub mod service;
 pub mod subsonic;
 pub mod sync;
@@ -33,6 +34,7 @@ use std::time::Duration;
 
 use crate::library::Library;
 
+pub use rename::rename_source;
 pub use service::{RemoteEvent, RemoteService, ServerState, ServerStatus};
 
 /// What every server path starts with.
@@ -463,6 +465,10 @@ pub trait Client: Send + Sync {
     fn create_playlist(&self, name: &str, songs: &[String]) -> Result<String>;
     /// Set a playlist's songs to exactly these, in this order.
     fn replace_playlist(&self, id: &str, songs: &[String]) -> Result<()>;
+    /// Put these songs at a playlist's end, and leave the rest of it alone.
+    fn add_to_playlist(&self, _id: &str, _songs: &[String]) -> Result<()> {
+        Err(RemoteError::Unsupported("playlists"))
+    }
     fn rename_playlist(&self, id: &str, name: &str) -> Result<()>;
     fn delete_playlist(&self, id: &str) -> Result<()>;
     fn radio(&self) -> Result<Vec<RemoteStation>>;
@@ -710,6 +716,18 @@ impl Registry {
 
     pub fn set_client(&self, server: &str, client: Option<Arc<dyn Client>>) {
         *self.entry(server).client.write_locked() = client;
+    }
+
+    /// `client` is done with. Another one may have taken its place by now
+    /// (the server was edited), and that one stays.
+    pub fn drop_client(&self, server: &str, client: &Arc<dyn Client>) {
+        let Some(e) = self.servers.read_locked().get(server).cloned() else {
+            return;
+        };
+        let mut now = e.client.write_locked();
+        if now.as_ref().is_some_and(|c| Arc::ptr_eq(c, client)) {
+            *now = None;
+        }
     }
 
     /// Servers that are connected right now.

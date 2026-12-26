@@ -594,10 +594,21 @@ impl Feeder {
                     let progress = reader.progress();
                     let slot = reader.why();
                     why = Some(slot.clone());
-                    Source::open_reader(reader, &name, opts).map_err(|e| match progress.error() {
-                        Some(w) => format!("couldn't download it: {w}"),
-                        None => read_reason(&slot).unwrap_or_else(|| e.to_string()),
-                    })
+                    match Source::open_reader(reader, &name, opts) {
+                        // No room to keep it: the server still has it.
+                        Err(_) if progress.disk_failed() => crate::remote::registry()
+                            .stream(r)
+                            .map_err(|e| e.to_string())
+                            .and_then(|(url, raw)| {
+                                original &= raw;
+                                Source::open_with(&url, self.open_options(&info))
+                                    .map_err(|e| e.to_string())
+                            }),
+                        r => r.map_err(|e| match progress.error() {
+                            Some(w) => format!("couldn't download it: {w}"),
+                            None => read_reason(&slot).unwrap_or_else(|| e.to_string()),
+                        }),
+                    }
                 }
                 Some(Err(e)) => Err(e),
                 None => crate::remote::registry()

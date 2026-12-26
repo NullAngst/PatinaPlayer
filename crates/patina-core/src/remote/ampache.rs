@@ -426,7 +426,7 @@ impl Ampache {
             disc_no: s.disk.filter(|d| *d > 0.0).map(|d| d as u32),
             year: s.year.filter(|y| *y > 0.0).map(|y| y as i32),
             genres: s.genre.into_iter().filter_map(|g| g.name).collect(),
-            duration: s.time.filter(|t| *t > 0.0).map(Duration::from_secs_f64),
+            duration: http::secs(s.time),
             suffix,
             sample_rate: s.rate.filter(|r| *r > 0.0).map(|r| r as u32),
             bits: None,
@@ -693,12 +693,7 @@ impl Client for Ampache {
         )?;
         let p: Playlist = serde_json::from_value(Self::object(v, "playlist"))
             .map_err(|e| RemoteError::Parse(format!("playlist_create: {e}")))?;
-        for s in songs {
-            self.get(
-                "playlist_add_song",
-                &[("filter", p.id.clone()), ("song", s.clone())],
-            )?;
-        }
+        self.add_to_playlist(&p.id, songs)?;
         Ok(p.id)
     }
 
@@ -707,6 +702,10 @@ impl Client for Ampache {
             "playlist_remove_song",
             &[("filter", id.into()), ("clear", "1".into())],
         )?;
+        self.add_to_playlist(id, songs)
+    }
+
+    fn add_to_playlist(&self, id: &str, songs: &[String]) -> Result<()> {
         for s in songs {
             self.get(
                 "playlist_add_song",
@@ -766,7 +765,7 @@ impl Client for Ampache {
                             stream_id: on_server.then(|| e.id.clone()),
                             title: e.title.or(e.name).unwrap_or_else(|| e.id.clone()),
                             published: e.pubdate.as_deref().and_then(http::date_secs),
-                            duration: e.time.filter(|t| *t > 0.0).map(Duration::from_secs_f64),
+                            duration: http::secs(e.time),
                             description: e.description,
                             size: e.size.map(|s| s as i64),
                             id: e.id,

@@ -31,6 +31,10 @@ pub enum SyncError {
     Db(#[from] rusqlite::Error),
     #[error("cancelled")]
     Cancelled,
+    /// More likely a server that lost sight of its music (a disk that isn't
+    /// mounted, an index being rebuilt) than one that has none any more.
+    #[error("it lists no albums at all right now, so its songs here are kept")]
+    Empty,
 }
 
 pub type Result<T> = std::result::Result<T, SyncError>;
@@ -157,13 +161,15 @@ fn album_key(source_id: i64, s: &RemoteSong, dir: &Path) -> String {
     }
 }
 
-/// Write one album's songs. Returns the album keys touched.
+/// Write one album's songs. Returns the album keys touched. `gone` are the
+/// albums the server doesn't list any more.
 fn write_album(
     tx: &rusqlite::Transaction,
     source_id: i64,
     root: &Path,
     album_id: &str,
     songs: &[RemoteSong],
+    gone: &HashSet<&str>,
     stats: &mut SyncStats,
 ) -> Result<HashSet<String>> {
     let mut touched = HashSet::new();
@@ -190,15 +196,21 @@ fn write_album(
         let mut path = song_path(root, s);
         // Two songs on one path (a fake path built from tags can do that):
         // the second gets its id in the name.
-        let owner: Option<Option<String>> = tx
+        let owner: Option<(Option<String>, Option<String>)> = tx
             .query_row(
-                "SELECT remote_id FROM tracks WHERE path = ?1",
+                "SELECT remote_id, remote_album FROM tracks WHERE path = ?1",
                 [path_bytes(&path)],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        if matches!(&owner, Some(o) if o.as_deref() != Some(s.id.as_str())) {
-            path = with_id(&path, &s.id);
+        if let Some((_, album)) = owner.filter(|(o, _)| o.as_deref() != Some(s.id.as_str())) {
+            if album.is_some_and(|a| gone.contains(a.as_str())) {
+                // The same song under a new id.
+                tx.execute("DELETE FROM tracks WHERE path = ?1", [path_bytes(&path)])?;
+                stats.removed += 1;
+            } else {
+                path = with_id(&path, &s.id);
+            }
         }
         let dir = path.parent().unwrap_or(root).to_path_buf();
         let filename = path
@@ -345,6 +357,9 @@ pub fn sync_library(
         st.query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
+    if albums.is_empty() && !known.is_empty() {
+        return Err(SyncError::Empty);
+    }
     let listed: HashSet<&str> = albums.iter().map(|a| a.id.as_str()).collect();
     let todo: Vec<_> = albums
         .iter()
@@ -353,10 +368,71 @@ pub fn sync_library(
     let mut stats = SyncStats::default();
 
     // Albums that left the server.
-    let gone: Vec<&String> = known
+    let gone: HashSet<&str> = known
         .keys()
-        .filter(|k| !listed.contains(k.as_str()))
+        .map(String::as_str)
+        .filter(|k| !listed.contains(k))
         .collect();
+
+    let total = todo.len();
+    progress(0, total);
+    // One album the server trips over doesn't hold up the rest.
+    let mut failed: Option<RemoteError> = None;
+    for (n, batch) in todo.chunks(BATCH).enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(SyncError::Cancelled);
+        }
+        // Fetch first, then write, so the database isn't held while the
+        // network is slow.
+        let mut fetched = Vec::with_capacity(batch.len());
+        for a in batch {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(SyncError::Cancelled);
+            }
+            match client.album_songs(&a.id) {
+                Ok(songs) => fetched.push((*a, songs)),
+                Err(e @ (RemoteError::Server { .. } | RemoteError::Parse(_))) => {
+                    // Not noted as read, so the next sync asks again.
+                    log::warn!("{server}: album {} by {}: {e}", a.name, a.artist);
+                    failed.get_or_insert(e);
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let tx = lib
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // Renamed or removed meanwhile: these paths aren't its own any more.
+        let own = "SELECT 1 FROM sources WHERE id = ?1 AND root = ?2";
+        if !tx
+            .prepare(own)?
+            .exists(params![source_id, path_bytes(&root)])?
+        {
+            return Err(SyncError::Cancelled);
+        }
+        let mut touched = HashSet::new();
+        for (a, songs) in &fetched {
+            touched.extend(write_album(
+                &tx, source_id, &root, &a.id, songs, &gone, &mut stats,
+            )?);
+            tx.execute(
+                "INSERT INTO remote_albums (source_id, album_id, sig) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT(source_id, album_id) DO UPDATE SET sig = excluded.sig",
+                params![source_id, a.id, a.signature()],
+            )?;
+            stats.albums += 1;
+        }
+        rebuild_albums(&tx, &touched)?;
+        tx.commit()?;
+        progress(((n + 1) * BATCH).min(total), total);
+    }
+    if stats.albums == 0
+        && let Some(e) = failed
+    {
+        return Err(e.into());
+    }
+    // After the rest: a song that's in another album now has gone there,
+    // with its date and its plays.
     if !gone.is_empty() {
         let tx = lib.conn.transaction()?;
         let mut touched = HashSet::new();
@@ -380,39 +456,6 @@ pub fn sync_library(
         }
         rebuild_albums(&tx, &touched)?;
         tx.commit()?;
-    }
-
-    let total = todo.len();
-    progress(0, total);
-    for (n, batch) in todo.chunks(BATCH).enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(SyncError::Cancelled);
-        }
-        // Fetch first, then write, so the database isn't held while the
-        // network is slow.
-        let mut fetched = Vec::with_capacity(batch.len());
-        for a in batch {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(SyncError::Cancelled);
-            }
-            fetched.push((*a, client.album_songs(&a.id)?));
-        }
-        let tx = lib.conn.transaction()?;
-        let mut touched = HashSet::new();
-        for (a, songs) in &fetched {
-            touched.extend(write_album(
-                &tx, source_id, &root, &a.id, songs, &mut stats,
-            )?);
-            tx.execute(
-                "INSERT INTO remote_albums (source_id, album_id, sig) VALUES (?1, ?2, ?3) \
-                 ON CONFLICT(source_id, album_id) DO UPDATE SET sig = excluded.sig",
-                params![source_id, a.id, a.signature()],
-            )?;
-            stats.albums += 1;
-        }
-        rebuild_albums(&tx, &touched)?;
-        tx.commit()?;
-        progress(((n + 1) * BATCH).min(total), total);
     }
     // Album ratings ride along with the album list, so they're read on
     // every sync, not just for albums that changed.

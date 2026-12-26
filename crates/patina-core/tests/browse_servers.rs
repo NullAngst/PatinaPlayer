@@ -218,6 +218,24 @@ fn a_server_is_added_synced_used_and_removed() {
             .iter()
             .any(|p| p.name == "Road" && p.songs.len() == 3)
     });
+    // Added to somewhere else since, which isn't known here yet: one more
+    // goes to its end and leaves that be.
+    srv.state.lock().unwrap().playlists[0]
+        .songs
+        .push("21".into());
+    let loomer = b
+        .lib
+        .as_ref()
+        .unwrap()
+        .tracks_by_remote("Home", &["22".into()])
+        .unwrap()
+        .remove(0)
+        .unwrap();
+    b.add_to_playlist(road.id, &road.name, &[loomer.path]);
+    wait(&mut b, "the server to have one more", |_| {
+        let st = srv.state.lock().unwrap();
+        st.playlists[0].songs == ["11", "12", "13", "21", "22"]
+    });
     // Local files can't go in a server playlist.
     b.add_to_playlist(
         road.id,
