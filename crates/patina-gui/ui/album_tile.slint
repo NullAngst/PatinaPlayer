@@ -11,6 +11,8 @@ export component AlbumTile inherits Rectangle {
     in property <bool> ipod;
     // On the Record Wall: the cover edge to edge, its name over its foot.
     in property <bool> wall;
+    // The arrow keys have come to it.
+    in property <bool> keyed;
     // Its album is the one playing.
     in property <bool> now;
     callback select;
@@ -73,9 +75,10 @@ export component AlbumTile inherits Rectangle {
                 background: WallInk.ground;
                 nt := Text { text: "Playing"; font-size: 14px; font-weight: 700; color: WallInk.accent; vertical-alignment: center; }
             }
-            if root.wall && item.marked: Rectangle {
-                border-width: 5px;
-                border-color: WallInk.accent;
+            if root.keyed || (root.wall && item.marked): Rectangle {
+                border-radius: root.wall ? 0px : 10px;
+                border-width: root.wall ? 5px : 3px;
+                border-color: root.wall ? WallInk.accent : P.accent-text;
             }
             // Picked: a check in the corner.
             if item.marked: Rectangle {

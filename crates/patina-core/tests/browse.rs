@@ -432,7 +432,7 @@ fn the_layout_is_picked_in_settings() {
         })
     };
     assert!(why(&b, Key::SidebarLandscape).is_some());
-    b.change_setting(&Key::Layout, Change::Set("classic".into()));
+    b.change_setting(&Key::Layout, Change::Choose(2));
     assert_eq!(setting(&mut b, Key::Layout), "Classic");
     assert_eq!(why(&b, Key::SidebarLandscape), None);
     assert_eq!(why(&b, Key::CoverAccent), None);

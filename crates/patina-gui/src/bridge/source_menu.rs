@@ -35,8 +35,13 @@ impl State {
             return;
         }
         let roots = self.b.source_rows();
-        let songs = |of: &dyn Fn(&std::path::Path) -> bool| -> i64 {
-            roots.iter().filter(|r| of(&r.root)).map(|r| r.tracks).sum()
+        // Another player's counts stay with it.
+        let far = self.b.is_far();
+        let songs = |of: &dyn Fn(&std::path::Path) -> bool| -> String {
+            if far {
+                return String::new();
+            }
+            count(roots.iter().filter(|r| of(&r.root)).map(|r| r.tracks).sum())
         };
         let scope = self.b.scope().clone();
         let mut at = Vec::new();
@@ -46,7 +51,7 @@ impl State {
             let label = ss(p.label());
             let row = match &p {
                 Pick::All => SourceRow {
-                    sub: ss(count(songs(&|_| true))),
+                    sub: ss(songs(&|_| true)),
                     dot: 3,
                     menu: 0,
                     label,
@@ -59,8 +64,8 @@ impl State {
                         (format!("{gone} folder{} missing", s_(gone as i64)), 2)
                     } else {
                         let n = folders.len() as i64;
-                        let all = count(songs(&|r| !is_remote(r)));
-                        (format!("{n} folder{}, {all}", s_(n)), 0)
+                        let all = songs(&|r| !is_remote(r));
+                        (and(format!("{n} folder{}", s_(n)), all), 0)
                     };
                     SourceRow {
                         sub: ss(sub),
@@ -77,9 +82,7 @@ impl State {
                     SourceRow {
                         sub: ss(match doing(st.as_ref()) {
                             Some(d) => format!("{what}, {d}"),
-                            None => {
-                                format!("{what}, {}", count(songs(&|r| server_of(r) == Some(name))))
-                            }
+                            None => and(what.into(), songs(&|r| server_of(r) == Some(name))),
                         }),
                         dot: light(st.as_ref()),
                         menu: 2,
@@ -113,7 +116,20 @@ impl State {
         update_model(&self.source_rows, rows);
     }
 
+    /// The library has nothing in it at all, and isn't still looking. The
+    /// Classic layout has always said "Nothing here."
+    pub(super) fn no_music(&self) -> bool {
+        !self.classic()
+            && !self.b.is_far()
+            && !self.b.library_status().is_some_and(|s| !s.ready)
+            && self.b.source_rows().iter().all(|r| r.tracks == 0)
+    }
+
     pub(super) fn source_pick(&mut self, i: usize) {
+        if self.b.section == Section::Queue {
+            // What's picked is what the library shows, so go and see it.
+            self.b.switch_soon(self.library_section);
+        }
         match self.source_at.get(i).cloned() {
             Some(SourceAt::Pick(p)) => self.b.set_scope(p),
             Some(SourceAt::Icecast(_)) => self.b.switch_soon(Section::Radio),
@@ -189,6 +205,11 @@ fn kind_name(k: ServerKind) -> &'static str {
         ServerKind::Ampache => "Ampache",
         _ => "Music server",
     }
+}
+
+/// "Plex, 1,204 songs", or only the first when there's no second.
+fn and(a: String, b: String) -> String {
+    if b.is_empty() { a } else { format!("{a}, {b}") }
 }
 
 /// 0 fine, 1 busy, 2 trouble.

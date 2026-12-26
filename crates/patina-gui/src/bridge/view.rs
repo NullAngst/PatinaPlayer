@@ -35,6 +35,7 @@ impl State {
             empty.push_str("  (´・ω・`)");
         }
         ui.set_empty_text(ss(empty));
+        ui.set_no_music(self.no_music());
         ui.set_album_tracks(self.b.in_playlist().is_none());
         ui.set_hearted_open(self.b.in_playlist() == Some(HEARTED));
         self.sync_eq_panel(ui);

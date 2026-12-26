@@ -172,6 +172,14 @@ export component AppWindow inherits Window {
     in property <string> up-to;
     in property <[SourceRow]> sources;
     in property <int> scope-dot;
+    // The library is empty: its pages offer to add some.
+    in property <bool> no-music;
+    function add-music() {
+        self.open-sources();
+        self.menu = 1;
+        self.adding = true;
+        keys.focus();
+    }
     property <SoundFacts> sound: {
         eq: root.eq-lit,
         amp: root.amp-lit,
@@ -202,6 +210,9 @@ export component AppWindow inherits Window {
     }
     // Room over the Library layout's tabs, on a window that has some.
     property <length> head-pad: !root.room || root.tight || root.short ? 0px : 18px;
+    // The last thing done was with a key, so the tile it would act on is
+    // marked.
+    property <bool> by-key;
     // A phone's search box is only its icon until it's tapped.
     property <bool> searching;
     // The panel buttons: open it, or bring it to the front when it's open
@@ -739,6 +750,13 @@ export component AppWindow inherits Window {
                 list.content-y = -((index + 1) * Ui.row-h - list.visible-height);
             }
         }
+        if layout == 1 {
+            // A tile's top and foot, and the part of the grid on screen
+            // above the Record Wall's player.
+            grid.show(
+                root.wall ? WallPlan.at(index, grid.cols).row * grid.cell : floor(index / grid.cols) * (grid.cell + Ui.tile-text),
+                root.wall ? WallPlan.at(index, grid.cols).size * grid.cell : grid.cell + Ui.tile-text);
+        }
         if layout == 2 {
             if index * 52px < qlist.content-y * -1 {
                 qlist.content-y = -index * 52px;
@@ -862,6 +880,7 @@ export component AppWindow inherits Window {
                 root.lyrics-clicked();
                 return accept;
             }
+            root.by-key = true;
             if root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt) {
                 return accept;
             }
@@ -1620,6 +1639,13 @@ export component AppWindow inherits Window {
                                 }
                             }
                             grid := Flickable {
+                                function show(top: length, tall: length) {
+                                    if top < -self.content-y {
+                                        self.content-y = -top;
+                                    } else if top + tall > -self.content-y + self.height - root.sel-gap {
+                                        self.content-y = -(top + tall - self.height + root.sel-gap);
+                                    }
+                                }
                                 vertical-stretch: 1;
                                 property <int> cols: root.wall ? max(3, floor(self.width / 236px)) : max(root.tiny ? 2 : 1, floor(self.width / (root.classic ? 188px : 204px)));
                                 property <length> cell: self.width / cols;
@@ -1636,12 +1662,13 @@ export component AppWindow inherits Window {
                                     width: grid.cell * self.spot.size;
                                     height: root.wall ? self.width : grid.cell + Ui.tile-text;
                                     wall: root.wall;
+                                    keyed: root.by-key && !root.classic && i == root.selected;
                                     now: root.wall && root.has-track && r.kind == 1 && r.title == root.np-album;
                                     item: r;
                                     selected: i == root.selected && root.layout == 1;
                                     marking: root.marking;
                                     ipod: root.ipod;
-                                    select => { root.row-select(i); keys.focus(); }
+                                    select => { root.by-key = false; root.row-select(i); keys.focus(); }
                                     activate => { root.row-activate(i); }
                                     act(a) => { root.row-select(i); root.row-act(i, a); }
                                     mark(range) => { root.row-mark(i, range); keys.focus(); }
@@ -1649,6 +1676,20 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                        }
+
+                        if root.layout < 2 && !root.classic && !root.np-open && !root.page-lyrics && !root.hero.show && root.rows.length == 0 && !root.loading && (root.layout == 1 || root.no-music): VerticalLayout {
+                            // The list says it's empty by itself, higher up.
+                            y: root.layout == 1 ? 90px : 120px;
+                            x: (parent.width - self.width) / 2;
+                            width: min(parent.width - 40px, 520px);
+                            height: self.preferred-height;
+                            spacing: 18px;
+                            if root.layout == 1: Text { text: root.empty-text; font-size: 16px; color: P.muted; horizontal-alignment: center; wrap: word-wrap; }
+                            if root.no-music: HorizontalLayout {
+                                alignment: center;
+                                Chip { h: 44px; primary: true; text: "Add music"; icon: Icons.plus; clicked => { root.add-music(); } }
+                            }
                         }
 
                         // Queue as the main view.
@@ -2128,7 +2169,8 @@ export component AppWindow inherits Window {
         }
 
         // ----- The Record Wall's places and player -----
-        if root.wall && root.menu == 2: WallPlaces {
+        // The sources' menu opens over it.
+        if root.wall && root.menu != 0: WallPlaces {
             width: keys.width;
             height: keys.height;
             here: root.here;
@@ -2159,7 +2201,7 @@ export component AppWindow inherits Window {
             changed wave-columns => { root.room-columns = self.wave-columns; }
             low: root.short-bar;
             place: root.here;
-            places-open: root.menu == 2;
+            places-open: root.menu != 0;
             searching: root.wall-search;
             tab: root.room-tab;
             remote-name: root.remote-name;
@@ -2193,7 +2235,7 @@ export component AppWindow inherits Window {
             seek(v) => { root.seek(v); keys.focus(); }
             open => { root.menu = 0; root.mini-open(); keys.focus(); }
             go(i) => { root.menu = 0; root.go-tab(i); keys.focus(); }
-            places => { root.toggle-menu(2); }
+            places => { root.toggle-menu(root.menu == 0 ? 2 : root.menu); }
             search => {
                 root.menu = 0;
                 if root.wall-search { root.searching = false; root.search-cancel(); keys.focus(); }
@@ -2210,8 +2252,8 @@ export component AppWindow inherits Window {
             property <length> least: root.height - root.inset-top - root.inset-bottom - self.top - 12px;
             TouchArea { clicked => { root.menu = 0; keys.focus(); } }
             if root.menu == 1: SourceMenu {
-                x: parent.width - self.width - (root.tight ? 8px : root.pad + 40px);
-                y: parent.top;
+                x: root.wall ? (root.tight ? 8px : root.pad - 14px) : parent.width - self.width - (root.tight ? 8px : root.pad + 40px);
+                y: root.wall ? (root.win-w >= 820px ? 82px : 64px) : parent.top;
                 width: min(380px, parent.width - 16px);
                 room: parent.least;
                 rows: root.sources;

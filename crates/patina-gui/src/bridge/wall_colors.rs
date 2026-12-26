@@ -38,7 +38,7 @@ pub(super) fn black(own: &Palette) -> Palette {
 /// or white. Without a cover, or one that's all greys, it's a dark grey.
 pub(super) fn poster(own: &Palette, cover: Option<&slint::Image>) -> Palette {
     let found = cover.and_then(strongest);
-    let (ground, ink) = found.unwrap_or_else(|| (own.raised, own.text));
+    let (ground, ink) = found.unwrap_or((own.raised, own.text));
     let mix = |a: f32| blend(ground, ink, a);
     Palette {
         bg: ground,

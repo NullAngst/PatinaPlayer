@@ -233,6 +233,9 @@ impl State {
         }
         let menu = if touch { "Long-press" } else { "Right-click" };
         match self.b.level().map(|l| &l.source) {
+            Some(Source::Playlist { id, .. }) if *id == HEARTED && !self.classic() => {
+                "No hearted songs yet. While a song plays, tap the heart in the player.".into()
+            }
             Some(Source::Playlist { id, .. }) if *id == HEARTED => {
                 "No hearted songs yet. While a song plays, tap the heart in the bar at the bottom or on Now Playing.".into()
             }
@@ -267,6 +270,8 @@ impl State {
             _ => {
                 if self.b.library_status().is_some_and(|s| !s.ready) {
                     "Scanning your folders…".into()
+                } else if self.no_music() {
+                    "No music yet. Add a folder from this device, or a server.".into()
                 } else {
                     "Nothing here.".into()
                 }
