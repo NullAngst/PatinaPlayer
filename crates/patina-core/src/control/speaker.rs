@@ -9,7 +9,7 @@
 //!
 //! With seconds kept ahead, a skip or a pause over there would come late.
 //! So the sound comes with marks ([`Piece`]), and is dropped, held or
-//! turned down here the moment one says so. A player from before 5.1.1
+//! turned down here the moment one says so. A player from before 5.2
 //! sends none, and then less is kept.
 
 use std::sync::Arc;

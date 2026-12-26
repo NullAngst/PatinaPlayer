@@ -82,7 +82,7 @@ pub enum Press {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Took {
     pub frames: usize,
-    /// It understands the marks in a [`Piece`]. One from before 5.1.1
+    /// It understands the marks in a [`Piece`]. One from before 5.2
     /// doesn't say.
     #[serde(default)]
     pub marks: bool,

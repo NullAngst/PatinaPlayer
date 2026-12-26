@@ -163,7 +163,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.1.0` for `v5.1.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.2.0` for `v5.2.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
@@ -191,6 +191,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 2. While that's going on, press Stop ... playing here on the one with the speakers. The other should say so and pause, with the sound back on its own speakers.
 3. Play something on the one with the speakers first, then play on it from the other. Its own song should pause and stay where it was. It lets go of the sound card for that (`Command::LetGo` in `crates/patina-core/src/player.rs`).
 4. `cargo test -p patina-core --test play_on_device` does all of it with stand-ins for the speakers. It also checks that a device that only lets others play can't be controlled.
+4.5. On a bad network: `cargo test -p patina-core --test control_bad_network` puts a network between two players that stops, loses its connections or both, with the sound coming out at the controller. By hand, control a computer from a phone, play it on the phone, and walk out of Wi-Fi range and back within ten seconds. The music should go on by itself, on the phone. Then turn its screen off for ten minutes: it should still play. The times that have to agree are `LOST` in `control/link.rs` (how long a controller tries) and `GONE` in `control/door.rs` (how long the player waits for it, which has to be longer). How much sound is kept ready is at the top of `control/speaker.rs`.
 5. While controlling another player, the remote button has This device's own sound. Pick another output there: the one being controlled should keep its own.
 
 ## 5.21. The TV app

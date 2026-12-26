@@ -11,7 +11,7 @@
 //! isn't heard. What happens here is to be heard at once all the same, so
 //! the sound comes with marks for a controller that asks for them
 //! ([`Ask::marks`]): that a skip made what it has worthless, that this
-//! player is paused, and how loud it's to be. One from before 5.1.1 doesn't
+//! player is paused, and how loud it's to be. One from before 5.2 doesn't
 //! ask, and gets the sound as it always did.
 
 use std::collections::VecDeque;
@@ -127,7 +127,7 @@ impl Ask {
     }
 
     /// `number` gives a value by its name, 0 without one: a controller from
-    /// before 5.1.1 says nothing of the kind.
+    /// before 5.2 says nothing of the kind.
     pub fn read(number: impl Fn(&str) -> u64) -> Self {
         match number("hold") {
             0 => Self::default(),
@@ -141,7 +141,7 @@ impl Ask {
     }
 }
 
-/// The marks, in the byte before the sound. One from before 5.1.1 takes
+/// The marks, in the byte before the sound. One from before 5.2 takes
 /// any of them for the first.
 mod mark {
     pub const RESTED: u8 = 1;

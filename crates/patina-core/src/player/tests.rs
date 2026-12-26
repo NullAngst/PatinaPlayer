@@ -126,7 +126,7 @@ fn next_and_back_go_on_from_a_song_thats_still_opening() {
 fn the_first_song_starts_over_on_another_output() {
     let (mut c, ids, _) = core(1);
     c.start_entry(ids[0], s(0));
-    c.change_output();
+    c.change_output(c.position());
     assert_eq!(c.starts, 2);
 }
 
@@ -140,12 +140,12 @@ fn a_station_moves_to_another_output_too() {
     c.queue.locked().set_info(ids[0], info);
     c.start_entry(ids[0], s(0));
     c.opens(ids[0], s(0));
-    c.change_output();
+    c.change_output(c.position());
     assert_eq!((c.starts, c.state), (1, PlayState::Playing));
     // Paused, there's nothing to go back to.
     c.opens(ids[0], s(0));
     c.command(Command::Pause);
-    c.change_output();
+    c.change_output(c.position());
     assert_eq!(c.state, PlayState::Stopped);
 }
 

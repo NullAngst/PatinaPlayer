@@ -2,6 +2,46 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.26 - v5.2.0 - Streaming that survives bad Wi-Fi, and a bug hunt through the whole player
+
+* Fixed streaming to the device that controls a player, which made the remote control flaky. A few seconds of bad Wi-Fi were enough for the player to give up on that device and take the sound back, and it never returned. It waits longer than the other one tries now, goes on where it was, and gives the sound back if the device returns within two minutes. Update both devices to get all of it. One on 5.1.0 still works with this one.
+* Fixed Play on a device giving up and starting over on a slow network, and losing sound when it did.
+* Changed how sound goes to another PatinaPlayer: a few seconds are kept ready there, up from a third of a second, so a short dropout isn't heard. Pause, skip and volume are still heard almost at once. EQ changes take a few seconds.
+* Fixed phones falling asleep while they play for, or on, another device. The app keeps the phone and its Wi-Fi awake while that's going on, and for ten minutes after a pause.
+* Fixed the Android app crashing when another device pressed Play, or a call ended, while it was in the background, and when it took over a paused player.
+* Added a notification, lock screen buttons and a pause for calls and unplugged headphones when another device plays on your phone.
+* Fixed a button pressed during a dropout getting lost without a word. Play, pause, volume and seek are sent when the connection is back, and anything else says it got no answer.
+* Fixed headphones changing over, or a busy sound card, ending the stream at once. It tries for five seconds first.
+* Fixed Next, Back and a change of output acting on the old song while a new one was still opening.
+* Fixed songs you keep offline stuttering at every song change while their server is away.
+* Fixed Shuffle leaving out songs when you started a list from the middle. The one you picked goes first and all the others follow.
+* Fixed an endless mix adding songs without end with Repeat One on.
+* Fixed the sleep timer's end of song with crossfade on, where it never stopped.
+* Fixed podcasts: an episode that breaks off keeps its place instead of counting as played, and a finished one you play again resumes where you left it.
+* Fixed radio staying on the old output after you picked another one.
+* Fixed playing on another device with a fixed output rate set, such as 96 kHz.
+* Fixed the last fifth of a second of an album being cut off, and no sound after PipeWire restarts.
+* Fixed one damaged sample in a file silencing the EQ or the amp stack until the next seek.
+* Fixed a USB DAC picked for bit-perfect on Android getting lost each time you plugged it in again.
+* Fixed Chromecasts and DLNA renderers that were switched off still showing as playing, and Snapcast ending after a short dropout.
+* Fixed hearts given offline, or before linking Last.fm, disappearing when the song played. Last.fm can't take a heart out of your library any more.
+* Fixed scrobbles and listens made offline being thrown away over a wrong key or address in Settings.
+* Fixed lyrics with an offset moving the wrong way, and lines like [Chorus] showing blank.
+* Fixed a server that suddenly lists nothing emptying your library here, one bad album stopping the whole sync, and a renamed server losing its pins, plays and playlists.
+* Fixed adding a song to a server playlist overwriting what another app had put in it, and a dropped connection leaving it half empty.
+* Fixed downloads failing on a short network drop, a Wi-Fi login page being saved as a song, and a crash when a server with thousands of kept songs was away.
+* Fixed songs on a full disk not playing from a server. They stream.
+* Fixed editing a playlist during a scan failing with "database is locked".
+* Fixed a folder inside another library folder losing its songs when its drive was unplugged, and deleted songs coming back from a drive's hidden trash.
+* Fixed undoing a playlist removal from another page, which could lose the songs for good.
+* Fixed the window freezing when a network folder stops answering.
+* Fixed passwords that couldn't be saved when the keyring is there but doesn't work. They go in the app's own file.
+* Fixed iPod syncs that filled the iPod so full that none of it showed up. It stops while there's room for the song list.
+* Changed the cover cache on disk to stop at 2 GB, 512 MB on Android. It grew forever.
+* Changed Stop to let go of the sound card after 30 seconds, as a pause does.
+
+Why: Remote control dropped whenever the sound came along. The player gave up on the other device after six seconds while that one kept trying for twelve, so one stall in the Wi-Fi ended it. Everything else came out of going through the rest of the player with the same suspicion.
+
 ## 2026.12.26 - v5.1.0 - Play on another device, a TV app and a Docker version
 
 * BREAKING: Control a device, which was called remote control, needs v5.1.0 on both devices. An older one can't control this one or be controlled by it.

@@ -960,7 +960,8 @@ impl Core {
     /// the sound ready, and hasn't come as far as was sent to it.
     fn heard_position(&self) -> Duration {
         let behind = self.shared.outlet.behind();
-        if behind.is_zero() {
+        // While a song still opens, that's where it will start.
+        if behind.is_zero() || self.segments.is_empty() {
             return self.position();
         }
         let tempo = self.playing().map_or(1.0, |s| s.tempo);
