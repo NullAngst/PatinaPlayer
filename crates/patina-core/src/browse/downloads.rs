@@ -43,12 +43,7 @@ impl Browser {
         let mut episodes = false;
         for ev in events {
             match ev {
-                CacheEvent::Changed => {
-                    changed = true;
-                    if let Some(l) = &self.level {
-                        l.cache_changed();
-                    }
-                }
+                CacheEvent::Changed => changed = true,
                 CacheEvent::EpisodeDone(id) => {
                     episodes = true;
                     let title = self
@@ -75,6 +70,22 @@ impl Browser {
         {
             self.avail_dirty = true;
         }
+        // Not for every bit of a download that comes in: it reads all the
+        // songs again.
+        if (
+            st.cache_files,
+            st.offline_files,
+            st.cache_bytes,
+            st.offline_bytes,
+        ) != (
+            self.cache_status.cache_files,
+            self.cache_status.offline_files,
+            self.cache_status.cache_bytes,
+            self.cache_status.offline_bytes,
+        ) && let Some(l) = &self.level
+        {
+            l.cache_changed();
+        }
         self.cache_status = st;
         if changed || episodes {
             self.refresh_section(Section::Downloads);
@@ -95,19 +106,24 @@ impl Browser {
 
     // ----- Offline mode -----
 
+    /// The servers nothing can be played from now.
+    pub(super) fn servers_away(&self) -> HashSet<String> {
+        let away = |s: &&crate::remote::ServerStatus| {
+            matches!(
+                s.state,
+                ServerState::Offline(_) | ServerState::NoPassword | ServerState::BadLogin
+            )
+        };
+        self.servers
+            .iter()
+            .filter(away)
+            .map(|s| s.name.clone())
+            .collect()
+    }
+
     /// Work out again what greys out.
     pub(super) fn update_availability(&mut self) {
-        let offline: HashSet<String> = self
-            .servers
-            .iter()
-            .filter(|s| {
-                matches!(
-                    s.state,
-                    ServerState::Offline(_) | ServerState::NoPassword | ServerState::BadLogin
-                )
-            })
-            .map(|s| s.name.clone())
-            .collect();
+        let offline = self.servers_away();
         self.scope_servers_away(offline.iter().cloned().collect());
         let kept = self.cache.as_ref().map(|c| c.stored()).unwrap_or_default();
         let before = self.avail.any_offline();

@@ -76,8 +76,9 @@ impl Worker {
         // What's waiting: everything wanted, plus what's held back.
         let active = self.active.as_ref().map(|a| a.key.clone());
         let mut rows: Vec<QueueRow> = Vec::new();
-        let push = |k: JobKey, kind: JobKind, rows: &mut Vec<QueueRow>| {
-            if Some(&k) == active.as_ref() || rows.iter().any(|r| r.key == k) {
+        let mut seen = HashSet::new();
+        let mut push = |k: JobKey, kind: JobKind, rows: &mut Vec<QueueRow>| {
+            if Some(&k) == active.as_ref() || !seen.insert(k.clone()) {
                 return;
             }
             let size = match &k {

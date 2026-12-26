@@ -17,10 +17,18 @@ const MAX_MISSES: u32 = 10;
 /// And everyone together. One computer can have thousands of addresses on
 /// a big network: at this, trying every code takes nearly two years.
 const ALL_MISSES: u32 = 100;
+/// The same for a code of fewer than [`LONG`] characters, like a TV's PIN:
+/// there are far fewer of those to try. All of them take over a month.
+const ALL_MISSES_SHORT: u32 = 20;
+const LONG: usize = 8;
+/// Addresses remembered for having had the code.
+const FRIENDS: usize = 64;
 /// Connections one address may have open before it has shown on them that
 /// it has the code. Without this, anyone on the network could hold every
 /// one there is, by opening them and saying nothing.
 const MAX_STRANGERS: usize = 8;
+/// And all addresses together, but for those that had the code before.
+const ALL_STRANGERS: usize = 24;
 /// Pairings kept. A controller has one.
 const MAX_SESSIONS: usize = 64;
 /// How long one is kept after its last message. The controller pairs
@@ -89,6 +97,10 @@ impl<K: Eq + Hash> Tally<K> {
         room
     }
 
+    fn all(&self) -> usize {
+        self.0.locked().values().sum()
+    }
+
     /// One less. True if that was the last.
     fn take(&self, k: &K) -> bool {
         let mut all = self.0.locked();
@@ -150,6 +162,9 @@ pub struct Door {
     /// By controller, and by address.
     lines: Tally<String>,
     strangers: Tally<IpAddr>,
+    /// The addresses that had this code: somebody guessing it from others
+    /// doesn't keep them out.
+    friends: Mutex<HashSet<IpAddr>>,
 }
 
 impl Door {
@@ -162,12 +177,16 @@ impl Door {
             shown_out: Mutex::default(),
             lines: Tally(Mutex::default()),
             strangers: Tally(Mutex::default()),
+            friends: Mutex::default(),
         }
     }
 
     /// Someone at `ip` opened a connection. None if there are too many of
     /// those with nothing to show for it.
     pub fn knock(&self, ip: IpAddr) -> Option<Stranger<'_>> {
+        if !self.friends.locked().contains(&ip) && self.strangers.all() >= ALL_STRANGERS {
+            return None;
+        }
         let room = self.strangers.add(ip, MAX_STRANGERS);
         // Not then_some: one that's made counts itself out again.
         room.then(|| Stranger { door: self, ip })
@@ -181,6 +200,7 @@ impl Door {
         // old one after this.
         self.sessions.locked().clear();
         self.guards.locked().clear();
+        self.friends.locked().clear();
         // Whoever knows the new one, having asked for it, pairs again.
         for c in self.controllers.locked().iter_mut() {
             c.wait_only(RETURNS);
@@ -242,6 +262,14 @@ impl Door {
             leaving: false,
         });
         Ok(())
+    }
+
+    /// Whether whoever is at the other end of pairing `id` came to control
+    /// this player, and said who they are. One that came to play its own
+    /// music isn't on the list of controllers, so it doesn't get to.
+    pub fn controls(&self, id: &str) -> bool {
+        let all = self.sessions.locked();
+        all.get(id).is_some_and(|s| !s.plays && s.who.is_some())
     }
 
     /// Show the controller `who` out. It doesn't come back by itself: only
@@ -325,13 +353,14 @@ impl Door {
     /// lot of guessing going on, only an address that had the right code
     /// lately still gets to.
     pub fn may_try(&self, ip: IpAddr) -> bool {
-        let known = self
-            .sessions()
-            .values()
-            .any(|s| s.ip == ip && s.standing == Standing::Proved);
+        let most = match self.code.locked().chars().count() {
+            0..LONG => ALL_MISSES_SHORT,
+            _ => ALL_MISSES,
+        };
+        let known = self.friends.locked().contains(&ip);
         let mut g = self.guards.locked();
         g.retain(|_, v| v.since.elapsed() <= Duration::from_secs(60));
-        if !known && g.values().map(|v| v.misses).sum::<u32>() >= ALL_MISSES {
+        if !known && g.values().map(|v| v.misses).sum::<u32>() >= most {
             return false;
         }
         let v = g.entry(ip).or_insert(Guard {
@@ -405,6 +434,10 @@ impl Door {
         s.last = Instant::now();
         if s.standing != Standing::Proved {
             s.standing = Standing::Proved;
+            let mut friends = self.friends.locked();
+            if friends.len() < FRIENDS {
+                friends.insert(s.ip);
+            }
             if let Some(v) = self.guards.locked().get_mut(&s.ip) {
                 v.misses = v.misses.saturating_sub(1);
             }
@@ -460,6 +493,17 @@ mod tests {
         assert!(here(&d).is_empty());
     }
 
+    /// It has the code, but nobody would see that it's here.
+    #[test]
+    fn one_that_plays_doesnt_control() {
+        let d = Door::new("1");
+        let a = come(&d, "a");
+        assert!(d.controls(&a));
+        let _ = d.introduce(&a, "a", "Phone", true);
+        assert!(!d.controls(&a));
+        assert!(!d.controls("no such pairing"));
+    }
+
     #[test]
     fn theres_room_for_five() {
         let d = Door::new("1");
@@ -505,14 +549,17 @@ mod tests {
 
     #[test]
     fn guessing_from_many_addresses_is_slow_too() {
-        let d = Door::new("1");
-        come(&d, "a");
-        let tries = |ip: [u8; 4]| (0..20).filter(|_| d.may_try(ip.into())).count();
-        assert_eq!(tries([10, 0, 0, 0]), MAX_MISSES as usize);
-        let all: usize = (1..=250).map(|n| tries([10, 0, 0, n])).sum();
-        assert_eq!(all, (ALL_MISSES - MAX_MISSES) as usize);
-        // Who was let in before can still come back.
-        assert_eq!(tries([127, 0, 0, 1]), MAX_MISSES as usize);
+        for (code, most) in [("482913", ALL_MISSES_SHORT), ("48291357", ALL_MISSES)] {
+            let d = Door::new(code);
+            come(&d, "a");
+            let tries = |ip: [u8; 4]| (0..20).filter(|_| d.may_try(ip.into())).count();
+            assert_eq!(tries([10, 0, 0, 0]), MAX_MISSES as usize);
+            let all: usize = (1..=250).map(|n| tries([10, 0, 0, n])).sum();
+            assert_eq!(all, (most - MAX_MISSES) as usize);
+            // Who was let in before can still come back, however long ago.
+            d.sessions.locked().clear();
+            assert_eq!(tries([127, 0, 0, 1]), MAX_MISSES as usize);
+        }
     }
 
     #[test]
@@ -540,6 +587,11 @@ mod tests {
         held.pop();
         let more = d.knock(ip(1));
         assert!(more.is_some() && d.knock(ip(1)).is_none());
+        // Nor can a few together, for one that had the code before.
+        come(&d, "a");
+        held.extend((3..30).filter_map(|n| d.knock(ip(n))));
+        assert!(d.knock(ip(40)).is_none());
+        assert!(d.knock([127, 0, 0, 1].into()).is_some());
     }
 
     #[test]

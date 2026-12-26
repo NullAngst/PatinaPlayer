@@ -37,6 +37,13 @@ const GONE: Duration = Duration::from_secs(6);
 const LOOK: Duration = Duration::from_millis(100);
 /// The biggest cover. They're sent small enough for a screen.
 const COVER_MAX: usize = 8 << 20;
+/// The longest key a cover has. Ours are 16 characters.
+const KEY_MAX: usize = 64;
+/// How long a speaker may stay full before its output is taken for stuck:
+/// longer than all it ever keeps.
+const STUCK: Duration = Duration::from_secs(5);
+/// What whoever played here hears once they don't any more.
+pub(super) const ENDED: &str = "it was ended there, or somebody else plays there now";
 /// Button presses kept for whoever plays, which asks twice a second.
 const PRESSES_MAX: usize = 16;
 
@@ -63,6 +70,9 @@ pub struct Song {
 #[serde(rename_all = "snake_case")]
 pub enum Press {
     Toggle,
+    /// These two for whoever says which it's to be: it may be that already.
+    Play,
+    Pause,
     Next,
     Previous,
 }
@@ -71,6 +81,10 @@ pub enum Press {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Took {
     pub frames: usize,
+    /// What was pressed here since. Sound is sent far more often than the
+    /// song, so a pause gets there sooner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presses: Vec<Press>,
 }
 
 /// The answer to a [`Song`].
@@ -121,7 +135,18 @@ struct Now {
 }
 
 impl Now {
-    /// The one who plays here, if that's `id`.
+    /// Whether that's `id`. Waiting for the speaker says nothing of
+    /// whether they're still there, so this doesn't count as hearing from
+    /// them.
+    fn still(&self, id: &str) -> Result<(), Refused> {
+        match &self.guest {
+            Some(g) if g.id == id => Ok(()),
+            None if !self.past.iter().any(|p| p == id) => Err(Refused::NotStarted),
+            _ => Err(Refused::Taken),
+        }
+    }
+
+    /// The one who plays here, if that's `id`, now that they're heard from.
     fn guest(&mut self, id: &str) -> Result<&mut Guest, Refused> {
         let past = self.past.iter().any(|p| p == id);
         match &mut self.guest {
@@ -270,24 +295,37 @@ impl Receiver {
     /// Play `piece`, and wait until there's room for more.
     pub fn sound(&self, id: &str, piece: &Piece, stop: &AtomicBool) -> Result<Took, Refused> {
         self.now.locked().guest(id)?;
-        self.speaker(|s| s.play_once(piece))
+        self.speaker(id, |s| s.play_once(piece))?
             .map_err(Refused::Broken)?;
+        let until = Instant::now() + STUCK;
         loop {
-            self.now.locked().guest(id)?;
-            match self.speaker(|s| s.room()) {
-                Ok(frames) => return Ok(Took { frames }),
-                Err(_) if stop.load(Ordering::Relaxed) => return Err(Refused::Taken),
+            match self.speaker(id, |s| s.room())? {
+                Ok(frames) => {
+                    let presses = std::mem::take(&mut self.now.locked().guest(id)?.presses);
+                    return Ok(Took { frames, presses });
+                }
+                // Another server may be about to take over from this one.
+                Err(_) if stop.load(Ordering::Relaxed) => return Err(Refused::NotStarted),
+                Err(_) if Instant::now() >= until => {
+                    // The next piece opens the output anew.
+                    self.hush();
+                    return Err(Refused::Broken("the output there has stopped".into()));
+                }
                 Err(wait) => std::thread::sleep(wait.min(LOOK)),
             }
         }
     }
 
-    fn speaker<T>(&self, f: impl FnOnce(&mut Speaker) -> T) -> T {
+    /// Do something with the speaker, if `id` still plays here.
+    fn speaker<T>(&self, id: &str, f: impl FnOnce(&mut Speaker) -> T) -> Result<T, Refused> {
         let mut s = self.speaker.locked();
-        f(s.get_or_insert_with(|| {
+        // Looked at with the speaker locked. Whoever plays next hushes it
+        // first, so what's late from the last one never gets to it.
+        self.now.locked().still(id)?;
+        Ok(f(s.get_or_insert_with(|| {
             let cfg = self.output.locked().clone();
             Speaker::new(cfg, self.scope.clone(), self.volume.clone())
-        }))
+        })))
     }
 
     pub fn song(&self, id: &str, song: Song) -> Result<Told, Refused> {
@@ -317,7 +355,7 @@ impl Receiver {
     pub fn take_cover(&self, id: &str, key: &str, picture: Vec<u8>) -> Result<(), Refused> {
         let mut now = self.now.locked();
         now.guest(id)?;
-        if picture.len() <= COVER_MAX {
+        if picture.len() <= COVER_MAX && key.len() <= KEY_MAX {
             now.cover = Some((key.into(), Arc::new(picture)));
             self.changes.fetch_add(1, Ordering::Relaxed);
         }
@@ -370,7 +408,7 @@ impl Receiver {
             _ => return Err(("404 Not Found", String::new())),
         };
         r.map_err(|no| match no {
-            Refused::Taken => ("409 Conflict", "somebody else plays there".into()),
+            Refused::Taken => ("409 Conflict", ENDED.into()),
             Refused::NotStarted => ("428 Precondition Required", "start first".into()),
             Refused::Broken(why) => ("500 Internal Server Error", why),
         })
@@ -389,6 +427,9 @@ impl Song {
             let words = s.split(|c: char| c.is_whitespace() || c.is_control());
             let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
             *s = words.join(" ").chars().take(300).collect();
+        }
+        if self.cover.len() > KEY_MAX {
+            self.cover.clear();
         }
         self
     }

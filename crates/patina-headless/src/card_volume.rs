@@ -15,6 +15,12 @@ pub fn look_after(device: &str, percent: Option<u8>) {
     let Ok(mixer) = Mixer::new(&format!("hw:{card}"), false) else {
         return;
     };
+    // Each one takes away from what the next gets, so with a Master the
+    // others are out of its way: 80% of 80% would be very quiet.
+    let master = mixer
+        .iter()
+        .filter_map(Selem::new)
+        .any(|s| s.get_id().get_name() == Ok("Master") && s.has_playback_volume());
     for s in mixer.iter().filter_map(Selem::new) {
         let id = s.get_id();
         let Ok(name) = id.get_name() else { continue };
@@ -23,7 +29,7 @@ pub fn look_after(device: &str, percent: Option<u8>) {
         }
         match percent {
             Some(p) => {
-                if let Err(e) = set(&s, p) {
+                if let Err(e) = set(&s, share(name, p, master)) {
                     log::warn!("couldn't set the card's {name} volume: {e}");
                 }
             }
@@ -33,6 +39,15 @@ pub fn look_after(device: &str, percent: Option<u8>) {
             ),
             None => {}
         }
+    }
+}
+
+/// What the volume called `name` is set to, for `percent` in all.
+fn share(name: &str, percent: u8, master: bool) -> u8 {
+    match percent {
+        0 => 0,
+        _ if master && name != "Master" => 100,
+        p => p,
     }
 }
 
@@ -64,6 +79,14 @@ fn card_of(device: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volumes_dont_add_up() {
+        assert_eq!(share("Master", 80, true), 80);
+        assert_eq!(share("Headphone", 80, true), 100);
+        assert_eq!(share("Headphone", 80, false), 80);
+        assert_eq!(share("Headphone", 0, true), 0);
+    }
 
     #[test]
     fn the_card_in_a_device() {

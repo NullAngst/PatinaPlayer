@@ -119,13 +119,16 @@ impl Browser {
             // It goes on where it is until that one answers.
             return self.play_on_known(t);
         }
+        // Before anything else: the sound stays where it is then.
+        if let Some(t) = t.as_ref().filter(|t| t.kind == Kind::Controller)
+            && !self.controllers.contains(t)
+        {
+            return self.error(format!("{} isn't controlling this player now", t.name));
+        }
         self.leave_there();
         let was = self.lent.take();
         match &t {
             Some(t) if t.kind == Kind::Controller => {
-                if !self.controllers.contains(t) {
-                    return self.error(format!("{} isn't controlling this player now", t.name));
-                }
                 let playing = self.player.snapshot().state == PlayState::Playing;
                 self.lent = Some(Lent {
                     to: t.clone(),

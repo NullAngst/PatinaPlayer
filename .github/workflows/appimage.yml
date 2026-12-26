@@ -114,13 +114,15 @@ jobs:
         run: |
           image="ghcr.io/${OWNER,,}/patinaplayer"
           version="${GITHUB_REF_NAME#[vV]}"
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          parts=()
           for arch in amd64 arm64; do
             if [ ! -f "docker-$arch.tar.gz" ]; then
               echo "::error::The $arch image didn't build, so nothing was put on ghcr.io."
               exit 1
             fi
+          done
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          parts=()
+          for arch in amd64 arm64; do
             docker load -i "docker-$arch.tar.gz"
             docker tag "patinaplayer:$arch" "$image:$version-$arch"
             docker push "$image:$version-$arch"

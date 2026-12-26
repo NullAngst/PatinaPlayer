@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use super::{Browser, Section};
+use crate::audio::volume_to_gain;
 use crate::config;
 use crate::control::Receiver;
 use crate::control::play_here::{Playing, Press};
@@ -16,6 +17,8 @@ pub(super) struct Guest {
     /// This player has stopped for it. Playing again is a wish to have the
     /// device back.
     made_way: bool,
+    /// And so has the player that's controlled, if it played here.
+    far_made_way: bool,
 }
 
 impl Browser {
@@ -77,6 +80,15 @@ impl Browser {
         self.poll_play_here();
     }
 
+    /// Whoever starts to play here is heard alone, also when it's the
+    /// player `far`, controlled from here, that did until now.
+    pub(super) fn far_makes_way(&mut self, far: &Browser) {
+        let Some(g) = &mut self.guest else { return };
+        if !std::mem::replace(&mut g.far_made_way, true) && far.plays_here() {
+            far.player.send(Command::Pause);
+        }
+    }
+
     /// See who plays here, and make way for them.
     pub(super) fn poll_play_here(&mut self) {
         let name = self.plays_from().map(|p| p.name);
@@ -92,11 +104,20 @@ impl Browser {
             self.guest = name.map(|name| Guest {
                 name,
                 made_way: false,
+                far_made_way: false,
             });
             self.cast_generation += 1;
             self.refresh_or_stale(Section::Settings);
         }
         let s = self.player.snapshot();
+        if let Some(r) = &self.receiver {
+            r.set_volume(match (s.muted, s.device_volume) {
+                (true, _) => 0.0,
+                // The device turns that down itself.
+                (_, true) => 1.0,
+                _ => volume_to_gain(s.volume),
+            });
+        }
         // Playing on another device is in nobody's way.
         let playing = s.state == PlayState::Playing && s.cast.is_none();
         let Some(g) = &mut self.guest else { return };

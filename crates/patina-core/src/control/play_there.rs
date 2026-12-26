@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use super::UNREACHED;
 use super::client::Client;
-use super::play_here::{Press, Song, Told, Took};
+use super::play_here::{ENDED, Press, Song, Told, Took};
 use crate::cast::Target;
 use crate::cast::controller::{Outlet, Piece};
 use crate::http_server::percent_encode;
@@ -37,6 +37,8 @@ const SOUND: Duration = Duration::from_secs(6);
 const ANSWER: Duration = Duration::from_secs(4);
 /// A cover is a few hundred kilobytes.
 const COVER: Duration = Duration::from_secs(20);
+/// How long the last song's may stay up while this one's is on its way.
+const STALE: Duration = Duration::from_secs(2);
 /// Its size, for a TV.
 const COVER_SIZE: u32 = 900;
 
@@ -172,6 +174,7 @@ impl Way {
                 return;
             };
             frames = took.frames.max(1);
+            self.pressed(took.presses);
         }
     }
 
@@ -186,13 +189,7 @@ impl Way {
             let Some(told) = self.keep_at(|| send_song(&self.client, &song)) else {
                 break;
             };
-            for p in told.presses {
-                self.player.send(match p {
-                    Press::Toggle => Command::TogglePause,
-                    Press::Next => Command::Next,
-                    Press::Previous => Command::Back,
-                });
-            }
+            self.pressed(told.presses);
             if told.cover
                 && let Some(picture) = cover.picture(&song.cover)
             {
@@ -204,7 +201,7 @@ impl Way {
                     COVER,
                 );
             }
-            self.wait(&song);
+            self.wait(&song, &cover);
         }
         // Not when the other end said it's over.
         if self.why.locked().is_none() {
@@ -213,13 +210,26 @@ impl Way {
         self.client.bye();
     }
 
+    /// Buttons pressed at the other end.
+    fn pressed(&self, all: Vec<Press>) {
+        for p in all {
+            self.player.send(match p {
+                Press::Toggle => Command::TogglePause,
+                Press::Play => Command::Play,
+                Press::Pause => Command::Pause,
+                Press::Next => Command::Next,
+                Press::Previous => Command::Back,
+            });
+        }
+    }
+
     /// Until it's time to say it again, or there's something else to say.
-    fn wait(&self, said: &Song) {
+    fn wait(&self, said: &Song, cover: &Cover) {
         let until = Instant::now() + TELL;
         while Instant::now() < until && !self.stopped() {
             std::thread::sleep(TELL / 10);
             let now = now_playing(&self.player);
-            if now.playing != said.playing || now.title != said.title {
+            if now.playing != said.playing || now.title != said.title || cover.found_one() {
                 return;
             }
         }
@@ -231,39 +241,56 @@ impl Way {
 #[derive(Default)]
 struct Cover {
     of: Option<PathBuf>,
-    found: Arc<Mutex<Option<Picture>>>,
+    /// What the thread came back with, once it has. It may be none.
+    found: Arc<Mutex<Option<Option<Picture>>>>,
+    /// The one to show. The last song's stays while this one's is looked
+    /// for: on an album it's the same one, and otherwise the picture would
+    /// go blank between any two songs.
+    shown: Option<Picture>,
+    since: Option<Instant>,
 }
 
 /// What tells it from others, and its file's bytes.
 type Picture = (String, Vec<u8>);
 
 impl Cover {
-    /// Tells the cover of what `player` plays from others. Empty until
-    /// it's there, and for none.
+    /// Tells the cover of what `player` plays from others. Empty for none.
     fn key(&mut self, player: &Player) -> String {
         let track = player.snapshot().track.map(|t| t.path);
         if track != self.of {
             self.found = Arc::default();
+            self.since = Some(Instant::now());
             self.of.clone_from(&track);
-            if let Some(track) = track.filter(|t| !t.as_os_str().is_empty()) {
-                let found = self.found.clone();
-                let _ = spawn("patina-play-cover", move || {
-                    let file = crate::art::cached_file(&track, COVER_SIZE);
-                    let bytes = file.and_then(|f| std::fs::read(f).ok());
-                    *found.locked() = bytes.map(|b| (name_of(&b), b));
-                });
+            match track.filter(|t| !t.as_os_str().is_empty()) {
+                Some(track) => {
+                    let found = self.found.clone();
+                    let _ = spawn("patina-play-cover", move || {
+                        let file = crate::art::cached_file(&track, COVER_SIZE);
+                        let bytes = file.and_then(|f| std::fs::read(f).ok());
+                        *found.locked() = Some(bytes.map(|b| (name_of(&b), b)));
+                    });
+                }
+                None => *self.found.locked() = Some(None),
             }
         }
-        let found = self.found.locked();
-        found.as_ref().map(|(k, _)| k.clone()).unwrap_or_default()
+        if let Some(found) = self.found.locked().take() {
+            self.shown = found;
+            self.since = None;
+        } else if self.since.is_some_and(|t| t.elapsed() >= STALE) {
+            self.shown = None;
+        }
+        let shown = self.shown.as_ref();
+        shown.map(|(k, _)| k.clone()).unwrap_or_default()
+    }
+
+    /// There's another one to tell of.
+    fn found_one(&self) -> bool {
+        self.found.locked().is_some()
     }
 
     fn picture(&self, key: &str) -> Option<Vec<u8>> {
-        let found = self.found.locked();
-        found
-            .as_ref()
-            .filter(|(k, _)| k == key)
-            .map(|(_, b)| b.clone())
+        let shown = self.shown.as_ref().filter(|(k, _)| k == key);
+        shown.map(|(_, b)| b.clone())
     }
 }
 
@@ -334,7 +361,7 @@ fn post(c: &Client, path: &str, body: &[u8], patience: Duration) -> Result<Vec<u
     match status {
         200..=299 => Ok(answer),
         428 => Err(No::StartFirst),
-        409 => Err(No::Never("somebody else plays there now".into())),
+        409 => Err(No::Never(ENDED.into())),
         404 => Err(No::Never(format!(
             "{} needs PatinaPlayer 5.1 or newer",
             c.addr()

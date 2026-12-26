@@ -73,8 +73,10 @@ pub struct App {
 /// some left for whoever is only looking.
 const MAX_CONNS: usize = 6 * MAX_CONTROLLERS + 6;
 /// The biggest body: a cover someone picked, or a long list of songs for
-/// a playlist. Only taken from whoever has the code.
+/// a playlist.
 const BODY_MAX: usize = 48 << 20;
+/// The same where others only play: a cover is the most they send.
+const PLAY_BODY_MAX: usize = (8 << 20) + (64 << 10);
 /// How long the app gets to answer.
 const ANSWER: Duration = Duration::from_secs(20);
 /// How long writing an answer may be stuck.
@@ -349,7 +351,11 @@ fn handle(mut sock: TcpStream, ip: IpAddr, ctx: &ServerCtx) {
                 match ctx.door.session(&id) {
                     None => Err(text("410 Gone", "pair again")),
                     Some((keys, proved)) => {
-                        let max = if proved { BODY_MAX } else { STRANGER_MAX };
+                        let max = match &ctx.control {
+                            _ if !proved => STRANGER_MAX,
+                            Some(_) => BODY_MAX,
+                            None => PLAY_BODY_MAX,
+                        };
                         if conn.body(&mut req, max).is_none() {
                             return;
                         }
@@ -500,6 +506,9 @@ fn control(req: &Request, id: &str, ctx: &ServerCtx, here: &Controlled) -> Answe
     }
     if let Err(why) = ctx.door.heard_from(id) {
         return not_here(why);
+    }
+    if req.path != "/api/bye" && !ctx.door.controls(id) {
+        return text("403 Forbidden", "say who you are first");
     }
     let from = || ctx.door.who(id).unwrap_or_default();
     match (req.method.as_str(), req.path.as_str()) {

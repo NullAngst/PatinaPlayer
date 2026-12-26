@@ -19,7 +19,9 @@ services:
       #   both
       CONTROL_PLAY: play
       # What you type in the app to get in. 6 characters or more. CHANGE IT.
-      PATINA_KEY: change-me
+      # Keep the quotes, or a key of digits becomes another one. Write a $
+      # as $$.
+      PATINA_KEY: "change-me"
       # What the app calls it. Empty for the server's own name.
       PATINA_NAME: ""
       PATINA_PORT: 7373

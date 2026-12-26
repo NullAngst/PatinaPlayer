@@ -118,11 +118,13 @@ impl Worker {
                 }
             }
             if !metered_hold {
+                // Looked up, not searched: there can be ten thousands.
+                let before: HashSet<JobKey> = v.iter().map(|(k, _)| k.clone()).collect();
                 for s in &self.wanted {
                     let k = JobKey::Song(s.clone());
                     if self.stored(s) != Some(Tier::Offline)
                         && !self.blocked(&k)
-                        && !v.iter().any(|(x, _)| *x == k)
+                        && !before.contains(&k)
                     {
                         v.push((k, JobKind::Offline));
                     }

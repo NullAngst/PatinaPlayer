@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -16,7 +18,9 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 /**
@@ -27,6 +31,9 @@ import android.os.PowerManager;
 public class TvService extends Service {
     private static final String CHANNEL = "playing";
     private static final int NOTE = 1;
+
+    private static final long LINGER_MS = 15000;
+    private static final Handler LATER = new Handler(Looper.getMainLooper());
 
     private static TvService running;
     private static boolean wanted;
@@ -41,8 +48,17 @@ public class TvService extends Service {
     private PowerManager.WakeLock awake;
     private WifiManager.WifiLock wifi;
 
+    /** Bluetooth headphones off: pause instead of going on out loud. */
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            Native.press(Native.PAUSE);
+        }
+    };
+
     /** From Rust, on the main thread, whenever any of it changes. */
     static void show(Context c, String t, String ar, String al, boolean on, long ms) {
+        LATER.removeCallbacksAndMessages(null);
         title = t;
         artist = ar;
         album = al;
@@ -64,7 +80,22 @@ public class TvService extends Service {
         }
     }
 
+    /**
+     * Whoever played is gone, or only out of reach for a moment. Android
+     * doesn't let this start again from the back, so it stays a while.
+     */
+    static void over(Context c) {
+        playing = false;
+        if (running != null) {
+            running.refresh();
+        }
+        LATER.removeCallbacksAndMessages(null);
+        LATER.postDelayed(() -> nothing(c), LINGER_MS);
+    }
+
+    /** Nothing plays, and that's it. */
     static void nothing(Context c) {
+        LATER.removeCallbacksAndMessages(null);
         wanted = false;
         if (running != null) {
             running.stopForeground(STOP_FOREGROUND_REMOVE);
@@ -81,8 +112,8 @@ public class TvService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
         session = new MediaSession(this, "PatinaPlayer TV");
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { Native.press(Native.TOGGLE); }
-            @Override public void onPause() { Native.press(Native.TOGGLE); }
+            @Override public void onPlay() { Native.press(Native.PLAY); }
+            @Override public void onPause() { Native.press(Native.PAUSE); }
             @Override public void onSkipToNext() { Native.press(Native.NEXT); }
             @Override public void onSkipToPrevious() { Native.press(Native.PREVIOUS); }
         });
@@ -96,12 +127,15 @@ public class TvService extends Service {
                 .build())
             .setOnAudioFocusChangeListener(this::onFocus)
             .build();
+        registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
         awake = getSystemService(PowerManager.class)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "patinaplayer-tv:playing");
         awake.setReferenceCounted(false);
         WifiManager w = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
         if (w != null) {
-            wifi = w.createWifiLock(Build.VERSION.SDK_INT >= 29
+            // Low latency only works with the app in front, and this is for
+            // when it isn't. From 34 on the other one is the same thing.
+            wifi = w.createWifiLock(Build.VERSION.SDK_INT >= 34
                 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                 : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "patinaplayer-tv");
             wifi.setReferenceCounted(false);
@@ -124,6 +158,7 @@ public class TvService extends Service {
     @Override
     public void onDestroy() {
         running = null;
+        unregisterReceiver(noisy);
         hold(false);
         audio.abandonAudioFocusRequest(focus);
         session.release();
@@ -162,9 +197,7 @@ public class TvService extends Service {
             focused = true;
         } else if (change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
             focused = false;
-            if (playing) {
-                Native.press(Native.TOGGLE);
-            }
+            Native.press(Native.PAUSE);
         }
     }
 

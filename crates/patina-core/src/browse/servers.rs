@@ -18,6 +18,8 @@ use crate::{Command, PlayState, TrackInfo};
 const QUEUE_SETTLE: Duration = Duration::from_secs(3);
 /// While playing, the position is saved this often.
 const QUEUE_EVERY: Duration = Duration::from_secs(30);
+/// Songs in one that's only sent when it changes.
+const QUEUE_LONG: usize = 1000;
 
 #[derive(Default)]
 pub(super) struct QueueSync {
@@ -87,13 +89,15 @@ impl Browser {
             }
         }
         if status {
+            let away = self.servers_away();
             self.servers = self
                 .remote
                 .as_ref()
                 .map(|r| r.statuses())
                 .unwrap_or_default();
             // A server that went away or came back changes what greys out.
-            self.avail_dirty = true;
+            // One that only got further with its sync doesn't.
+            self.avail_dirty |= away != self.servers_away();
             // Stations and status lines show in Radio and Settings.
             self.refresh_or_stale(Section::Radio);
             self.refresh_or_stale(Section::Settings);
@@ -788,7 +792,10 @@ impl Browser {
             qs.was_playing = playing;
             qs.dirty_at.get_or_insert_with(Instant::now);
         }
-        if playing && qs.sent_at.is_none_or(|t| t.elapsed() >= QUEUE_EVERY) {
+        // A long one goes up only when it changes: it's all of its ids each
+        // time, which is a lot of a phone's data for one position.
+        let short = self.player.queue().len() <= QUEUE_LONG;
+        if playing && short && qs.sent_at.is_none_or(|t| t.elapsed() >= QUEUE_EVERY) {
             qs.dirty_at.get_or_insert_with(Instant::now);
         }
         // Server podcast episodes: their spot goes up as a bookmark.

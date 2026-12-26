@@ -178,7 +178,7 @@ fn decode(origin: &Origin) -> Option<DynamicImage> {
 
 /// Scale to fit inside `size`×`size`, square-cropping from the center so a
 /// slightly off-square scan doesn't letterbox.
-pub(crate) fn square(img: DynamicImage, size: u32) -> RgbaImage {
+pub fn square(img: DynamicImage, size: u32) -> RgbaImage {
     let (w, h) = (img.width(), img.height());
     let side = w.min(h);
     let img = if w != h {
@@ -286,7 +286,7 @@ const SENT_MAX: u32 = 4096;
 
 /// Decode a picture another device sent. A small file can say it's a huge
 /// one, and the memory for that would be taken before the first pixel.
-pub(crate) fn decode_sent(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+pub fn decode_sent(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
     let mut r = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(SENT_MAX);

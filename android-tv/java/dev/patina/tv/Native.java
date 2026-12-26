@@ -8,6 +8,8 @@ final class Native {
     static final int TOGGLE = 1;
     static final int NEXT = 2;
     static final int PREVIOUS = 3;
+    static final int PLAY = 4;
+    static final int PAUSE = 5;
 
     static WeakReference<TvActivity> activity = new WeakReference<>(null);
 
@@ -27,7 +29,7 @@ final class Native {
     }
 
     static void nothing() {
-        onMain(TvService::nothing);
+        onMain(TvService::over);
     }
 
     static void leave(boolean playing) {

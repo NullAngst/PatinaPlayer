@@ -35,6 +35,15 @@ pub fn pass_on(app: &AndroidApp, window: &Window, screen: &Screen) {
         let Some(text) = text(k.key_code()) else {
             return InputStatus::Unhandled;
         };
+        // Holding one down moves through a PIN's numbers. It doesn't make up
+        // one PIN after another, or skip a whole album.
+        let moves = matches!(
+            k.key_code(),
+            Keycode::DpadUp | Keycode::DpadDown | Keycode::DpadLeft | Keycode::DpadRight
+        );
+        if k.repeat_count() > 0 && !moves {
+            return InputStatus::Handled;
+        }
         window
             .slint()
             .dispatch_event(match (down, k.repeat_count()) {
@@ -48,7 +57,9 @@ pub fn pass_on(app: &AndroidApp, window: &Window, screen: &Screen) {
 
 fn media(k: Keycode) -> Option<Press> {
     Some(match k {
-        Keycode::MediaPlayPause | Keycode::MediaPlay | Keycode::MediaPause => Press::Toggle,
+        Keycode::MediaPlayPause => Press::Toggle,
+        Keycode::MediaPlay => Press::Play,
+        Keycode::MediaPause => Press::Pause,
         Keycode::MediaNext | Keycode::MediaFastForward => Press::Next,
         Keycode::MediaPrevious | Keycode::MediaRewind => Press::Previous,
         _ => return None,

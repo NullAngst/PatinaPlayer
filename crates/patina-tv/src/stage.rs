@@ -4,6 +4,7 @@
 
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, GrayImage, Luma, RgbImage};
+use patina_core::art;
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 pub type Stage = SharedPixelBuffer<Rgb8Pixel>;
@@ -20,7 +21,7 @@ const ROUND: f32 = 28.0;
 /// The shadow is made at a quarter of the size: it has no detail to lose.
 const SMALL: u32 = 4;
 /// How dark the backdrop gets, at the top and at the bottom.
-const VEIL: (f32, f32) = (0.52, 0.72);
+const VEIL: (f32, f32) = (0.6, 0.8);
 const DARK: [f32; 3] = [10.0, 18.0, 16.0];
 
 /// The waiting screen's own picture.
@@ -33,9 +34,12 @@ pub fn waiting() -> Stage {
 pub fn with_cover(cover: Option<&[u8]>) -> Stage {
     let own = || image::load_from_memory(include_bytes!("../ui/no-cover.jpg"));
     let picture = cover
-        .and_then(|c| image::load_from_memory(c).ok())
+        .and_then(|c| art::decode_sent(c).ok())
         .or_else(|| own().ok())
         .expect("one is built in");
+    // Cut to a square from the middle, as the app shows it. Before anything
+    // else: made as wide as the screen first, a sliver would be miles high.
+    let picture = DynamicImage::from(art::square(picture, COVER));
     buffer(&compose(&picture))
 }
 
@@ -46,10 +50,7 @@ fn buffer(i: &RgbImage) -> Stage {
 fn compose(picture: &DynamicImage) -> RgbImage {
     let mut out = backdrop(picture);
     let shadow = shadow();
-    // Cut to a square from the middle, as the app shows it.
-    let cover = picture
-        .resize_to_fill(COVER, COVER, FilterType::Triangle)
-        .to_rgb8();
+    let cover = picture.to_rgb8();
     for (x, y, px) in out.enumerate_pixels_mut() {
         let (cx, cy) = (x.wrapping_sub(LEFT), y.wrapping_sub(TOP));
         let on = if cx < COVER && cy < COVER {
@@ -137,6 +138,10 @@ mod tests {
         let off = at(1700, 400);
         assert!(off.r > off.g && off.r < 120, "{off:?}");
         // Whatever comes, there's a picture.
+        let mut file = std::io::Cursor::new(Vec::new());
+        let sliver = RgbImage::from_pixel(1, 4000, Rgb([200, 20, 20]));
+        sliver.write_to(&mut file, image::ImageFormat::Png).unwrap();
+        assert_eq!(with_cover(Some(file.get_ref())).height(), HIGH);
         assert_eq!(with_cover(None).width(), WIDE);
         assert_eq!(with_cover(Some(b"not a picture")).width(), WIDE);
     }

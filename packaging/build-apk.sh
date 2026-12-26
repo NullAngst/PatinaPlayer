@@ -104,6 +104,12 @@ PLATFORM="$(newest "${platforms[@]}")"
 [ -f "$PLATFORM/android.jar" ] || die "no platform in $SDK/platforms. Install one with sdkmanager."
 ANDROID_JAR="$PLATFORM/android.jar"
 TARGET_SDK="${PLATFORM##*android-}"
+# From 37 on, an app has to ask before it may talk to anything on the local
+# network, and these don't yet: servers, speakers and other players would
+# all be out of reach.
+if [ "$TARGET_SDK" -gt 36 ]; then
+    TARGET_SDK=36
+fi
 [ "$TARGET_SDK" -ge 34 ] || die "platform android-$TARGET_SDK is too old; the app needs 34 or newer to build."
 
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
@@ -111,7 +117,7 @@ TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 printf '%s\n' "SDK:         $SDK"
 printf '%s\n' "NDK:         $NDK"
 printf '%s\n' "Build tools: ${BT##*/}"
-printf '%s\n' "Platform:    android-$TARGET_SDK (minimum android-$API)"
+printf '%s\n' "Platform:    ${PLATFORM##*/}, for android-$TARGET_SDK (minimum android-$API)"
 
 # ----- Version -----
 

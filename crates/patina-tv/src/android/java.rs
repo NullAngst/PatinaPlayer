@@ -17,6 +17,8 @@ use crate::screen::Shown;
 const TOGGLE: jint = 1;
 const NEXT: jint = 2;
 const PREVIOUS: jint = 3;
+const PLAY: jint = 4;
+const PAUSE: jint = 5;
 
 static VM: OnceLock<JavaVM> = OnceLock::new();
 /// The class, kept from when Java called: a thread started in Rust can't
@@ -119,6 +121,8 @@ pub extern "system" fn Java_dev_patina_tv_Native_press<'local>(
         TOGGLE => Press::Toggle,
         NEXT => Press::Next,
         PREVIOUS => Press::Previous,
+        PLAY => Press::Play,
+        PAUSE => Press::Pause,
         _ => return,
     };
     if let Some((tx, waker)) = &*PRESSES.locked() {

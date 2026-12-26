@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use patina_core::control::play_here::{Playing, Press};
@@ -16,6 +17,8 @@ use crate::tv::Tv;
 pub const TICK: Duration = Duration::from_millis(250);
 /// Where the TV is on the network rarely changes.
 const LOOK_AROUND: Duration = Duration::from_secs(5);
+/// How long a cover may be on its way before the song is shown without.
+const COVER_COMES: Duration = Duration::from_secs(2);
 /// How long everything stays in one spot, and the spots it goes to.
 const STAY: Duration = Duration::from_secs(90);
 const SPOTS: [(f32, f32); 8] = [
@@ -28,6 +31,9 @@ const SPOTS: [(f32, f32); 8] = [
     (-2.0, -7.0),
     (4.0, 1.0),
 ];
+
+/// On stage from the first word of a song until its cover. No key's that.
+const NOTHING: &str = "nothing";
 
 /// What's shown, for the rest of the system: a TV's own controls show it
 /// too.
@@ -46,10 +52,14 @@ type Made = (String, Stage);
 pub struct Screen {
     ui: TvWindow,
     tv: Rc<RefCell<Tv>>,
-    /// Which cover the stage was made for: None for the waiting screen.
+    /// Which cover the stage was made for: empty for none, and None for the
+    /// waiting screen.
     on_stage: Option<String>,
-    waiting: Image,
     made: (Sender<Made>, Receiver<Made>),
+    /// One at a time: they take a lot of memory for a moment.
+    making: Option<JoinHandle<()>>,
+    /// Since when there's no cover for what plays.
+    bare: Option<Instant>,
     looked: Option<Instant>,
     moved: Instant,
     spot: usize,
@@ -58,8 +68,7 @@ pub struct Screen {
 impl Screen {
     pub fn new(ui: TvWindow, tv: Tv, leave: impl Fn() + 'static) -> Self {
         let tv = Rc::new(RefCell::new(tv));
-        let waiting = Image::from_rgb8(stage::waiting());
-        ui.set_stage(waiting.clone());
+        ui.set_stage(Image::from_rgb8(stage::waiting()));
         ui.set_name(tv.borrow().name.as_str().into());
         show_pin(&ui, tv.borrow().pin());
         for (on, press) in [
@@ -90,8 +99,9 @@ impl Screen {
             ui,
             tv,
             on_stage: None,
-            waiting,
             made: mpsc::channel(),
+            making: None,
+            bare: None,
             looked: None,
             moved: Instant::now(),
             spot: 0,
@@ -161,23 +171,34 @@ impl Screen {
             }
         }
         let Some(p) = playing else {
+            self.bare = None;
             if self.on_stage.take().is_some() {
-                self.ui.set_stage(self.waiting.clone());
+                self.ui.set_stage(Image::from_rgb8(stage::waiting()));
             }
             return;
         };
+        if self.on_stage.is_none() {
+            // The words go where the cassette was.
+            self.ui.set_stage(Image::default());
+            self.on_stage = Some(NOTHING.into());
+        }
         let key = &p.song.cover;
         if self.on_stage.as_ref() == Some(key) {
             return;
         }
         let cover = self.tv.borrow().cover().filter(|(k, _)| k == key);
-        // It comes a moment after the song. The last one stays until then.
-        if !key.is_empty() && cover.is_none() && self.on_stage.is_some() {
+        if cover.is_some() {
+            self.bare = None;
+        } else if self.bare.get_or_insert_with(Instant::now).elapsed() < COVER_COMES {
+            // It comes a moment after the song. What's there stays until
+            // then.
             return;
         }
-        // The first song's cover is on its way too: next time.
         let key = if cover.is_some() { key.as_str() } else { "" };
         if self.on_stage.as_deref() == Some(key) {
+            return;
+        }
+        if self.making.as_ref().is_some_and(|m| !m.is_finished()) {
             return;
         }
         self.on_stage = Some(key.into());
@@ -188,9 +209,9 @@ impl Screen {
                 let cover = cover.as_ref().map(|(_, c)| c.as_slice());
                 let _ = to.send((key, stage::with_cover(cover)));
             });
-        if let Err(e) = made {
-            log::warn!("can't draw the cover: {e}");
-        }
+        self.making = made
+            .inspect_err(|e| log::warn!("can't draw the cover: {e}"))
+            .ok();
     }
 
     fn look_around(&mut self) {

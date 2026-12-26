@@ -207,8 +207,12 @@ impl Browser {
 
     fn not_there(&mut self, why: &str, to: &KnownPlayer) {
         if why == WRONG_CODE {
-            // Asked for again when it's picked again.
-            self.forget_play_device(&to.addr);
+            // Asked for again when it's picked again. A slip in one that was
+            // typed doesn't cost the one that's kept.
+            let kept = &self.config.cast.players;
+            if kept.iter().any(|p| p.addr == to.addr && p.code == to.code) {
+                self.forget_play_device(&to.addr);
+            }
             return self.error(format!("{} says that's the wrong code", to.name));
         }
         self.error(format!("Can't play on {}: {why}", to.name));

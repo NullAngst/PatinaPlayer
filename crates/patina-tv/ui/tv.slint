@@ -182,6 +182,12 @@ export component TvWindow inherits Window {
 
     keys := FocusScope {
         key-pressed(e) => {
+            // Held down, a key only moves through the PIN's numbers. OK would
+            // make up one PIN after another.
+            if (e.repeat && !(root.editing && (e.text == Key.UpArrow || e.text == Key.DownArrow
+                || e.text == Key.LeftArrow || e.text == Key.RightArrow))) {
+                return accept;
+            }
             if (root.editing) {
                 if (e.text == Key.UpArrow) {
                     root.turn(1);
@@ -276,7 +282,7 @@ export component TvWindow inherits Window {
         Words {
             x: 110px;
             y: 268px;
-            text: root.editing ? "Up and down change a number. OK saves it." : "PIN";
+            text: root.editing ? "Up and down change a number, left and right go to the next. OK saves." : "PIN";
             font-size: 30px;
             font-weight: 600;
             color: Look.accent;
@@ -294,7 +300,7 @@ export component TvWindow inherits Window {
             x: 110px;
             y: 458px;
             width: 900px;
-            text: root.name + "   " + root.address;
+            text: root.address == "" ? root.name : root.address + "   " + root.name;
             font-size: 30px;
             color: Look.soft;
         }
@@ -312,7 +318,7 @@ export component TvWindow inherits Window {
             width: 960px;
             spacing: 14px;
             alignment: start;
-            Step { number: "1"; text: "In PatinaPlayer, press the remote button under the volume bar."; }
+            Step { number: "1"; text: "In PatinaPlayer, press the remote button, or open Settings, Remote control."; }
             Step { number: "2"; text: "Pick Play on a device, then " + root.name + ", and type the PIN."; }
         }
         if root.editing: Words {
@@ -341,7 +347,7 @@ export component TvWindow inherits Window {
                 font-size: 72px;
                 font-weight: 700;
                 wrap: word-wrap;
-                max-height: 290px;
+                height: min(self.preferred-height, 290px);
             }
             Words {
                 text: root.artist;
@@ -398,7 +404,7 @@ export component TvWindow inherits Window {
             x: 140px;
             y: 960px;
             width: 700px;
-            text: "Playing from " + root.from;
+            text: "Playing from " + root.from + (root.show-pin ? "" : ".  Up shows the PIN");
             font-size: 28px;
             color: Look.soft;
         }

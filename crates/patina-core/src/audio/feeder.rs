@@ -1089,7 +1089,12 @@ impl Feeder {
             }
         }
         if self.push_pending() == 0 {
-            std::thread::sleep(Duration::from_millis(10));
+            // The ring is full, with seconds to go. A command wakes it.
+            if self.stashed.is_some() {
+                std::thread::sleep(Duration::from_millis(10));
+            } else if let Ok(c) = self.cmds.recv_timeout(Duration::from_millis(50)) {
+                self.stashed = Some(c);
+            }
         } else {
             self.mark();
         }
