@@ -45,6 +45,13 @@ pub fn get_bytes(
         if !ctype.contains("json") {
             return Err(RemoteError::Auth);
         }
+    } else if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR && !ctype.contains("json") {
+        // It's there, and tripped over this one thing. The other 5xx come
+        // from a proxy in front of a server that's down.
+        return Err(RemoteError::Server {
+            code: 500,
+            message: format!("HTTP {status}"),
+        });
     } else if !status.is_success() && !ctype.contains("json") {
         return Err(RemoteError::Http(format!("HTTP {status}")));
     }
@@ -89,6 +96,13 @@ pub fn num<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<f64>, 
         Some(N::S(s)) => s.trim().parse().ok(),
         Some(N::Other(_)) | None => None,
     })
+}
+
+/// A length in seconds. A server can say anything here ("inf", or a number
+/// with thirty digits), and what doesn't fit is no length.
+pub fn secs(s: Option<f64>) -> Option<Duration> {
+    s.filter(|s| *s > 0.0)
+        .and_then(|s| Duration::try_from_secs_f64(s).ok())
 }
 
 /// A list the server may send as a single object when there's one item,
@@ -171,6 +185,14 @@ mod tests {
         assert_eq!(date_secs("2023-11-14T22:13:20.000Z"), Some(1_700_000_000));
         assert_eq!(date_secs("2023-11-14 22:13:20"), Some(1_700_000_000));
         assert_eq!(date_secs("soon"), None);
+    }
+
+    #[test]
+    fn lengths() {
+        assert_eq!(secs(Some(1.5)), Some(Duration::from_millis(1500)));
+        for odd in [0.0, -3.0, f64::INFINITY, f64::NAN, 1e30] {
+            assert_eq!(secs(Some(odd)), None, "{odd}");
+        }
     }
 
     #[test]
