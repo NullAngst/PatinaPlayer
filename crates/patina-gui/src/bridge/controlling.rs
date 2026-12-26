@@ -1,5 +1,5 @@
 //! Controlling another player: its app takes this window's place, with its
-//! own Appearance settings, until you exit. This device's own app keeps
+//! own theme, until you exit. The layout stays this device's. This device's own app keeps
 //! running behind it.
 //!
 //! The rest of the window doesn't know which of the two it's showing. It
@@ -125,7 +125,8 @@ impl State {
     fn enter_remote(&mut self, ui: &AppWindow, other: Connected) {
         self.keep_scroll(ui);
         let name = other.link.name();
-        let far = self.b.go_over(other);
+        let mut far = self.b.go_over(other);
+        far.keep_layout(self.b.config.appearance.layout);
         let b = std::mem::replace(&mut self.b, far);
         // The visualizer draws from the other player from here on.
         b.player.scope().set_on(false);
@@ -223,4 +224,4 @@ impl State {
 }
 
 pub(super) const EXIT_FIRST: &str =
-    "Exit remote control first (at the bottom of the sidebar), then pick another player";
+    "Exit remote control first (it's with your views), then pick another player";

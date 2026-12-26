@@ -26,12 +26,17 @@ impl State {
         ui.set_backdrop_strength(f32::from(look.backdrop_strength) / 100.0);
         let layout = look.layout;
         // The Library layout is always on the cover, and it and the Record
-        // Wall always take their colors from it.
+        // Wall take their colors from it. Not in the pastel themes: whoever
+        // picked those wants the pink, whatever's playing.
         let room = layout == patina_core::config::Layout::Library;
         let own_look = layout == patina_core::config::Layout::Classic;
         let wall = layout == patina_core::config::Layout::RecordWall;
         let want_blur = !own_look || look.backdrop != patina_core::config::Backdrop::Off;
-        let want_accent = !own_look || look.cover_accent;
+        let want_accent = if own_look {
+            look.cover_accent
+        } else {
+            !look.theme.is_kawaii()
+        };
         let own = ui.global::<P>().get_own();
         let own = if wall { wall_colors::black(&own) } else { own };
         let bg = own.bg;

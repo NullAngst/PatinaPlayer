@@ -219,6 +219,12 @@ impl State {
 
     /// Change a setting, asking first if it needs a yes.
     pub(super) fn change_setting(&mut self, ui: &AppWindow, key: SettingKey, change: Change) {
+        if key == SettingKey::Layout && self.home.is_some() {
+            // The one setting that's this device's, whoever it controls.
+            self.home_mut().change_setting(&key, change);
+            let own = self.home().config.appearance.layout;
+            return self.b.keep_layout(own);
+        }
         match self.b.setting_warning(&key, &change) {
             Some(w) => {
                 let (title, yes) = match key {

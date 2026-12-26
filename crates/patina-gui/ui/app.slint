@@ -880,7 +880,10 @@ export component AppWindow inherits Window {
                 root.lyrics-clicked();
                 return accept;
             }
-            root.by-key = true;
+            // Only keys that move the pick put a ring around it.
+            if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.PageUp || e.text == Key.PageDown || e.text == Key.Home || e.text == Key.End {
+                root.by-key = true;
+            }
             if root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt) {
                 return accept;
             }
@@ -1184,7 +1187,7 @@ export component AppWindow inherits Window {
                             padding-top: root.wall ? (root.hero.show ? (root.tight ? 20px : 40px) : 6px) : root.room ? 6px : (root.hero.show ? (root.short ? 16px : 28px) : (root.short ? 12px : 20px));
                             spacing: 0px;
 
-                            if root.remote && (root.classic || root.hero.show): RemoteLine { text: root.remote-doing; }
+                            if root.remote && (root.classic || (root.hero.show && !root.wall-open)): RemoteLine { text: root.remote-doing; }
                             if root.remote && root.classic: Rectangle { height: root.hero.show ? 12px : 2px; }
                             if root.hero.show && root.beside: HorizontalLayout {
                                 alignment: start;
@@ -1662,7 +1665,7 @@ export component AppWindow inherits Window {
                                     width: grid.cell * self.spot.size;
                                     height: root.wall ? self.width : grid.cell + Ui.tile-text;
                                     wall: root.wall;
-                                    keyed: root.by-key && !root.classic && i == root.selected;
+                                    keyed: root.by-key && !root.classic && i == root.selected && root.layout == 1;
                                     now: root.wall && root.has-track && r.kind == 1 && r.title == root.np-album;
                                     item: r;
                                     selected: i == root.selected && root.layout == 1;

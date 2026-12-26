@@ -482,6 +482,35 @@ fn it_looks_like_the_app_it_shows() {
     assert_eq!(std::fs::read_to_string(&me.config).unwrap(), kept);
 }
 
+/// The window keeps its own layout, in the settings it's shown too, and
+/// whatever the other player's is changed to.
+#[test]
+fn the_layout_stays_this_devices() {
+    let h = Host::with(|c| c.appearance.layout = Layout::Classic);
+    let mut c = h.control();
+    c.keep_layout(Layout::RecordWall);
+    open(&mut c, Section::Settings);
+    c.set_settings_groups(true);
+    let row = |b: &Browser| {
+        b.level()?.items.iter().find_map(|i| match i {
+            Item::Setting(s) if s.key == Key::Layout => match s.control {
+                Control::Choice { index, .. } => Some(Layout::ALL[index]),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    until(&mut c, "the rows", |b| row(b).is_some());
+    assert_eq!(row(&c), Some(Layout::RecordWall));
+    c.change_setting(&Key::MinimalUi, Change::Toggle);
+    until(&mut c, "the switch", |b| b.config.appearance.minimal);
+    assert_eq!(c.config.appearance.layout, Layout::RecordWall);
+    assert_eq!(row(&c), Some(Layout::RecordWall));
+    c.keep_layout(Layout::Library);
+    assert_eq!(row(&c), Some(Layout::Library));
+    assert_eq!(h.on(|b| b.config.appearance.layout), Layout::Classic);
+}
+
 /// With no answer from the other end, whoever pressed something hears so
 /// well before Android takes the app for dead, which it does at five
 /// seconds. After that it isn't waited for again until it's back.

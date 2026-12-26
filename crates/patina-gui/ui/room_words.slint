@@ -64,6 +64,8 @@ export component RoomTabs inherits HorizontalLayout {
     spacing: root.spread ? 0px : 30px;
     for t[i] in ["Library", "Up next", "Lyrics"]: Word {
         horizontal-stretch: root.spread ? 1 : 0;
+        // Beside other things the search box gives way first.
+        min-width: root.spread ? 0px : self.preferred-width;
         text: t;
         size: root.spread ? 14.5px : 17px;
         weight: 600;

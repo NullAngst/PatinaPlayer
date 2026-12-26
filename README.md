@@ -220,8 +220,8 @@ It's all worked out on your device, from its own history. Clear the history and 
 
 ### How it looks
 
-- **Layout**: [Library, Record Wall or Classic](#three-layouts). In a window that's narrow, the Library's player goes along the bottom and opens when you tap it, and the Record Wall's covers go two across.
-- **Color from the cover**: Library takes its colors from the cover that's playing, and an album on the Record Wall opens in its own. They're darkened or lightened as far as it takes to keep the text easy to read. A black and white cover keeps the theme's colors.
+- **Layout**: [Library, Record Wall or Classic](#three-layouts). In a window that's narrow, the Library's player goes along the bottom and opens when you tap it, and the Record Wall goes down to three covers across.
+- **Color from the cover**: Library takes its colors from the cover that's playing, and an album on the Record Wall opens in its own. They're darkened or lightened as far as it takes to keep the text easy to read. A black and white cover keeps the theme's colors, and the Kawaii themes stay pink whatever you play.
 
 ![The same view in the Light, OLED, Kawaii Light and Kawaii Dark themes](assets/screenshots/themes.webp)
 
@@ -384,7 +384,8 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 
 - To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control another player in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
 - Control player on startup picks a remembered player to control as soon as the app starts. If it doesn't answer within 12 seconds, or you tap or press a key, the app stays on this device.
-- While it lasts, the player says which device it's on, and in Classic so does every page. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
+- It comes up in the other device's theme and in your own layout, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
+- While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
 - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
 - To play the other one here, open Play on and pick This device. When you exit, the sound goes back there. Stream to the controlling device, on the player to be controlled, does this every time.
 - Up to five devices can control a player at once. They all show the same thing, and Play on lists each of them; the sound goes to one at a time, from the start to the first that connected.

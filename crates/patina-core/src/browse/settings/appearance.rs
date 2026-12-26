@@ -134,7 +134,13 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
     push(
         "Appearance",
         Setting {
-            disabled: (layout != Layout::Classic).then_some("This layout always has it"),
+            disabled: match layout {
+                Layout::Classic => None,
+                _ if cfg.appearance.theme.is_kawaii() => {
+                    Some("The Kawaii themes keep their pink in this layout")
+                }
+                _ => Some("This layout always has it"),
+            },
             key: Key::CoverAccent,
             label: "Cover accent".into(),
             help: "Color the play button, the seek bar and Now Playing's buttons with a strong color from the playing cover, in place of the theme's. A cover with no strong color keeps the theme's. Window only.",

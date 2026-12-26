@@ -79,6 +79,12 @@ impl State {
             self.marking = false;
             self.queue_marking = false;
             self.marks_dirty = true;
+            if !had && ui.get_wall_open() {
+                // An album open on the wall closes, like anything else that
+                // opened over the page.
+                self.b.pop();
+                return true;
+            }
             return had;
         }
         if shift && (is(Key::UpArrow) || is(Key::DownArrow)) {

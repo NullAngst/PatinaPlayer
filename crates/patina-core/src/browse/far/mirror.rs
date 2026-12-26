@@ -15,10 +15,11 @@ use std::time::Instant;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::super::settings::{Control, Key};
 use super::super::{Level, SettingsInfo, Startup, next_rev};
 use super::answer::{marked, runs};
 use super::*;
-use crate::config::Config;
+use crate::config::{Config, Layout};
 use crate::control::link::{Connected, Link};
 use crate::control::wire;
 use crate::player::{Event, Player, StandIn};
@@ -55,6 +56,8 @@ pub struct Far {
     code: Option<String>,
     /// Why there's nothing left to control.
     over: Option<String>,
+    /// This device's own layout, for a front end that has them.
+    layout: Option<Layout>,
 }
 
 impl Drop for Far {
@@ -115,6 +118,7 @@ impl Browser {
             page: None,
             code: None,
             over: None,
+            layout: None,
         });
         b.hear(c.first, Instant::now());
         b.caught_up();
@@ -125,6 +129,41 @@ impl Browser {
     /// another device. For what doesn't go through the browser: covers.
     pub fn link(&self) -> Option<Arc<Link>> {
         self.far.as_ref().map(|f| f.link.clone())
+    }
+
+    /// Keep this device's own layout while the other player's app is
+    /// shown. A tablet on the wall stays a wall, whatever it controls.
+    pub fn keep_layout(&mut self, own: Layout) {
+        if let Some(f) = &mut self.far {
+            f.layout = Some(own);
+            self.config.appearance.layout = own;
+            self.own_layout_row();
+        }
+    }
+
+    /// Settings came from the other player with its layout in it. The row
+    /// is about this one's.
+    fn own_layout_row(&mut self) {
+        let Some(own) = self.far.as_ref().and_then(|f| f.layout) else {
+            return;
+        };
+        let at = Layout::ALL.iter().position(|l| *l == own).unwrap_or(0);
+        let Some(l) = self.level_mut() else { return };
+        let mut changed = false;
+        for i in &mut l.items {
+            if let Item::Setting(st) = i
+                && st.key == Key::Layout
+                && let Control::Choice { index, .. } = &mut st.control
+                && *index != at
+            {
+                *index = at;
+                changed = true;
+            }
+        }
+        if changed {
+            l.rev = next_rev();
+            self.touch();
+        }
     }
 
     /// This is a stand-in for another device's app.
@@ -414,6 +453,7 @@ impl Browser {
             take_pick(l, &p);
             self.touch();
         }
+        self.own_layout_row();
     }
 
     /// Everything there was has been taken in: time to ask for more.
@@ -509,6 +549,9 @@ impl Browser {
         let strength = m.appearance.backdrop_strength.min(100);
         self.config.appearance = m.appearance;
         self.config.appearance.backdrop_strength = strength;
+        if let Some(own) = self.far.as_ref().and_then(|f| f.layout) {
+            self.config.appearance.layout = own;
+        }
         self.system_colors = m.system_colors;
         self.stations = m.stations;
         self.config.remote.stream_to_controller = m.stream_to_controller;

@@ -178,7 +178,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 ## 5.19. The three layouts
 
 1. In Settings, Appearance, step Layout through Library, Record Wall and Classic with a song playing. Each should come up right away, on the page you were on, with nothing left over from the one before. The choice is `Layout` in `crates/patina-core/src/config/appearance.rs`, and `look` in `app.slint` is where the window reads it.
-2. In each layout, drag the window from big to 360 by 420. Library's player goes to the bottom once the window is narrow, and the Record Wall goes down to two covers across. Nothing should be cut off or lie over something else. Do it once after a Slint update.
+2. In each layout, drag the window from big to 360 by 420. Library's player goes to the bottom once the window is narrow, and the Record Wall goes down to three covers across. Nothing should be cut off or lie over something else. Do it once after a Slint update.
 3. Do the same with the Light and Kawaii themes. All three layouts have to work in all of the themes.
 4. The colors that come from a cover are made in `bridge/cover_palette.rs` (Library) and `bridge/wall_colors.rs` (an album on the wall). Text has to stay readable on every cover: `cargo test -p patina-gui wall_colors` checks the contrast on a range of colors. If a cover of yours comes out hard to read, add its color to that test first.
 5. Scroll the Record Wall quickly on a big library, on the slowest device you have. It only makes the covers near the screen, at the size they're shown (`bridge/wall.rs`). If it stutters or memory keeps growing, look at `wall_range` there.
