@@ -201,7 +201,9 @@ impl Browser {
                     if new_code {
                         code = Some(self.config.remote.code.clone());
                     }
-                    off = self.remote_server.is_none();
+                    // One that's only for playing here may still run.
+                    let server = self.remote_server.as_ref();
+                    off = server.is_none_or(|s| !s.controls());
                 }
                 Err(why) => refused = Some(why.to_string()),
             }

@@ -262,6 +262,8 @@ pub struct Browser {
     /// sound.
     controllers: Vec<crate::cast::Target>,
     lent: Option<cast::Lent>,
+    /// It came back from one that may be there again soon.
+    lapsed: Option<cast::Lapsed>,
     /// Another PatinaPlayer called on to play there, and the one this
     /// plays on.
     there_call: Option<play_there::Calling>,
@@ -452,6 +454,7 @@ impl Browser {
             cast_check: None,
             controllers: Vec::new(),
             lent: None,
+            lapsed: None,
             there_call: None,
             there: None,
             receiver: None,

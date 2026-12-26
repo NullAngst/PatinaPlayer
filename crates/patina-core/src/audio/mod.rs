@@ -69,6 +69,8 @@ impl AtomicF64 {
 pub struct Shared {
     /// Linear volume gain applied in the render callback.
     pub volume: Arc<AtomicF64>,
+    /// And on top of that, how loud another player wants its sound here.
+    pub gain: AtomicF64,
     /// True while the user wants sound. False ramps the output down to
     /// silence and then stops pulling from the ring.
     pub playing: AtomicBool,
@@ -138,6 +140,7 @@ impl Default for Shared {
     fn default() -> Self {
         Self {
             volume: Arc::new(AtomicF64::new(1.0)),
+            gain: AtomicF64::new(1.0),
             playing: AtomicBool::new(false),
             fade_ms: AtomicU32::new(100),
             silent: AtomicBool::new(true),

@@ -397,8 +397,17 @@ impl Player {
     }
 
     pub fn send(&self, cmd: Command) {
+        let mut cmd = cmd;
         if let Some(g) = &self.guess {
-            g.locked().make(&mut self.snapshot.locked(), &cmd);
+            let mut s = self.snapshot.locked();
+            g.locked().make(&mut s, &cmd);
+            // What the person saw it do. Over a bad network it can get
+            // there twice, or after somebody else pressed the same.
+            cmd = match (cmd, s.state) {
+                (Command::TogglePause, PlayState::Playing) => Command::Play,
+                (Command::TogglePause, PlayState::Paused) => Command::Pause,
+                (c, _) => c,
+            };
         }
         let _ = self.cmds.send(cmd);
     }
@@ -813,11 +822,15 @@ impl Core {
     }
 
     fn restart_here(&mut self) {
+        self.restart_at(self.heard_position());
+    }
+
+    fn restart_at(&mut self, pos: Duration) {
         let Some(cur) = self.current else { return };
         if self.state == PlayState::Stopped || self.current_is_live() {
             return;
         }
-        self.move_to_entry(cur, self.position());
+        self.move_to_entry(cur, pos);
     }
 
     /// Ramp the output down and wait for it to go quiet, so the next
@@ -870,6 +883,17 @@ impl Core {
         }
         let frames = consumed.saturating_sub(seg.start_frame);
         seg.start_pos + Duration::from_secs_f64(frames as f64 / rate * seg.tempo)
+    }
+
+    /// Where what's heard is. Another device that plays this keeps some of
+    /// the sound ready, and hasn't come as far as was sent to it.
+    fn heard_position(&self) -> Duration {
+        let behind = self.shared.outlet.behind();
+        if behind.is_zero() {
+            return self.position();
+        }
+        let tempo = self.playing().map_or(1.0, |s| s.tempo);
+        self.position().saturating_sub(behind.mul_f64(tempo))
     }
 
     /// The song the decoder was sent to and hasn't said it's at yet: right
@@ -1345,7 +1369,7 @@ impl Core {
             }
             Command::Seek(pos) => self.seek(pos),
             Command::SeekBy(secs) => {
-                self.seek(moved(self.position(), secs));
+                self.seek(moved(self.heard_position(), secs));
             }
             Command::SetVolume(v) => {
                 let v = v.clamp(0.0, 1.0);
@@ -1369,6 +1393,8 @@ impl Core {
             }
             Command::SetCast(target) => {
                 if self.cfg.output.cast != target {
+                    // The old one is forgotten below.
+                    let pos = self.heard_position();
                     self.cfg.output.cast = target;
                     self.apply_volume();
                     self.set_out_cast();
@@ -1382,7 +1408,7 @@ impl Core {
                             self.start_entry(id, Duration::ZERO);
                         }
                         (Some(_), PlayState::Paused) if self.current_is_live() => self.stop(),
-                        _ => self.restart_here(),
+                        _ => self.restart_at(pos),
                     }
                 }
             }
@@ -1843,7 +1869,7 @@ impl Core {
         snap.position = if self.state == PlayState::Stopped {
             Duration::ZERO
         } else {
-            position
+            self.heard_position()
         };
         snap.volume = volume;
         snap.device_volume = device_volume;

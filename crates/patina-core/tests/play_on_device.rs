@@ -72,8 +72,13 @@ fn the_music_plays_there() {
     );
     assert!(song.length_ms > 19_000, "{song:?}");
 
-    // At its own pace.
-    let at = h.on(|b| b.player.snapshot().position);
+    // At its own pace, once it has begun.
+    let began = h.on(|b| b.player.snapshot().position);
+    let mut at = began;
+    while at < began + Duration::from_millis(100) {
+        std::thread::sleep(Duration::from_millis(20));
+        at = h.on(|b| b.player.snapshot().position);
+    }
     std::thread::sleep(Duration::from_millis(800));
     let gone = h.on(|b| b.player.snapshot().position) - at;
     assert!(
@@ -89,7 +94,7 @@ fn the_music_plays_there() {
         b.player.snapshot().state == PlayState::Paused
     });
     // Paused for longer than it takes to be given up on.
-    std::thread::sleep(Duration::from_secs(7));
+    std::thread::sleep(Duration::from_secs(16));
     assert!(
         there
             .on(|b| b.plays_from())

@@ -1,7 +1,7 @@
 //! Playing on another device ([`crate::cast`]), a player controlling this
 //! one included.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Browser;
 use super::play_there;
@@ -20,6 +20,19 @@ pub(super) struct Lent {
     /// waits: nobody may be here to hear it.
     aloud: bool,
 }
+
+/// The sound came back from a controller that was gone. That may have been
+/// its network: if it's there again soon, the sound goes back to it.
+pub(super) struct Lapsed {
+    to: Target,
+    aloud: bool,
+    /// It was playing, and was paused for not playing to nobody.
+    paused: bool,
+    at: Instant,
+}
+
+/// How soon that is. After that, it's no longer what anybody expects.
+const SOON: Duration = Duration::from_secs(120);
 
 /// What to call `t`. Two controllers can have the same name: the second is
 /// numbered.
@@ -126,6 +139,7 @@ impl Browser {
             return self.error(format!("{} isn't controlling this player now", t.name));
         }
         self.leave_there();
+        self.lapsed = None;
         let was = self.lent.take();
         match &t {
             Some(t) if t.kind == Kind::Controller => {
@@ -175,11 +189,44 @@ impl Browser {
         if self.casting().as_ref() != Some(&l.to) {
             return;
         }
+        let playing = self.player.snapshot().state == PlayState::Playing;
         if !l.aloud {
             self.player.send(Command::Pause);
         }
         self.player.send(Command::SetCast(None));
         self.note(format!("{} is gone: the sound is back here", l.to.name));
+        self.lapsed = Some(Lapsed {
+            to: l.to,
+            aloud: l.aloud,
+            paused: playing && !l.aloud,
+            at: Instant::now(),
+        });
+        self.cast_generation += 1;
+        self.touch();
+    }
+
+    /// The controller that had the sound was only out of touch: it has it
+    /// again, if nobody did anything about that here since.
+    pub(super) fn lend_again(&mut self) {
+        let back = |l: &mut Lapsed| self.controllers.contains(&l.to) || l.at.elapsed() >= SOON;
+        let Some(l) = self.lapsed.take_if(back) else {
+            return;
+        };
+        let playing = self.player.snapshot().state == PlayState::Playing;
+        // Playing after it was paused: somebody here listens.
+        let taken = playing && !l.aloud;
+        if !self.controllers.contains(&l.to) || self.casting().is_some() || taken {
+            return;
+        }
+        self.note(format!("Playing on {} again", l.to.name));
+        self.lent = Some(Lent {
+            to: l.to.clone(),
+            aloud: l.aloud,
+        });
+        self.player.send(Command::SetCast(Some(l.to)));
+        if l.paused {
+            self.player.send(Command::Play);
+        }
         self.cast_generation += 1;
         self.touch();
     }

@@ -32,7 +32,8 @@ use crate::locks::LockExt;
 
 /// Nothing from whoever plays for this long, and it's gone. It says what
 /// it plays more often than that, paused or not.
-const GONE: Duration = Duration::from_secs(6);
+/// Longer than Wi-Fi takes to come back, and the one who plays to notice.
+const GONE: Duration = Duration::from_secs(15);
 /// How often a full speaker looks whether it's over.
 const LOOK: Duration = Duration::from_millis(100);
 /// The biggest cover. They're sent small enough for a screen.
@@ -41,7 +42,7 @@ const COVER_MAX: usize = 8 << 20;
 const KEY_MAX: usize = 64;
 /// How long a speaker may stay full before its output is taken for stuck:
 /// longer than all it ever keeps.
-const STUCK: Duration = Duration::from_secs(5);
+const STUCK: Duration = Duration::from_secs(8);
 /// What whoever played here hears once they don't any more.
 pub(super) const ENDED: &str = "it was ended there, or somebody else plays there now";
 /// Button presses kept for whoever plays, which asks twice a second.
@@ -81,6 +82,17 @@ pub enum Press {
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Took {
     pub frames: usize,
+    /// It understands the marks in a [`Piece`]. One from before 5.1.1
+    /// doesn't say.
+    #[serde(default)]
+    pub marks: bool,
+    /// The frame to go on from. Not the one after the last when that has
+    /// to be sent again: what's ready is let go of in a long pause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<u64>,
+    /// How many frames it has still to play.
+    #[serde(default)]
+    pub left: u64,
     /// What was pressed here since. Sound is sent far more often than the
     /// song, so a pause gets there sooner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -275,9 +287,13 @@ impl Receiver {
     /// `id`, called `name`, plays here from now on, whoever did before.
     pub fn start(&self, id: &str, name: &str) {
         let mut now = self.now.locked();
-        if now.guest.as_ref().is_some_and(|g| g.id != id) {
-            now.end();
+        if let Some(g) = now.guest.as_mut().filter(|g| g.id == id) {
+            // Both of its threads found out that it has to start over. What
+            // the other one has sent since stays.
+            g.last = Instant::now();
+            return;
         }
+        now.end();
         now.past.retain(|p| p != id);
         now.guest = Some(Guest {
             id: id.into(),
@@ -299,10 +315,20 @@ impl Receiver {
             .map_err(Refused::Broken)?;
         let until = Instant::now() + STUCK;
         loop {
-            match self.speaker(id, |s| s.room())? {
-                Ok(frames) => {
+            let how = |s: &mut Speaker| {
+                let frames = s.room()?;
+                Ok::<_, Duration>(Took {
+                    frames,
+                    marks: true,
+                    next: Some(s.next()),
+                    left: s.left_frames(),
+                    presses: Vec::new(),
+                })
+            };
+            match self.speaker(id, how)? {
+                Ok(took) => {
                     let presses = std::mem::take(&mut self.now.locked().guest(id)?.presses);
-                    return Ok(Took { frames, presses });
+                    return Ok(Took { presses, ..took });
                 }
                 // Another server may be about to take over from this one.
                 Err(_) if stop.load(Ordering::Relaxed) => return Err(Refused::NotStarted),
@@ -451,8 +477,8 @@ mod tests {
     fn piece(start: u64, ms: u64) -> Piece {
         Piece {
             start,
-            rested: false,
             pcm: vec![0; (u64::from(RATE) * ms / 1000 * 4) as usize],
+            ..Default::default()
         }
     }
 
@@ -478,6 +504,19 @@ mod tests {
             took > Duration::from_millis(600) && took < Duration::from_millis(1600),
             "a second of sound took {took:?}"
         );
+    }
+
+    /// Both of its threads find out at once that it has to start over.
+    #[test]
+    fn starting_twice_loses_nothing() {
+        let r = receiver();
+        r.start("a", "PC");
+        r.sound("a", &piece(0, 400), &GO).unwrap();
+        r.press(Press::Pause);
+        r.start("a", "PC");
+        let took = r.sound("a", &piece(0, 0), &GO).unwrap();
+        assert_eq!(took.presses, [Press::Pause]);
+        assert!(took.left > 0 && took.next == Some(u64::from(RATE) * 2 / 5));
     }
 
     #[test]

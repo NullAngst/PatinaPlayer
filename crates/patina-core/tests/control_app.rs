@@ -13,7 +13,7 @@ use patina_core::config::{
     AppearanceConfig, Backdrop, Layout, SidebarMode, Station, Theme, Visualizer,
 };
 use patina_core::control::link::connect;
-use patina_core::control::{Client, Picture, Sync};
+use patina_core::control::{Client, Cmd, Picture, Sync};
 use patina_core::{Command, PlayState, Player};
 
 /// Browsing and playing: every step shows the same on both.
@@ -537,4 +537,39 @@ fn the_window_doesnt_wait_for_long() {
         b.switch(Section::Songs);
         b.section == Section::Songs && !b.loading()
     });
+}
+
+/// A click that got no answer in time was said to have come to nothing. It
+/// doesn't happen after all once the other player gets round to it.
+#[test]
+fn whats_given_up_on_isnt_done_later() {
+    let h = Host::start();
+    start_album(&h);
+    let c = Client::new(&h.addr, CODE).unwrap();
+    let ask = |cmd, within| c.sync(cmd, Default::default(), Duration::from_millis(within));
+    ask(None, 5_000).unwrap();
+    let stuck = Duration::from_millis(1_200);
+    h.jobs
+        .send(Box::new(move |_| std::thread::sleep(stuck)))
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(ask(Some(Cmd::ClearQueue {}), 400).is_err());
+    std::thread::sleep(stuck);
+    assert_eq!(h.on(|b| b.player.queue().len()), 3);
+    ask(Some(Cmd::ClearQueue {}), 5_000).unwrap();
+    wait(&h, "only what plays to be left", |b| {
+        b.player.queue().len() == 1
+    });
+}
+
+/// Others may still play on it: that's another switch.
+#[test]
+fn turned_off_from_afar_its_over() {
+    let h = Host::with(|c| c.remote.play_here = true);
+    let mut far = h.control();
+    open(&mut far, Section::Settings);
+    far.change_setting(&Key::RemoteEnabled, Change::Toggle);
+    until(&mut far, "the end", |b| b.far_over().is_some());
+    let why = far.far_over().unwrap();
+    assert!(why.starts_with("Remote control is off"), "{why}");
 }

@@ -46,6 +46,8 @@ pub struct Renderer {
     limiter: Limiter,
     /// Audio past the block, peeked from the ring for the limiter.
     ahead: Vec<f64>,
+    /// See [`Self::set_plain`].
+    plain: bool,
 }
 
 /// Largest block a backend asks for in one go. PipeWire quanta top out at
@@ -89,8 +91,34 @@ impl Renderer {
             channel_gen,
             limiter: Limiter::new(ch, format.rate, MAX_BLOCK_FRAMES),
             ahead: vec![0.0; (MAX_LOOKAHEAD + 2 * TAPS_HALF) * ch],
+            plain: false,
             shared,
         }
+    }
+
+    /// Leave the volume and the fades to whoever plays this later on: it
+    /// comes at full volume, and stops and goes on at the very sample. The
+    /// limiter is on then, since a boosted EQ goes over full scale here
+    /// that wouldn't once it's turned down.
+    pub fn set_plain(&mut self, on: bool) {
+        if self.plain != on {
+            self.plain = on;
+            self.volume = self.target_volume();
+        }
+    }
+
+    /// How loud it's meant to be.
+    pub fn gain(&self) -> f64 {
+        self.shared.volume.load() * self.shared.gain.load()
+    }
+
+    fn target_volume(&self) -> f64 {
+        if self.plain { 1.0 } else { self.gain() }
+    }
+
+    /// The user wants sound: it's not paused.
+    pub fn is_on(&self) -> bool {
+        self.shared.playing.load(Ordering::Relaxed)
     }
 
     /// Take the current volume as-is, with no ramp from the old one. For a
@@ -235,12 +263,15 @@ impl Renderer {
         }
 
         let want_sound = shared.playing.load(Ordering::Relaxed);
+        if !want_sound && self.plain {
+            self.fade = 0.0;
+        }
         if !want_sound && self.fade <= 0.0 {
             // Paused and fully faded: leave the ring alone so playback
             // resumes at the exact sample it stopped on. Volume jumps
             // straight to its target while silent, so sound starts at the
             // right level instead of ramping from wherever it was.
-            self.volume = shared.volume.load();
+            self.volume = self.target_volume();
             shared.silent.store(true, Ordering::Relaxed);
             if exact {
                 self.last_len = 0;
@@ -307,12 +338,15 @@ impl Renderer {
         }
 
         // Fade (pause, resume, seek, stop) and 7. Volume, as one gain ramp.
-        let fade_frames = (shared.fade_ms.load(Ordering::Relaxed) as f64 * self.format.rate as f64
-            / 1000.0)
-            .max(1.0);
+        let fade_ms = if self.plain {
+            0
+        } else {
+            shared.fade_ms.load(Ordering::Relaxed)
+        };
+        let fade_frames = (f64::from(fade_ms) * self.format.rate as f64 / 1000.0).max(1.0);
         let fade_step = 1.0 / fade_frames;
         let fade_target = if want_sound { 1.0 } else { 0.0 };
-        let vol_target = shared.volume.load();
+        let vol_target = self.target_volume();
         let vol_step = (vol_target - self.volume) / frames.max(1) as f64;
 
         for f in 0..frames {
@@ -335,7 +369,8 @@ impl Renderer {
         // 8. Resample                             (milestone 12)
         // 9. True-peak limiter. It sees what's coming through the same EQ
         //    and gain, so it can be down by the time a peak arrives.
-        if !exact && shared.limiter_on.load(Ordering::Relaxed) {
+        let limit = shared.limiter_on.load(Ordering::Relaxed);
+        if !exact && (limit || self.plain) {
             let ahead = &mut self.ahead[..ahead_len];
             // The amp stack bends the waveform and keeps state the look
             // ahead can't borrow, so it's seen here by its level change
@@ -359,7 +394,11 @@ impl Renderer {
                     *s *= g;
                 }
             }
-            let ceiling = shared.limiter_ceiling.load();
+            let ceiling = if limit {
+                shared.limiter_ceiling.load()
+            } else {
+                1.0
+            };
             let gr = self.limiter.process(&mut self.buf[..n], ahead, ceiling);
             if gr > shared.limiter_gr.load() {
                 shared.limiter_gr.store(gr);
@@ -420,6 +459,46 @@ mod tests {
         assert!(out[0] < 0.1, "starts quiet");
         assert!((out[out.len() - 1] - 0.5).abs() < 1e-9, "ends at unity");
         assert_eq!(shared.consumed_frames.load(Ordering::Relaxed), 50);
+    }
+
+    /// For whoever turns it down and fades it later on.
+    #[test]
+    fn plain_leaves_the_volume_and_the_fades_alone() {
+        let (mut p, mut r, shared) = setup();
+        for i in 0..200 {
+            p.push(f64::from(i) / 1000.0).unwrap();
+        }
+        shared.volume.store(0.25);
+        shared.playing.store(true, Ordering::Relaxed);
+        r.set_plain(true);
+        assert_eq!(r.gain(), 0.25);
+        let mut out = r.render(20).to_vec();
+        // Paused, it stops at the sample, and goes on with the next.
+        shared.playing.store(false, Ordering::Relaxed);
+        assert!(r.is_urgent());
+        assert!(r.render(20).iter().all(|&s| s == 0.0));
+        assert_eq!(r.last_from_ring(), 0);
+        assert!(!r.is_urgent() && shared.silent.load(Ordering::Relaxed));
+        shared.playing.store(true, Ordering::Relaxed);
+        out.extend(r.render(20));
+        for (i, s) in out.iter().enumerate() {
+            assert!((s - i as f64 / 1000.0).abs() < 1e-9, "{i}: {s}");
+        }
+    }
+
+    /// Turned down, a boosted EQ stays under full scale. It has to here too.
+    #[test]
+    fn plain_doesnt_clip() {
+        let (mut p, mut r, shared) = setup();
+        shared.limiter_on.store(false, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
+        r.set_plain(true);
+        for i in 0..1000 {
+            p.push((f64::from(i / 2) * 0.3).sin() * 1.8).unwrap();
+        }
+        let out = r.render(400);
+        let full = out.iter().filter(|s| s.abs() >= 1.0).count();
+        assert!(full < 5, "{full} samples at full scale");
     }
 
     #[test]

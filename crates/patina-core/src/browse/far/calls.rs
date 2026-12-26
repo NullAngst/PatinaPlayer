@@ -469,6 +469,19 @@ impl Cmd {
         })
     }
 
+    /// Doing it twice, or a few seconds late, is the same as doing it once.
+    pub fn can_repeat(&self) -> bool {
+        matches!(
+            self,
+            Cmd::Play {}
+                | Cmd::Pause {}
+                | Cmd::Stop {}
+                | Cmd::Seek { .. }
+                | Cmd::Volume { .. }
+                | Cmd::PlayEntry { .. }
+        )
+    }
+
     /// Add one to those waiting to go. Dragging a slider makes dozens of
     /// the same: only where it is now matters.
     pub fn queue(self, waiting: &mut Vec<Cmd>) {

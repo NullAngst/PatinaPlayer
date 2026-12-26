@@ -19,7 +19,7 @@ use super::UNREACHED;
 use super::client::Client;
 use super::play_here::{ENDED, Press, Song, Told, Took};
 use crate::cast::Target;
-use crate::cast::controller::{Outlet, Piece};
+use crate::cast::controller::{Ask, Outlet, Piece};
 use crate::http_server::percent_encode;
 use crate::locks::LockExt;
 use crate::player::{Command, PlayState, Player};
@@ -27,14 +27,18 @@ use crate::player::{Command, PlayState, Player};
 /// How often it says what's playing.
 const TELL: Duration = Duration::from_millis(500);
 /// How long the other end may be out of reach before that's it. Wi-Fi
-/// takes a few seconds to come back by itself.
-const PATIENCE: Duration = Duration::from_secs(12);
-/// Before trying again.
+/// takes a few seconds to come back by itself, and a box that's being
+/// updated a few more to start again.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// Before trying again, but for the first time: the connection broke, and
+/// a new one may do.
 const AGAIN: Duration = Duration::from_millis(400);
 /// For an answer that waits until there's room for more sound, a few
 /// seconds at the very most.
 const SOUND: Duration = Duration::from_secs(6);
-const ANSWER: Duration = Duration::from_secs(4);
+const ANSWER: Duration = Duration::from_secs(6);
+/// How long to wait for sound here before saying that there's none.
+const WAIT: Duration = Duration::from_secs(1);
 /// A cover is a few hundred kilobytes.
 const COVER: Duration = Duration::from_secs(20);
 /// How long the last song's may stay up while this one's is on its way.
@@ -67,6 +71,11 @@ struct Way {
     target: Target,
     stop: Arc<AtomicBool>,
     why: Arc<Mutex<Option<String>>>,
+    /// When either thread last got through.
+    well: Mutex<Instant>,
+    /// When it last started over there. Both threads hear that it has to,
+    /// and it's one of them that does.
+    started: Mutex<Option<Instant>>,
 }
 
 /// See whether `client` can play there, and be the one who does from now
@@ -94,6 +103,8 @@ impl PlayThere {
             target,
             stop: there.stop.clone(),
             why: there.why.clone(),
+            well: Mutex::new(Instant::now()),
+            started: Mutex::default(),
         });
         let telling = way.clone();
         let threads = [
@@ -139,41 +150,64 @@ impl Way {
     /// Do `f` until it works, starting anew where that's what it takes.
     /// None if it's over.
     fn keep_at<T>(&self, f: impl Fn() -> Result<T, No>) -> Option<T> {
-        let until = Instant::now() + PATIENCE;
+        let mut again = Duration::ZERO;
         while !self.stopped() {
             let no = match f() {
-                Ok(t) => return Some(t),
-                Err(No::StartFirst) => match say_start(&self.client) {
-                    Ok(()) => continue,
+                Ok(t) => {
+                    *self.well.locked() = Instant::now();
+                    return Some(t);
+                }
+                Err(No::StartFirst) => match self.start_over() {
+                    Ok(()) => No::StartFirst,
                     Err(no) => no,
                 },
                 Err(no) => no,
             };
             match no {
                 No::Never(why) => self.give_up(why),
-                No::Unreached(why) if Instant::now() >= until => self.give_up(why),
-                _ => std::thread::sleep(AGAIN),
+                No::Unreached(why) if self.well.locked().elapsed() >= PATIENCE => {
+                    self.give_up(why);
+                }
+                _ => std::thread::sleep(std::mem::replace(&mut again, AGAIN)),
             }
         }
         None
     }
 
+    fn start_over(&self) -> Result<(), No> {
+        let mut started = self.started.locked();
+        if started.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            say_start(&self.client)?;
+            *started = Some(Instant::now());
+        }
+        Ok(())
+    }
+
     /// The sound, for as long as it goes there.
     fn send(&self) {
         let (mut from, mut frames) = (0, 1);
+        let mut ask = Ask::default();
         while !self.stopped() {
             let who = &self.target.addr;
-            let Some(piece) = self.outlet.take(who, from, frames, &self.stop) else {
+            let Some(piece) = self.outlet.take(who, from, frames, ask, &self.stop) else {
                 // The player hasn't got round to it yet, or it plays
                 // elsewhere now, and this is about to be dropped.
                 std::thread::sleep(AGAIN / 10);
                 continue;
             };
-            from = piece.end();
             let Some(took) = self.keep_at(|| send_piece(&self.client, &piece)) else {
                 return;
             };
+            from = took.next.unwrap_or(piece.end());
             frames = took.frames.max(1);
+            if took.marks {
+                ask = Ask {
+                    marks: true,
+                    hold: WAIT,
+                    held: piece.paused,
+                    left: took.left,
+                };
+            }
             self.pressed(took.presses);
         }
     }
