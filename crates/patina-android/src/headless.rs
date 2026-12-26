@@ -50,6 +50,7 @@ pub fn start(base: &Path) {
     if host.is_some() {
         return;
     }
+    crate::keep_reports();
     crate::set_dirs(base);
     crate::first_run(Path::new(crate::MUSIC));
     let (tx, rx) = mpsc::channel();
@@ -140,6 +141,17 @@ fn run(calls: mpsc::Receiver<Call>, asked: mpsc::Sender<Call>) {
         if jni_glue::take_newly_granted() {
             b.rescan();
         }
-        media.report(&b.heard());
+        match b.plays_from() {
+            Some(g) => {
+                for p in jni_glue::guest_plays(true) {
+                    b.press_for_guest(p);
+                }
+                media.report_guest(&g, |key| b.guest_cover(key));
+            }
+            None => {
+                jni_glue::guest_plays(false);
+                media.report(&b.heard());
+            }
+        }
     }
 }

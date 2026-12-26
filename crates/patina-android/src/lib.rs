@@ -28,6 +28,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use patina_core::browse::far::Heard;
+use patina_core::control::play_here::Playing;
 use patina_core::session::Session;
 use patina_core::track::MediaKind;
 use patina_core::{PlayState, Player};
@@ -41,14 +42,9 @@ pub(crate) const MUSIC: &str = "/storage/emulated/0/Music";
 
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
-    android_logger::init_once(
-        android_logger::Config::default()
-            .with_max_level(log::LevelFilter::Info)
-            .with_tag("PatinaPlayer"),
-    );
     // Before set_dirs, which the crash file's folder comes from: a panic
     // before then still reaches the log.
-    patina_core::crash::install();
+    keep_reports();
 
     // Taken by the window from here on: a car connecting now uses this
     // player rather than starting one of its own.
@@ -114,7 +110,8 @@ fn android_main(app: AndroidApp) {
     bridge.on_back_out(jni_glue::move_to_back);
 
     // The media session and notification follow the player that's heard:
-    // another device's, while that plays on this one.
+    // another device's, while that plays on this one, whichever of the two
+    // is in charge.
     let media = slint::Timer::default();
     let mut m = Media::new();
     let mut last = player;
@@ -129,7 +126,18 @@ fn android_main(app: AndroidApp) {
                 jni_glue::set_player(last.clone());
                 m = Media::new();
             }
-            m.report(&heard);
+            match b.guest() {
+                Some(g) => {
+                    for p in jni_glue::guest_plays(true) {
+                        b.press_for_guest(p);
+                    }
+                    m.report_guest(&g, |key| b.guest_cover(key));
+                }
+                None => {
+                    jni_glue::guest_plays(false);
+                    m.report(&heard);
+                }
+            }
             // The permission to read music just came in: look again.
             if jni_glue::take_newly_granted() {
                 b.rescan();
@@ -142,8 +150,26 @@ fn android_main(app: AndroidApp) {
     }
     drop(media);
     bridge.shutdown(fade_ms);
-    jni_glue::stopped();
+    // Gone altogether before a car starts a player of its own: the two
+    // would be after the same port and the same library.
+    drop(bridge);
+    drop(ui);
     headless::window_closed();
+    jni_glue::stopped();
+}
+
+/// Have the log and crashes kept. Only the first call does anything: the
+/// window and the car's player share a process.
+pub(crate) fn keep_reports() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        android_logger::init_once(
+            android_logger::Config::default()
+                .with_max_level(log::LevelFilter::Info)
+                .with_tag("PatinaPlayer"),
+        );
+        patina_core::crash::install();
+    });
 }
 
 /// What the window asks of Android, answered through the Java side.
@@ -249,6 +275,8 @@ pub(crate) struct Media {
     /// The cover for which track, found on a thread of its own since a
     /// server cover may have to be fetched.
     art_for: Option<u64>,
+    /// And which of another device's, by its key, while that plays here.
+    guest_art: Option<String>,
     art: Option<PathBuf>,
     art_tx: mpsc::Sender<(u64, PathBuf)>,
     art_rx: mpsc::Receiver<(u64, PathBuf)>,
@@ -273,6 +301,7 @@ impl Media {
             marks: (-1, false),
             pos_s: 0,
             art_for: None,
+            guest_art: None,
             art: None,
             art_tx,
             art_rx,
@@ -340,7 +369,11 @@ impl Media {
         });
         let id = track.as_ref().map(|t| t.0);
 
-        let mut art_new = false;
+        // After another device's, its own is looked for again.
+        let mut art_new = self.guest_art.take().is_some();
+        if art_new {
+            (self.art_for, self.art) = (None, None);
+        }
         if id != self.art_for {
             self.art_for = id;
             if self.art.take().is_some() {
@@ -382,7 +415,7 @@ impl Media {
         if !changed && !moved {
             return;
         }
-        self.track = track.clone();
+        self.track.clone_from(&track);
         self.state = state;
         self.pos_s = pos_s;
         let (title, artist, album) = track.map(|(_, t, ar, al)| (t, ar, al)).unwrap_or_default();
@@ -396,6 +429,64 @@ impl Media {
             state,
             marks.0,
             marks.1,
+            heard.is_elsewhere() || snap.cast.is_some(),
+        );
+    }
+
+    /// The same for what another device plays on this one. `cover` finds
+    /// a picture by its key, once it's here.
+    pub(crate) fn report_guest(
+        &mut self,
+        g: &Playing,
+        cover: impl FnOnce(&str) -> Option<PathBuf>,
+    ) {
+        let s = &g.song;
+        // Not this device's own cover until it comes.
+        let mut art_new = self.guest_art.is_none();
+        if art_new {
+            (self.guest_art, self.art) = (Some(String::new()), None);
+        }
+        if self.guest_art.as_ref() != Some(&s.cover) {
+            let found = cover(&s.cover);
+            // Its cover comes after the song.
+            if found.is_some() || s.cover.is_empty() {
+                self.guest_art = Some(s.cover.clone());
+                self.art = found;
+                art_new = true;
+            }
+        }
+        let title = if s.title.is_empty() {
+            &g.name
+        } else {
+            &s.title
+        };
+        let track = Some((0, title.clone(), s.artist.clone(), s.album.clone()));
+        let state = if s.playing {
+            jni_glue::PLAYING
+        } else {
+            jni_glue::PAUSED
+        };
+        let pos_s = g.at.as_secs();
+        let moved = pos_s.abs_diff(self.pos_s) >= 5 || (!s.playing && pos_s != self.pos_s);
+        if track == self.track && state == self.state && !art_new && !moved {
+            return;
+        }
+        self.track = track;
+        self.state = state;
+        self.pos_s = pos_s;
+        // No hearts and no shuffle of its own to show.
+        self.marks = (0, false);
+        jni_glue::on_state(
+            title,
+            &s.artist,
+            &s.album,
+            self.art.as_deref(),
+            s.length_ms as i64,
+            g.at.as_millis() as i64,
+            state,
+            0,
+            false,
+            true,
         );
     }
 }

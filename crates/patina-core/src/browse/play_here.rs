@@ -28,6 +28,13 @@ impl Browser {
         self.receiver.as_ref()?.playing()
     }
 
+    /// The cover with `key`, as a file, if that's what plays from another
+    /// one and it's here yet.
+    pub fn guest_cover(&self, key: &str) -> Option<std::path::PathBuf> {
+        let (k, picture) = self.receiver.as_ref()?.cover()?;
+        (k == key).then(|| crate::art::keep(&picture)).flatten()
+    }
+
     /// The name of whoever plays on this device from another one.
     pub fn guest_name(&self) -> Option<String> {
         let far = self.far_guest();

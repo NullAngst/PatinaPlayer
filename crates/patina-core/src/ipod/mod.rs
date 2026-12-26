@@ -18,7 +18,7 @@ pub mod gpod;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
@@ -280,6 +280,19 @@ impl Ipod {
     }
 }
 
+impl Ipod {
+    /// Stop a send, and wait up to `patience` for it to have the iPod list
+    /// what it copied. For quitting: the thread ends with the app.
+    pub fn finish(&mut self, patience: Duration) {
+        self.stop();
+        self.tx = None;
+        let until = Instant::now() + patience;
+        while self.join.as_ref().is_some_and(|j| !j.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
 impl Drop for Ipod {
     fn drop(&mut self) {
         self.stop();
@@ -382,6 +395,22 @@ fn space(mount: &Path) -> (u64, u64) {
     }
     let k = |s: &str| s.parse::<u64>().unwrap_or(0) * 1024;
     (k(f[3]), k(f[1]))
+}
+
+/// Left free on the drive: the database is written anew beside the old
+/// one, and grows with every song.
+const SPARE: u64 = 32 << 20;
+/// And for each song's cover, in all the sizes an iPod keeps.
+const SPARE_ART: u64 = 512 << 10;
+/// Have the iPod list what's on it after this many songs. A cable that's
+/// pulled out costs no more than these, and it lets go of their covers,
+/// which are kept in memory until then.
+const WRITE_EVERY: usize = 50;
+
+/// Whether a file of `size` bytes fits with `free` bytes left, with
+/// `unlisted` songs copied since the database was last written.
+fn fits(size: u64, free: u64, unlisted: usize) -> bool {
+    size + SPARE + (unlisted as u64 + 1) * SPARE_ART <= free
 }
 
 /// Same song, for not sending it twice.
@@ -565,7 +594,8 @@ pub fn contents(g: &gpod::Gpod, mount: &Path) -> Result<Contents, String> {
 }
 
 /// Copy songs into an open database, and put them in a playlist if one's
-/// named. Doesn't write the database; the caller does, once.
+/// named. The caller writes the database at the end; this does only now
+/// and then on the way.
 #[allow(clippy::too_many_arguments)]
 pub fn send_into(
     g: &gpod::Gpod,
@@ -578,7 +608,6 @@ pub fn send_into(
     progress: impl Fn(usize, usize, &str),
 ) -> Result<String, String> {
     use gpod::track as t;
-    let _ = mount;
     let mut have: std::collections::HashMap<String, gpod::Track> = g
         .tracks(db)
         .into_iter()
@@ -609,6 +638,7 @@ pub fn send_into(
     let mut in_playlist: std::collections::HashSet<gpod::Track> = pl
         .map(|p| g.members(p).into_iter().collect())
         .unwrap_or_default();
+    let (mut full, mut unlisted) = (false, 0usize);
     for (i, s) in songs.iter().enumerate() {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
@@ -642,6 +672,17 @@ pub fn send_into(
                 }
             }
         };
+        let size = std::fs::metadata(&file).map_or(0, |m| m.len());
+        // A full drive has no room for the list of what's on it either, and
+        // the iPod shows only what's on that.
+        let (free, total) = space(mount);
+        if total > 0 && !fits(size, free, unlisted) {
+            if temp {
+                let _ = std::fs::remove_file(&file);
+            }
+            full = true;
+            break;
+        }
         let tr = g.new_track();
         g.set_str(tr, t::TITLE, &s.title);
         g.set_str(tr, t::ARTIST, &s.artist);
@@ -659,14 +700,7 @@ pub fn send_into(
         g.set_i32(tr, t::TRACKLEN, s.duration_ms);
         g.set_i32(tr, t::BITRATE, kbps as i32);
         g.set_u16(tr, t::SAMPLERATE, rate.min(u16::MAX as u32) as u16);
-        g.set_u32(
-            tr,
-            t::SIZE,
-            std::fs::metadata(&file)
-                .map(|m| m.len())
-                .unwrap_or(0)
-                .min(u32::MAX as u64) as u32,
-        );
+        g.set_u32(tr, t::SIZE, size.min(u32::MAX as u64) as u32);
         g.set_u32(tr, t::MEDIATYPE, gpod::MEDIATYPE_AUDIO);
         g.set_i64(tr, t::TIME_ADDED, crate::library::now_secs());
         if let Some(art) = crate::art::original_bytes(&s.art_from) {
@@ -695,6 +729,11 @@ pub fn send_into(
             g.add_to_playlist(p, tr);
         }
         sent += 1;
+        unlisted += 1;
+        if unlisted == WRITE_EVERY {
+            unlisted = 0;
+            g.write(db).map_err(|e| e.to_string())?;
+        }
     }
     progress(songs.len(), songs.len(), "");
     let mut msg = format!("Sent {} to the iPod", songs_n(sent));
@@ -714,6 +753,9 @@ pub fn send_into(
         if let Some(e) = first_error {
             msg.push_str(&format!(", the first: {e}"));
         }
+    }
+    if full {
+        msg.push_str(". The iPod is full, so the rest didn't go");
     }
     if stop.load(std::sync::atomic::Ordering::Relaxed) {
         msg.push_str(". Stopped before the end");
@@ -900,6 +942,19 @@ mod tests {
         );
         assert_eq!(plan("FLAC", true, 44_100, Some(16), Target::Aac), Plan::Aac);
         assert_eq!(plan("AAC", false, 44_100, None, Target::Mp3), Plan::Mp3);
+    }
+
+    #[test]
+    fn a_full_ipod_keeps_room_for_its_database() {
+        let song = 10 << 20;
+        assert!(fits(song, 1 << 30, 0));
+        assert!(!fits(song, song, 0), "it would fit, and nothing after it");
+        let just = song + SPARE + SPARE_ART;
+        assert!(fits(song, just, 0));
+        assert!(
+            !fits(song, just, 1),
+            "the covers before it aren't there yet"
+        );
     }
 
     #[test]
