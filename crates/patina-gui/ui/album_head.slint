@@ -58,7 +58,7 @@ export component AlbumHead inherits HorizontalLayout {
         facts := Text { text: root.hero.meta; font-size: root.small ? 12.5px : 14px; color: P.muted; overflow: elide; PeekArea { full: facts.text; cut: facts.preferred-width > facts.width + 0.5px; } }
         Rectangle { height: 3px; }
         HorizontalLayout {
-            spacing: 4px;
+            spacing: root.small ? 0px : 4px;
             alignment: start;
             // The label is there on the page's main button.
             Rectangle {
@@ -79,7 +79,7 @@ export component AlbumHead inherits HorizontalLayout {
                 }
                 pta := TouchArea { mouse-cursor: pointer; clicked => { root.act("play"); } }
             }
-            Rectangle { width: 6px; }
+            Rectangle { width: root.small ? 0px : 6px; }
             PageActions {
                 actions: root.actions;
                 labels: root.labels;

@@ -265,11 +265,12 @@ export component WallBar inherits Rectangle {
     callback go(int);
     callback places;
     callback search;
-    property <bool> card: root.width < 720px;
+    // On its side a phone has no height for the card.
+    property <bool> card: root.width < 640px || (root.width < 900px && !root.low);
     property <length> h: root.low ? 66px : 88px;
     property <length> gap: root.low ? 8px : 12px;
     property <bool> roomy: root.width >= 1000px;
-    out property <int> wave-columns: root.card ? floor((root.width - 44px) / 4px) : max(0, floor(line.width / 4px));
+    out property <int> wave-columns: root.card ? floor((min(root.width - 20px, 620px) - 24px) / 4px) : max(0, floor(line.width / 4px));
     height: root.card ? 184px : root.h;
 
     // Beside each other, and no wider than they need to be.
@@ -309,13 +310,13 @@ export component WallBar inherits Rectangle {
                     horizontal-stretch: 1;
                     preferred-width: 190px;
                     min-width: 80px;
-                    max-width: 260px;
+                    max-width: root.width >= 900px ? 260px : 1000px;
                     song: root.song;
                     c: root.c;
                     remote-name: root.remote-name;
                     open => { root.open(); }
                 }
-                if !root.song.live: SeekWave {
+                if !root.song.live && root.width >= 900px: SeekWave {
                     y: (parent.height - self.height) / 2;
                     height: 48px;
                     horizontal-stretch: 2;
@@ -349,8 +350,8 @@ export component WallBar inherits Rectangle {
 
     // A phone: all of it in one card.
     if root.card: Pill {
-        x: 10px;
-        width: root.width - 20px;
+        width: min(root.width - 20px, 620px);
+        x: (root.width - self.width) / 2;
         height: root.height;
         VerticalLayout {
             padding: 12px;
@@ -491,12 +492,15 @@ export component WallPlaces inherits Rectangle {
     background: WallInk.ground;
     TouchArea { clicked => { root.shut(); } }
     Flickable {
+        x: 0px;
+        y: 0px;
         width: parent.width;
         height: parent.height - root.foot;
         content-width: self.width;
         content-height: max(self.height, col.preferred-height);
         TouchArea { clicked => { root.shut(); } }
         col := VerticalLayout {
+            y: 0px;
             width: parent.width;
             height: self.preferred-height;
             padding: root.pad;

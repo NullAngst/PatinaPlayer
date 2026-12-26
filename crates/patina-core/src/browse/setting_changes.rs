@@ -110,12 +110,7 @@ impl Browser {
                 }
                 (Key::Layout, Control::Choice { options, index }) => {
                     let v = &options[*index].0;
-                    w(config::set_value(
-                        &path,
-                        "appearance",
-                        "layout",
-                        v.as_str(),
-                    ))?;
+                    w(config::set_value(&path, "appearance", "layout", v.as_str()))?;
                     self.config.appearance.layout = v.parse().unwrap_or_default();
                 }
                 (Key::CoverAccent, Control::Toggle(on)) => {

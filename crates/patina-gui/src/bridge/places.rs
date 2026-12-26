@@ -46,10 +46,7 @@ impl State {
     }
 
     /// The page's actions: those to show, and those for the "…" menu.
-    pub(super) fn split_actions(
-        &self,
-        all: Vec<(&'static str, String)>,
-    ) -> (Actions, Actions) {
+    pub(super) fn split_actions(&self, all: Vec<(&'static str, String)>) -> (Actions, Actions) {
         if self.classic() {
             // Three fit on a phone; past that, two and the menu.
             let more = if all.len() > 3 {
@@ -86,7 +83,13 @@ impl State {
         // The group being read, and whether its name is in already.
         let mut group: Option<&str> = None;
         let mut named = true;
-        for (at, e) in self.side_map.iter().zip(self.side.iter()).enumerate().map(|(i, (t, e))| ((i, *t), e)) {
+        for (at, e) in self
+            .side_map
+            .iter()
+            .zip(self.side.iter())
+            .enumerate()
+            .map(|(i, (t, e))| ((i, *t), e))
+        {
             let (i, SideTarget::Core(j)) = at else {
                 if e.kind == 3 {
                     head = false;
@@ -112,7 +115,9 @@ impl State {
             };
             // Up next is a tab, and where music comes from is in the
             // source menu. An iPod is somewhere to look for music.
-            if section == Some(Section::Ipod) || (head && !section.is_some_and(|s| APART.contains(&s))) {
+            if section == Some(Section::Ipod)
+                || (head && !section.is_some_and(|s| APART.contains(&s)))
+            {
                 words.push(place);
             } else if section == Some(Section::Downloads) || (group.is_none() && !head) {
                 last.push(place);

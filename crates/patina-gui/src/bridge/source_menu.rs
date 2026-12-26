@@ -233,6 +233,9 @@ mod tests {
         assert_eq!(light(Some(&off)), 2);
         assert_eq!(doing(Some(&off)).unwrap(), "can't be reached");
         let busy = ServerState::Syncing { done: 3, total: 9 };
-        assert_eq!((light(Some(&busy)), doing(Some(&busy)).unwrap().as_str()), (1, "syncing, 3 of 9"));
+        assert_eq!(
+            (light(Some(&busy)), doing(Some(&busy)).unwrap().as_str()),
+            (1, "syncing, 3 of 9")
+        );
     }
 }

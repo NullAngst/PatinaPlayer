@@ -186,7 +186,7 @@ export component RoomTitle inherits VerticalLayout {
             min-width: min(self.preferred-width, 200px);
             horizontal-stretch: root.up != "" || !root.show-words ? 1 : 0;
             text: root.title;
-            font-family: P.serif;
+            font-family: root.huge && !P.kawaii ? P.sans : P.serif;
             font-weight: P.kawaii ? 900 : 700;
             font-size: root.huge ? 72px : (root.narrow ? 32px : 42px);
             color: P.text;

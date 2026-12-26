@@ -8,7 +8,7 @@ impl State {
     pub(super) fn sync_grid(&mut self, ui: &AppWindow) {
         if ui.get_wall_open() {
             // An album is open over it: it stays as it was.
-            return;
+            return self.finish_wall_art();
         }
         if ui.get_layout() != 1 {
             if self.grid_rows.row_count() > 0 {

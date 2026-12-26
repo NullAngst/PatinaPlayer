@@ -236,7 +236,7 @@ export component ListRow inherits Rectangle {
                 font-family: P.mono;
                 font-size: 12px;
                 font-weight: P.kawaii ? 700 : 400;
-                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : (P.kawaii ? P.muted : P.wave);
+                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : (P.kawaii || Ui.airy ? P.muted : P.wave);
             }
         }
         if item.kind == 1 || item.kind == 3 || item.kind == 2: Rectangle {

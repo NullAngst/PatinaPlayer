@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use far_host::*;
 use patina_core::browse::far::Seen;
 use patina_core::browse::{Activated, Browser, Change, Control, Item, Key, Section, SideEntry};
-use patina_core::config::{AppearanceConfig, Backdrop, Layout, SidebarMode, Station, Theme, Visualizer};
+use patina_core::config::{
+    AppearanceConfig, Backdrop, Layout, SidebarMode, Station, Theme, Visualizer,
+};
 use patina_core::control::link::connect;
 use patina_core::control::{Client, Picture, Sync};
 use patina_core::{Command, PlayState, Player};

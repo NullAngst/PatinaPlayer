@@ -364,7 +364,12 @@ impl State {
             }
         }
         self.row_shown = shown;
-        self.row_art = row_art;
+        let before = std::mem::replace(&mut self.row_art, row_art);
+        if level_changed && was == 1 && self.on_wall() {
+            // An album opened from the wall leaves it in sight, and its
+            // covers may still be on their way.
+            self.wall_art = before;
+        }
         ui.set_rows_height(rows_h);
         update_rows(&self.rows, rows);
         let sel_ok = items

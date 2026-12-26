@@ -44,6 +44,23 @@ impl State {
         )
     }
 
+    /// The covers of the tiles still waiting for one when an album was
+    /// opened over them.
+    pub(super) fn finish_wall_art(&mut self) {
+        for j in 0..self.grid_rows.row_count() {
+            let Some(mut row) = self.grid_rows.row_data(j).filter(|r| r.wait) else {
+                continue;
+            };
+            let req = self.wall_art.get(self.grid_base + j).cloned().flatten();
+            if let Some(img) = req.and_then(|r| self.art.get(r, LARGE)) {
+                row.art = img;
+                row.has_art = true;
+                row.wait = false;
+                self.grid_rows.set_row_data(j, row);
+            }
+        }
+    }
+
     /// An album opens in the wall, under its own cover, when it was opened
     /// from there. `was` is the layout and `at` the tile picked before.
     pub(super) fn sync_wall_open(&mut self, ui: &AppWindow, was: i32, at: i32) {

@@ -33,8 +33,9 @@ use crate::art::{ArtCache, LARGE, Req, THUMB};
 use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
-    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place, QueueRow,
-    Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui, VolumeState, WallInk,
+    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place,
+    QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui, VolumeState,
+    WallInk,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -84,9 +85,9 @@ mod tag_form;
 mod tick;
 mod view;
 mod visualizer;
+mod volume;
 mod wall;
 mod wall_colors;
-mod volume;
 
 use controlling::Home;
 use cover_color::*;
@@ -302,6 +303,8 @@ pub struct State {
     /// plus a margin, actually get theirs, so a 5000-track queue or a
     /// 2000-album grid doesn't load (and keep reloading) every cover.
     row_art: Vec<Option<Req>>,
+    /// The wall's covers, while an album is open over it.
+    wall_art: Vec<Option<Req>>,
     queue_art: Vec<Option<Req>>,
     /// Row ranges that have art set right now.
     row_shown: Vec<Range<usize>>,
@@ -569,6 +572,7 @@ impl State {
             scroll_mem: std::collections::HashMap::new(),
             fresh_view: false,
             row_art: Vec::new(),
+            wall_art: Vec::new(),
             queue_art: Vec::new(),
             row_shown: Vec::new(),
             hero_wait: None,

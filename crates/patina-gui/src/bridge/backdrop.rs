@@ -46,7 +46,8 @@ impl State {
             look.backdrop_strength,
             layout.index(),
         );
-        let everywhere = room || !wall && look.backdrop == patina_core::config::Backdrop::Everywhere;
+        let everywhere =
+            room || !wall && look.backdrop == patina_core::config::Backdrop::Everywhere;
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
@@ -60,12 +61,7 @@ impl State {
         let art = has.then(|| ui.get_np_art());
         let img = art.as_ref().filter(|_| want_blur).and_then(blurred);
         let veil = img.as_ref().map_or(0.0, |i| {
-            wash_veil(
-                i,
-                f32::from(look.backdrop_strength) / 100.0,
-                bg,
-                own.muted,
-            )
+            wash_veil(i, f32::from(look.backdrop_strength) / 100.0, bg, own.muted)
         });
         ui.global::<P>().set_wash_veil(veil);
         ui.set_np_has_blur(img.is_some());

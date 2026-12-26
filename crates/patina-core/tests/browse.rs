@@ -420,6 +420,27 @@ fn settings_can_be_looked_for_by_words() {
 }
 
 #[test]
+fn the_layout_is_picked_in_settings() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    assert_eq!(setting(&mut b, Key::Layout), "Library");
+    // Settings for what a layout hasn't got say so, and why.
+    let why = |b: &Browser, key: Key| {
+        items(b).iter().find_map(|i| match i {
+            Item::Setting(s) if s.key == key => s.disabled,
+            _ => None,
+        })
+    };
+    assert!(why(&b, Key::SidebarLandscape).is_some());
+    b.change_setting(&Key::Layout, Change::Set("classic".into()));
+    assert_eq!(setting(&mut b, Key::Layout), "Classic");
+    assert_eq!(why(&b, Key::SidebarLandscape), None);
+    assert_eq!(why(&b, Key::CoverAccent), None);
+    let cfg = Config::load_from(&fx.config).unwrap();
+    assert_eq!(cfg.appearance.layout.as_str(), "classic");
+}
+
+#[test]
 fn folded_sidebar_groups_are_saved() {
     let fx = fixture();
     let mut b = browser(&fx);

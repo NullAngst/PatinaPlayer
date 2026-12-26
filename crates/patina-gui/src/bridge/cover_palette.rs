@@ -71,9 +71,15 @@ mod tests {
         let p = from_cover(&own, accent, on, true);
         assert!(close(p.bg, own.bg) && close(p.raised, own.raised) && close(p.muted, own.muted));
         assert!(p.bg.red() > p.bg.blue(), "the ground is warm now");
-        assert_eq!((p.verdigris, p.accent_text, p.on_accent), (accent, accent, on));
+        assert_eq!(
+            (p.verdigris, p.accent_text, p.on_accent),
+            (accent, accent, on)
+        );
         // What isn't the accent's or a grey stays: warnings are the theme's.
-        assert_eq!((p.copper, p.text, p.scrim), (own.copper, own.text, own.scrim));
+        assert_eq!(
+            (p.copper, p.text, p.scrim),
+            (own.copper, own.text, own.scrim)
+        );
         // See-through colors stay so.
         assert_eq!(p.hover.alpha(), own.hover.alpha());
     }

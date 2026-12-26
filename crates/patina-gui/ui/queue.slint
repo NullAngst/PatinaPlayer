@@ -102,12 +102,12 @@ export component QueueLine inherits Rectangle {
             vertical-alignment: center;
             font-family: P.mono;
             font-size: 12px;
-            color: q.playing ? P.accent-text : (P.kawaii ? P.muted : P.wave);
+            color: q.playing ? P.accent-text : (P.kawaii || Ui.airy ? P.muted : P.wave);
         }
         Cover { width: 40px; height: 40px; radius: 4px; art: q.art; has-art: q.has-art; waiting: q.wait; }
         VerticalLayout {
             alignment: center;
-            line-title := Text { text: q.title; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.wave : P.text)); }
+            line-title := Text { text: q.title; font-size: Ui.airy ? 15px : 13px; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.wave : P.text)); }
             line-sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
         }
     }

@@ -55,7 +55,7 @@ export component AlbumTile inherits Rectangle {
                 height: min(parent.height, 110px);
                 opacity: (ta.has-hover && !Ui.touch) || item.kind != 1 || !item.has-art ? 1 : 0;
                 animate opacity { duration: 150ms; }
-                background: @linear-gradient(180deg, #00000000 0%, #000000c8 100%);
+                background: @linear-gradient(180deg, #00000000 0%, #000000c0 45%, #000000e6 100%);
                 VerticalLayout {
                     padding: 14px;
                     alignment: end;

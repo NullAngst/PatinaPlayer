@@ -255,6 +255,24 @@ mod tests {
     }
 
     #[test]
+    fn layouts_parse() {
+        let of = |s: &str| Config::parse(s, Path::new("x")).map(|c| c.appearance.layout);
+        // A config from before version 5 has none.
+        assert_eq!(
+            of("[appearance]\ntheme = \"dark\"\n").unwrap(),
+            Layout::Library
+        );
+        assert_eq!(
+            of("[appearance]\nlayout = \"Classic\"\n").unwrap(),
+            Layout::Classic
+        );
+        assert!(of("[appearance]\nlayout = \"mini\"\n").is_err());
+        for l in Layout::ALL {
+            assert_eq!(l.as_str().parse::<Layout>(), Ok(l));
+        }
+    }
+
+    #[test]
     fn partial_file_falls_back() {
         let c = Config::parse("[output]\nbuffer_ms = 5000\n", Path::new("x")).unwrap();
         assert_eq!(c.output.buffer_ms, 1000, "clamped");
