@@ -140,7 +140,7 @@ fn find_at(track: &Path, size: u32) -> Option<Origin> {
     find(track)
 }
 
-fn cache_dir() -> PathBuf {
+pub(crate) fn cache_dir() -> PathBuf {
     crate::config::cache_dir().join("art")
 }
 

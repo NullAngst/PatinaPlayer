@@ -49,6 +49,14 @@ pub fn sync_sources(conn: &mut Connection, roots: &[PathBuf]) -> Result<Vec<(i64
         st.query_map([], |r| Ok((r.get(0)?, bytes_path(r.get(1)?))))?
             .collect::<rusqlite::Result<_>>()?
     };
+    for root in roots {
+        tx.execute(
+            "INSERT INTO sources (kind, root) VALUES ('local', ?1) ON CONFLICT(root) DO NOTHING",
+            [path_bytes(root)],
+        )?;
+    }
+    let before: Vec<&PathBuf> = existing.iter().map(|(_, r)| r).collect();
+    hand_over(&tx, roots, &before)?;
     let mut dropped: Vec<PathBuf> = Vec::new();
     for (id, root) in &existing {
         if !roots.contains(root) {
@@ -60,12 +68,6 @@ pub fn sync_sources(conn: &mut Connection, roots: &[PathBuf]) -> Result<Vec<(i64
             );
             tx.execute("DELETE FROM sources WHERE id = ?1", [id])?;
         }
-    }
-    for root in roots {
-        tx.execute(
-            "INSERT INTO sources (kind, root) VALUES ('local', ?1) ON CONFLICT(root) DO NOTHING",
-            [path_bytes(root)],
-        )?;
     }
     if !dropped.is_empty() {
         // The files may be in one of the other folders by now.
@@ -96,6 +98,35 @@ pub fn sync_sources(conn: &mut Connection, roots: &[PathBuf]) -> Result<Vec<(i64
     Ok(out)
 }
 
+/// With one library folder inside another, a song belongs to the innermost
+/// it's in, so taking the outer one out, or its scan, leaves the rest alone.
+fn hand_over(conn: &Connection, roots: &[PathBuf], before: &[&PathBuf]) -> Result<()> {
+    let all = || roots.iter().chain(before.iter().copied());
+    let nested = |r: &PathBuf| all().any(|o| o != r && (o.starts_with(r) || r.starts_with(o)));
+    let mut nested: Vec<&PathBuf> = roots.iter().filter(|r| nested(r)).collect();
+    nested.sort_by_key(|r| r.components().count());
+    for root in nested {
+        let (lo, hi) = subtree_range(root);
+        conn.execute(
+            "UPDATE tracks SET source_id = (SELECT id FROM sources WHERE root = ?1) \
+             WHERE path >= ?2 AND path < ?3",
+            params![path_bytes(root), lo, hi],
+        )?;
+    }
+    Ok(())
+}
+
+/// The library folders inside `under`. Each is scanned on its own, and may
+/// be on a drive that isn't there now.
+fn roots_inside(conn: &Connection, under: &Path) -> Result<Vec<PathBuf>> {
+    let mut st = conn.prepare_cached("SELECT root FROM sources WHERE kind = 'local'")?;
+    let mut all: Vec<PathBuf> = st
+        .query_map([], |r| Ok(bytes_path(r.get(0)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    all.retain(|r| r != under && r.starts_with(under));
+    Ok(all)
+}
+
 struct OnDisk {
     path: PathBuf,
     mtime: i64,
@@ -112,9 +143,10 @@ struct Walk {
     unread: Vec<PathBuf>,
 }
 
-/// Audio files at or under `path`. Hidden folders, symlinked ones and the
-/// ones that are left out are skipped; the second keeps a loop in the tree from hanging the scan.
-fn walk(path: &Path, left_out: &LeftOut, out: &mut Walk, cancel: &AtomicBool) {
+/// Audio files at or under `path`. Hidden folders, symlinked ones, the
+/// ones that are left out and the library folders `inside` are skipped; the
+/// second keeps a loop in the tree from hanging the scan.
+fn walk(path: &Path, left_out: &LeftOut, inside: &[PathBuf], out: &mut Walk, cancel: &AtomicBool) {
     use std::io::ErrorKind::{NotADirectory, NotFound};
     if cancel.load(Ordering::Relaxed) {
         return;
@@ -139,8 +171,8 @@ fn walk(path: &Path, left_out: &LeftOut, out: &mut Walk, cancel: &AtomicBool) {
             let p = e.path();
             // Only a folder can be left out, so a song isn't by its name.
             let out_too = || e.file_type().is_ok_and(|t| t.is_dir()) && left_out.folder(&p);
-            if !is_hidden(&p) && !out_too() {
-                walk(&p, left_out, out, cancel);
+            if !is_hidden(&p) && !inside.contains(&p) && !out_too() {
+                walk(&p, left_out, inside, out, cancel);
             }
         }
     } else if is_audio_file(path) {
@@ -161,6 +193,15 @@ fn walk(path: &Path, left_out: &LeftOut, out: &mut Walk, cancel: &AtomicBool) {
 fn is_hidden(p: &Path) -> bool {
     p.file_name()
         .is_some_and(|n| n.as_bytes().starts_with(b"."))
+}
+
+/// Whether a walk through `root` wouldn't get to `under`: it's hidden, like
+/// a drive's trash, or in a folder that is, or in a symlinked one.
+fn passed_by(root: &Path, under: &Path) -> bool {
+    under
+        .ancestors()
+        .take_while(|p| *p != root)
+        .any(|p| is_hidden(p) || (p != under && p.is_symlink()))
 }
 
 /// Whether there's any music under `dir`, stopping at the first file.
@@ -216,8 +257,9 @@ pub fn scan_tree(
             Ok(bytes_path(r.get(0)?))
         })?;
     // A song that changed may be named here, and be in one of those.
-    if !left_out.covers(&root, under) {
-        walk(under, left_out, &mut found, cancel);
+    let inside = roots_inside(conn, under)?;
+    if !left_out.covers(&root, under) && !passed_by(&root, under) {
+        walk(under, left_out, &inside, &mut found, cancel);
     }
     let Walk {
         files: on_disk,
@@ -244,6 +286,10 @@ pub fn scan_tree(
                 },
             ))
         })?
+        .filter(|r| match r {
+            Ok((p, _)) => !inside.iter().any(|i| p.starts_with(i)),
+            Err(_) => true,
+        })
         .collect::<rusqlite::Result<_>>()?
     };
 

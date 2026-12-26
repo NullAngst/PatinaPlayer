@@ -370,6 +370,9 @@ fn smart_playlists_follow_the_library() {
     assert_eq!(sql("played never").len(), 4);
     assert_eq!(sql("added < 1d").len(), 4);
     assert_eq!(sql("added > 30d").len(), 0);
+    // All of a month, not its first day.
+    let month = chrono::Local::now().format("%Y-%m");
+    assert_eq!(sql(&format!("added <= {month}")).len(), 4);
     assert_eq!(
         sql("not artist is nirvana or title starts with \"Bleach Song 2\"").len(),
         2

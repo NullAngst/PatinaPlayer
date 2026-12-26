@@ -402,11 +402,18 @@ pub fn configure(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
-    let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let version = |c: &Connection| c.pragma_query_value(None, "user_version", |r| r.get(0));
+    let current: i64 = version(conn)?;
     if current >= VERSION {
         return Ok(());
     }
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // Asked again: the app's other window may have done it while this one
+    // waited for its turn.
+    let current: i64 = version(&tx)?;
+    if current >= VERSION {
+        return Ok(());
+    }
     if current < 1 {
         tx.execute_batch(V1)?;
     }
@@ -451,4 +458,33 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Two windows started at once after an update.
+    #[test]
+    fn a_library_somebody_else_just_updated_is_left_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("library.db");
+        let open = || {
+            let c = Connection::open(&db).unwrap();
+            configure(&c).unwrap();
+            c
+        };
+        let (mut here, there) = (open(), open());
+        migrate(&mut here).unwrap();
+        here.pragma_update(None, "user_version", 0).unwrap();
+        there.execute_batch("BEGIN IMMEDIATE").unwrap();
+        there.pragma_update(None, "user_version", VERSION).unwrap();
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            there.execute_batch("COMMIT").unwrap();
+        });
+        migrate(&mut here).unwrap();
+        other.join().unwrap();
+    }
 }

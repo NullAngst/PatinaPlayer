@@ -150,22 +150,21 @@ fn own(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
     {
         return None;
     }
-    let bytes = stored(name)
+    let here = stored(name)
         .or_else(|| local_file(lib, name))
-        .and_then(|p| std::fs::read(p).ok())
-        .or_else(|| {
-            servers(lib, name).into_iter().find_map(|s| {
-                crate::remote::registry()
-                    .client(&s)
-                    .ok()?
-                    .artist_image(name, size.max(300))
-                    .ok()
-                    .flatten()
-            })
-        });
+        .and_then(|p| std::fs::read(p).ok());
+    let (bytes, sure) = match here {
+        Some(b) => (Some(b), true),
+        None => from_servers(&servers(lib, name), |s| {
+            let client = crate::remote::registry().client(s).ok()?;
+            client.artist_image(name, size.max(300)).ok()
+        }),
+    };
     let _ = std::fs::create_dir_all(dir());
     let Some(img) = bytes.and_then(|b| image::load_from_memory(&b).ok()) else {
-        let _ = std::fs::write(&none, b"");
+        if sure {
+            let _ = std::fs::write(&none, b"");
+        }
         return None;
     };
     let img = crate::art::square(img, size);
@@ -174,6 +173,24 @@ fn own(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
         let _ = std::fs::write(&cached, buf.into_inner());
     }
     Some(img)
+}
+
+/// The first picture any of `servers` has, by `ask`, which gives None when
+/// a server doesn't answer. And whether they all did: without that, no
+/// picture means nothing.
+fn from_servers(
+    servers: &[String],
+    ask: impl Fn(&str) -> Option<Option<Vec<u8>>>,
+) -> (Option<Vec<u8>>, bool) {
+    let mut sure = true;
+    for s in servers {
+        match ask(s) {
+            Some(Some(b)) => return (Some(b), true),
+            Some(None) => {}
+            None => sure = false,
+        }
+    }
+    (None, sure)
 }
 
 /// Save `bytes` as the artist's picture: `artist.jpg` (or `.png`) in
@@ -366,5 +383,16 @@ mod tests {
         );
         assert!(artist.join("artist.png").is_file());
         assert!(save(name, Some(&artist), b"not a picture").is_err());
+    }
+
+    #[test]
+    fn a_server_that_doesnt_answer_doesnt_mean_no_picture() {
+        let servers = ["a".to_string(), "b".to_string()];
+        let nothing = from_servers(&servers, |_| Some(None));
+        assert_eq!(nothing, (None, true));
+        let away = from_servers(&servers, |s| (s == "b").then_some(None));
+        assert_eq!(away, (None, false));
+        let second = from_servers(&servers, |s| (s == "b").then(|| Some(vec![1])));
+        assert_eq!(second, (Some(vec![1]), true));
     }
 }

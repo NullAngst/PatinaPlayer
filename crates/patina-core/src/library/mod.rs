@@ -580,7 +580,10 @@ impl Library {
         Ok(Self::with(conn))
     }
 
-    fn with(conn: Connection) -> Self {
+    fn with(mut conn: Connection) -> Self {
+        // A change that reads before it writes would otherwise fail at once,
+        // without waiting its turn, when a scan or a sync is writing.
+        conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         Self {
             conn,
             left_out: Default::default(),

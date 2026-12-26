@@ -54,7 +54,7 @@ impl Browser {
             .iter()
             .filter(|src| !crate::remote::is_remote(&src.root))
             .map(|src| SideEntry::Source {
-                present: src.root.is_dir(),
+                present: self.roots.present(&src.root),
                 path: src.root.clone(),
                 tracks: src.tracks,
                 server: None,
@@ -84,8 +84,15 @@ impl Browser {
         s.push(SideEntry::Section(Section::Eq));
         s.push(SideEntry::Section(Section::Amp));
         s.push(SideEntry::Section(Section::Settings));
+        // On the same entry as before, if it's still there: a sync builds
+        // this again and again while somebody moves through it.
+        let was = self.sidebar.get(self.sidebar_sel).cloned();
         self.sidebar = s;
-        self.sync_sidebar_sel();
+        let same = |w: SideEntry| self.sidebar.iter().position(|e| e.same_place(&w));
+        match was.and_then(same) {
+            Some(i) => self.sidebar_sel = i,
+            None => self.sync_sidebar_sel(),
+        }
     }
 
     pub(super) fn sync_sidebar_sel(&mut self) {
