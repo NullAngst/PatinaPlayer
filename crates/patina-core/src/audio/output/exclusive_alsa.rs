@@ -162,7 +162,7 @@ impl ExclusiveOutput {
         cfg: &OutputConfig,
         depth: Depth,
         renderer: Renderer,
-        shared: SharedRef,
+        _shared: SharedRef,
     ) -> Result<Self, Refused> {
         let device = match cfg.bit_perfect_device.clone() {
             Some(d) => d,
@@ -179,7 +179,7 @@ impl ExclusiveOutput {
             },
             None => None,
         };
-        match Self::open(&device, depth, cfg.buffer_ms, renderer, shared) {
+        match Self::open(&device, depth, cfg.buffer_ms, renderer) {
             Ok(mut out) => {
                 out._reservation = reservation;
                 out.volume = card.and_then(HwVolume::open).map(Mutex::new);
@@ -195,7 +195,6 @@ impl ExclusiveOutput {
         depth: Depth,
         buffer_ms: u32,
         mut renderer: Renderer,
-        shared: SharedRef,
     ) -> Result<Self, Refused> {
         let sf = renderer.format();
         let want = describe(depth, sf.rate);
@@ -282,7 +281,6 @@ impl ExclusiveOutput {
         let error = Arc::new(Mutex::new(None));
         let (stop2, error2) = (stop.clone(), error.clone());
         let ch = sf.channels as usize;
-        let shared2 = shared.clone();
         let thread = std::thread::Builder::new()
             .name("patina-exclusive".into())
             .spawn(move || {
@@ -320,11 +318,10 @@ impl ExclusiveOutput {
                         break;
                     }
                 }
-                let _ = if shared2.end_of_queue.load(Ordering::Acquire) {
-                    pcm.drain()
-                } else {
-                    pcm.drop()
-                };
+                // Closed before the loop saw that nothing more comes: the
+                // end of an album before a change of rate, say. After a
+                // seek or a stop it's not running any more.
+                let _ = if running { pcm.drain() } else { pcm.drop() };
             })
             .expect("spawn exclusive output thread");
 

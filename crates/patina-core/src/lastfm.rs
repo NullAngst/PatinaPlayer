@@ -69,6 +69,11 @@ impl LastFmError {
         }
     }
 
+    /// Something in what was sent is wrong, and always will be.
+    pub fn refused(&self) -> bool {
+        matches!(self, LastFmError::Api { code: 6, .. })
+    }
+
     /// The session is no good any more: link again.
     pub fn bad_session(&self) -> bool {
         matches!(

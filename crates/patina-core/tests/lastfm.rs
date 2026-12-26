@@ -30,6 +30,8 @@ struct Fm {
     approved: bool,
     /// Answer every write with this error code.
     down: Option<i64>,
+    /// Refuse every request with this song in it (error 6).
+    poison: Option<String>,
     calls: Vec<String>,
     now_playing: Vec<(String, String)>,
     /// (artist, track, timestamp), and how many arrived per request.
@@ -101,6 +103,9 @@ fn lastfm(st: &Mutex<Fm>, r: &Request) -> Response {
             let t = r.get("track").unwrap_or("").to_string();
             s.now_playing.push((a, t));
             Response::json(json!({"nowplaying": {}}))
+        }
+        "track.scrobble" if r.query.iter().any(|(_, v)| Some(v) == s.poison.as_ref()) => {
+            err(6, "Invalid parameters")
         }
         "track.scrobble" => {
             let mut n = 0;
@@ -255,6 +260,34 @@ fn scrobbles_wait_out_an_outage_and_keep_their_times() {
     );
     assert_eq!(f.scrobbles[119].2, 1_700_000_119);
     assert_eq!(f.bad_sigs, 0);
+}
+
+#[test]
+fn one_scrobble_it_wont_take_costs_that_one_and_a_wrong_key_none() {
+    let (base, fm) = stand_in();
+    let dir = tempfile::tempdir().unwrap();
+    let svc = linked(dir.path(), &base);
+    assert!(wait_for(5, || svc.status().user == "user"));
+    // 10 is a key it doesn't know, 13 a secret that isn't the key's.
+    for (code, waiting) in [(10, 1), (13, 2)] {
+        fm.lock().unwrap().down = Some(code);
+        svc.scrobble(play(code));
+        let said = format!("(error {code})");
+        assert!(wait_for(5, || {
+            let s = svc.status();
+            s.waiting == waiting && s.problem.is_some_and(|p| p.contains(&said))
+        }));
+    }
+    svc.scrobble(play(20));
+    assert!(wait_for(5, || svc.status().waiting == 3));
+    let mut f = fm.lock().unwrap();
+    f.down = None;
+    f.poison = Some("Song 10".into());
+    drop(f);
+    svc.flush();
+    assert!(wait_for(5, || svc.status().waiting == 0));
+    let sent: Vec<_> = fm.lock().unwrap().scrobbles.iter().map(|s| s.2).collect();
+    assert_eq!(sent, [1_700_000_013, 1_700_000_020]);
 }
 
 #[test]
@@ -476,6 +509,64 @@ fn a_song_played_long_enough_is_scrobbled_and_loved() {
     assert!((s.2 - started).abs() <= 3, "started {} vs {}", s.2, started);
     let lib = r.b.lib.as_ref().unwrap();
     assert!(lib.loved("nirvana", "BLEW").unwrap());
+}
+
+/// A station that drops and comes back says what's on again.
+#[test]
+fn a_stations_song_said_twice_is_one_play() {
+    let mut r = rig("ScrobbleRadio", ScrobbleMode::App, true, 30);
+    r.b.config.lastfm.scrobble_radio = true;
+    let music = std::fs::read(&r.song).unwrap();
+    let station = common::serve(Arc::new(move |_: &Request| {
+        Response::bytes("audio/flac", music.clone())
+    }));
+    r.b.player.send(Command::SetQueueTracks {
+        tracks: vec![TrackInfo {
+            path: "station".into(),
+            url: Some(format!("{station}/live")),
+            kind: patina_core::track::MediaKind::Radio,
+            ..Default::default()
+        }],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    assert!(wait_for(10, || r.b.player.snapshot().track.is_some()));
+    let on = |t: &str| Event::NowPlaying(t.to_string());
+    let songs = [
+        on("Nirvana - Blew"),
+        on("Nirvana - Blew"),
+        on("Hole - Doll Parts"),
+    ];
+    r.b.lastfm_events(&songs);
+    let artists = |fm: &Mutex<Fm>| -> Vec<String> {
+        let f = fm.lock().unwrap();
+        f.now_playing.iter().map(|n| n.0.clone()).collect()
+    };
+    assert!(wait_for(5, || artists(&r.fm).contains(&"Hole".into())));
+    assert_eq!(artists(&r.fm), ["Nirvana", "Hole"]);
+}
+
+/// Last.fm may never have heard of a heart given here.
+#[test]
+fn a_heart_given_here_stays_when_lastfm_doesnt_have_it() {
+    let mut r = rig("ScrobbleHeart", ScrobbleMode::App, true, 3);
+    let lib = r.b.lib.as_ref().unwrap();
+    lib.set_loved("Nirvana", "Blew", true).unwrap();
+    r.b.player.send(Command::SetQueue {
+        paths: vec![r.song.clone()],
+        start: 0,
+    });
+    let asked = |fm: &Mutex<Fm>| {
+        let f = fm.lock().unwrap();
+        f.calls.iter().any(|c| c == "track.getInfo")
+    };
+    assert!(wait_for(10, || {
+        r.b.poll();
+        asked(&r.fm)
+    }));
+    std::thread::sleep(Duration::from_millis(300));
+    r.b.poll();
+    assert!(r.b.lib.as_ref().unwrap().loved("Nirvana", "Blew").unwrap());
 }
 
 #[test]

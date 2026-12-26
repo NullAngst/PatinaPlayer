@@ -777,13 +777,20 @@ impl Source {
             Sample::I16(_) => convert!(i16, 2, |v: i16| v as f64 / 32768.0),
             Sample::I32(_) => convert!(i32, 4, |v: i32| v as f64 / 2147483648.0),
             Sample::I64(_) => convert!(i64, 8, |v: i64| v as f64 / 9223372036854775808.0),
-            Sample::F32(_) => convert!(f32, 4, |v: f32| v as f64),
-            Sample::F64(_) => convert!(f64, 8, |v: f64| v),
+            // A sample that's no number would silence the EQ and the amp for
+            // good: their filters remember it.
+            Sample::F32(_) => convert!(f32, 4, |v: f32| finite(v as f64)),
+            Sample::F64(_) => convert!(f64, 8, finite),
             other => return Err(DecodeError::Format(other)),
         }
 
         Ok((out.len() - start_len) / ch)
     }
+}
+
+/// Silence for what a damaged file has in place of a sample.
+fn finite(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
 }
 
 /// Rate, channels and layout of a decoded frame.
@@ -926,6 +933,37 @@ mod tests {
         for loc in ["http://x/\0", "\0", "/tmp/\0.flac"] {
             assert!(Source::open_with(loc, OpenOptions::default()).is_err());
         }
+    }
+
+    #[test]
+    fn a_sample_thats_no_number_is_silence() {
+        let samples = [0.5f32, f32::NAN, f32::INFINITY, -0.5];
+        let data: Vec<u8> = samples
+            .iter()
+            .cycle()
+            .take(4800)
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        // Float, mono, 48 kHz.
+        wav.extend([3, 0, 1, 0]);
+        wav.extend(48_000u32.to_le_bytes());
+        wav.extend(192_000u32.to_le_bytes());
+        wav.extend([4, 0, 32, 0]);
+        wav.extend(b"data");
+        wav.extend((data.len() as u32).to_le_bytes());
+        wav.extend(data);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("odd.wav");
+        std::fs::write(&file, wav).unwrap();
+        let mut src = Source::open(&file).unwrap();
+        let mut out = Vec::new();
+        while src.decode_into(&mut out).unwrap() > 0 {}
+        assert_eq!(out.len(), 4800);
+        assert_eq!(out[..4], [0.5, 0.0, 0.0, -0.5]);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::dsp::amp::{AmpParams, Kind, MAX_UNITS, Unit};
+use crate::eq::presets::find_file;
 
 /// Everything about the stack you can set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -389,15 +390,20 @@ impl Presets {
         v
     }
 
+    fn find(&self, name: &str) -> Option<PathBuf> {
+        find_file(&self.dir, &file_name(name), name, |p| {
+            self.read(p).ok().map(|f| f.name)
+        })
+    }
+
     /// A preset's stack, switched on.
     pub fn load(&self, name: &str) -> Result<AmpSettings, PresetError> {
         if let Some(b) = builtin(name) {
             return Ok(b);
         }
-        let path = self.dir.join(file_name(name));
-        if !path.exists() {
-            return Err(PresetError::Missing(name.to_string()));
-        }
+        let path = self
+            .find(name)
+            .ok_or_else(|| PresetError::Missing(name.to_string()))?;
         let p = self.read(&path)?;
         Ok(AmpSettings {
             on: true,
@@ -407,7 +413,7 @@ impl Presets {
     }
 
     pub fn exists(&self, name: &str) -> bool {
-        is_builtin(name) || self.dir.join(file_name(name)).exists()
+        is_builtin(name) || self.find(name).is_some()
     }
 
     pub fn save(&self, name: &str, s: &AmpSettings) -> Result<(), PresetError> {
@@ -440,10 +446,9 @@ impl Presets {
         if is_builtin(name) {
             return Err(PresetError::Builtin(name.to_string()));
         }
-        let path = self.dir.join(file_name(name));
-        if !path.exists() {
-            return Err(PresetError::Missing(name.to_string()));
-        }
+        let path = self
+            .find(name)
+            .ok_or_else(|| PresetError::Missing(name.to_string()))?;
         std::fs::remove_file(path)?;
         Ok(())
     }
@@ -556,5 +561,12 @@ trim_out = -1.5
         assert_eq!(p.list().last().unwrap().name, "Mine");
         p.delete("Mine").unwrap();
         assert!(!p.exists("Mine"));
+        // Renamed by hand, it's still the preset the list says it is.
+        p.save("Den", &s).unwrap();
+        std::fs::rename(dir.path().join("Den.toml"), dir.path().join("Attic.toml")).unwrap();
+        assert_eq!(p.list().last().unwrap().name, "Den");
+        assert_eq!(p.load("Den").unwrap().preset, "Den");
+        p.delete("Den").unwrap();
+        assert!(!p.exists("Den"));
     }
 }

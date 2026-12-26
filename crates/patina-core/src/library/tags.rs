@@ -233,7 +233,7 @@ fn parse_gain(s: &str) -> Option<f64> {
         .or_else(|| t.strip_suffix("db"))
         .or_else(|| t.strip_suffix("DB"))
         .unwrap_or(t);
-    t.trim().parse().ok()
+    t.trim().parse().ok().filter(|g: &f64| g.is_finite())
 }
 
 /// Split one genre field into genres. Semicolons and NULs separate values;
@@ -376,6 +376,8 @@ mod tests {
     fn gains() {
         assert_eq!(parse_gain("-6.54 dB"), Some(-6.54));
         assert_eq!(parse_gain("0.98"), Some(0.98));
+        assert_eq!(parse_gain("nan dB"), None);
+        assert_eq!(parse_gain("inf"), None);
         assert_eq!(parse_year("1989-06-15"), Some(1989));
         assert_eq!(parse_year("89"), None);
     }

@@ -39,6 +39,30 @@ pub struct HwDevice {
     pub name: String,
 }
 
+/// The device a saved setting means, among the (number, name)s there are.
+/// Android gives a device a new number each time it's plugged in, so the
+/// name is what's saved; settings from before that have the number, good
+/// for as long as the device stays.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn find_saved(saved: &str, devices: &[(i32, &str)]) -> Option<i32> {
+    let by_name = devices.iter().find(|(_, name)| *name == saved);
+    let number = || saved.parse().ok();
+    by_name
+        .map(|(n, _)| *n)
+        .or_else(|| number().filter(|n| devices.iter().any(|(d, _)| d == n)))
+}
+
+/// The same for a USB DAC (`usb:<name>`). A number that's gone can only
+/// have meant the one DAC there is.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn find_saved_dac(saved: &str, dacs: &[(i32, &str)]) -> Option<i32> {
+    let saved = saved.strip_prefix("usb:").unwrap_or(saved);
+    find_saved(saved, dacs).or(match dacs {
+        [(only, _)] if saved.parse::<i32>().is_ok() => Some(*only),
+        _ => None,
+    })
+}
+
 /// What the bit-perfect output is doing, for the badge and Settings.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExclusiveInfo {
@@ -188,6 +212,24 @@ mod tests {
             encode(&[s], Sample::S32, &mut b);
             assert_eq!(i32::from_le_bytes(b), (v as i32) << 16);
         }
+    }
+
+    #[test]
+    fn a_dac_plugged_in_again_is_still_the_one_picked() {
+        let (modi, dragonfly) = ((31, "USB-Audio - Modi 3"), (32, "DragonFly"));
+        assert_eq!(
+            find_saved_dac("usb:DragonFly", &[modi, dragonfly]),
+            Some(32)
+        );
+        assert_eq!(find_saved_dac("usb:DragonFly", &[modi]), None);
+        // Saved by number, as it used to be.
+        assert_eq!(find_saved_dac("usb:31", &[modi, dragonfly]), Some(31));
+        assert_eq!(find_saved_dac("usb:12", &[modi]), Some(31));
+        assert_eq!(find_saved_dac("usb:12", &[modi, dragonfly]), None);
+        // The shared output has the system's default to fall back on.
+        assert_eq!(find_saved("DragonFly", &[modi, dragonfly]), Some(32));
+        assert_eq!(find_saved("31", &[modi]), Some(31));
+        assert_eq!(find_saved("12", &[modi]), None);
     }
 
     #[test]

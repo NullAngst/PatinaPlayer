@@ -46,6 +46,10 @@ const TIME: u16 = 4;
 const HELLO: u16 = 5;
 /// Nothing the server sends is anywhere near this.
 const MAX_PAYLOAD: usize = 16 << 20;
+/// Nothing at all from the server for this long, when it answers a time
+/// request every second even with nothing playing: the connection is dead,
+/// and nobody will say so.
+const DEAD_AFTER: Duration = Duration::from_secs(10);
 
 /// A station's address for a stream on a snapserver at `host`.
 pub fn station_url(host: &str, stream: &str) -> String {
@@ -177,9 +181,16 @@ fn time_request() -> Vec<u8> {
 }
 
 /// Fill `buf` from the socket. Its reads time out every half second so a
-/// stop is noticed; a timeout part way through just carries on.
-fn fill(s: &mut TcpStream, buf: &mut [u8], abort: &AtomicBool) -> std::io::Result<()> {
+/// stop is noticed; a timeout part way through just carries on, until
+/// nothing has come for `quiet`.
+fn fill(
+    s: &mut TcpStream,
+    buf: &mut [u8],
+    abort: &AtomicBool,
+    quiet: Duration,
+) -> std::io::Result<()> {
     let mut got = 0;
+    let mut since = Instant::now();
     while got < buf.len() {
         if abort.load(Ordering::Relaxed) {
             return Err(std::io::Error::new(
@@ -194,14 +205,25 @@ fn fill(s: &mut TcpStream, buf: &mut [u8], abort: &AtomicBool) -> std::io::Resul
                     "the snapserver closed the connection",
                 ));
             }
-            Ok(n) => got += n,
+            Ok(n) => {
+                got += n;
+                since = Instant::now();
+            }
             Err(e)
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::WouldBlock
                         | std::io::ErrorKind::TimedOut
                         | std::io::ErrorKind::Interrupted
-                ) => {}
+                ) =>
+            {
+                if since.elapsed() >= quiet {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "the snapserver has gone quiet",
+                    ));
+                }
+            }
             Err(e) => return Err(e),
         }
     }
@@ -209,9 +231,13 @@ fn fill(s: &mut TcpStream, buf: &mut [u8], abort: &AtomicBool) -> std::io::Resul
 }
 
 /// One message: its type and payload.
-fn read_msg(s: &mut TcpStream, abort: &AtomicBool) -> std::io::Result<(u16, Vec<u8>)> {
+fn read_msg(
+    s: &mut TcpStream,
+    abort: &AtomicBool,
+    quiet: Duration,
+) -> std::io::Result<(u16, Vec<u8>)> {
     let mut h = [0u8; HEADER];
-    fill(s, &mut h, abort)?;
+    fill(s, &mut h, abort, quiet)?;
     let kind = u16::from_le_bytes([h[0], h[1]]);
     let size = u32::from_le_bytes([h[22], h[23], h[24], h[25]]) as usize;
     if size > MAX_PAYLOAD {
@@ -221,7 +247,7 @@ fn read_msg(s: &mut TcpStream, abort: &AtomicBool) -> std::io::Result<(u16, Vec<
         ));
     }
     let mut payload = vec![0u8; size];
-    fill(s, &mut payload, abort)?;
+    fill(s, &mut payload, abort, quiet)?;
     Ok((kind, payload))
 }
 
@@ -268,9 +294,16 @@ pub struct Listener {
 impl Listener {
     fn next_audio(&mut self) -> std::io::Result<bool> {
         loop {
-            let (kind, payload) = match read_msg(&mut self.sock, &self.abort) {
+            let (kind, payload) = match read_msg(&mut self.sock, &self.abort, DEAD_AFTER) {
                 Ok(m) => m,
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    return Ok(false);
+                }
                 Err(e) => return Err(e),
             };
             match kind {
@@ -335,7 +368,12 @@ fn wait_header(
 ) -> Result<(String, Vec<u8>), String> {
     let until = Instant::now() + wait;
     while Instant::now() < until {
-        let (kind, payload) = read_msg(s, abort).map_err(|e| e.to_string())?;
+        let left = until.saturating_duration_since(Instant::now());
+        let (kind, payload) = match read_msg(s, abort, left) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => break,
+            Err(e) => return Err(e.to_string()),
+        };
         if kind == CODEC_HEADER {
             return codec_header(&payload).ok_or_else(|| "a codec header that doesn't read".into());
         }
@@ -560,6 +598,31 @@ mod tests {
             Some(("box".into(), 1704, String::new()))
         );
         assert_eq!(parse("http://box/x"), None);
+    }
+
+    /// Both ends of a connection, set up as [`connect`] does.
+    fn pair() -> (TcpStream, TcpStream) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let s = connect("127.0.0.1", l.local_addr().unwrap().port()).unwrap();
+        (s, l.accept().unwrap().0)
+    }
+
+    #[test]
+    fn a_port_that_says_nothing_is_given_up_on() {
+        let (mut s, _server) = pair();
+        let started = Instant::now();
+        let r = wait_header(&mut s, &AtomicBool::new(false), Duration::from_secs(1));
+        assert_eq!(r.unwrap_err(), "the snapserver sent no audio");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_connection_gone_dead_times_out() {
+        let (mut s, mut server) = pair();
+        // Part of a message, then nothing, as when the network drops.
+        server.write_all(&[0; 10]).unwrap();
+        let e = read_msg(&mut s, &AtomicBool::new(false), Duration::from_millis(600));
+        assert_eq!(e.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
     }
 
     #[test]

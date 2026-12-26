@@ -151,7 +151,14 @@ impl Library {
     /// Local songs with no ReplayGain tags and no row in the loudness
     /// table, for measuring the whole library.
     pub fn unmeasured_files(&self) -> Result<Vec<std::path::PathBuf>> {
-        let known = self.loudness_keys()?;
+        let mut known = self.loudness_keys()?;
+        // A file that wasn't there at the time: its drive wasn't, say.
+        let mut st = self
+            .conn
+            .prepare("SELECT song FROM loudness WHERE source = 'failed' AND size IS NULL")?;
+        for song in st.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
+            known.remove(&song?);
+        }
         let mut st = self.conn.prepare(
             "SELECT path FROM tracks WHERE remote_id IS NULL AND rg_track_gain IS NULL \
              ORDER BY album_key, disc_no, track_no",
@@ -282,9 +289,9 @@ impl Library {
         }
         match self.loudness(&song)? {
             None => Ok(true),
-            Some(l) => {
-                Ok(info.remote.is_none() && l.size.is_some() && file_size(&info.path) != l.size)
-            }
+            // Without a size it wasn't there to be measured.
+            Some(l) if l.size.is_none() => Ok(info.remote.is_none() && l.source == "failed"),
+            Some(l) => Ok(info.remote.is_none() && file_size(&info.path) != l.size),
         }
     }
 }

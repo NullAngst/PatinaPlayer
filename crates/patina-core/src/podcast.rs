@@ -142,7 +142,10 @@ pub fn parse_itunes_duration(s: &str) -> Option<Duration> {
         [h, m, s] => h * 3600.0 + m * 60.0 + s,
         _ => return None,
     };
-    (secs > 0.0).then(|| Duration::from_secs_f64(secs))
+    // One that no clock could show ("inf", twenty digits) is no length.
+    Duration::try_from_secs_f64(secs)
+        .ok()
+        .filter(|d| !d.is_zero())
 }
 
 /// Feed descriptions are HTML more often than not. Plain text for a
@@ -363,7 +366,11 @@ pub fn delete_download(lib: &Library, id: i64) -> Result<(), PodcastError> {
     if let Some(ep) = lib.episode(id)?
         && let Some(p) = &ep.download
     {
-        std::fs::remove_file(p)?;
+        match std::fs::remove_file(p) {
+            // Deleted by hand: what's left is to forget it.
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
     }
     lib.set_episode_download(id, None)?;
     Ok(())
@@ -398,6 +405,19 @@ mod tests {
 </rss>"#;
 
     #[test]
+    fn a_download_deleted_by_hand_can_still_be_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
+        let feed = parse_feed(FEED.as_bytes()).unwrap();
+        let show = lib.store_feed("https://example.com/feed", &feed).unwrap();
+        let id = lib.episodes(show).unwrap()[0].id;
+        let gone = dir.path().join("gone.mp3");
+        lib.set_episode_download(id, Some(&gone)).unwrap();
+        delete_download(&lib, id).unwrap();
+        assert_eq!(lib.episode(id).unwrap().unwrap().download, None);
+    }
+
+    #[test]
     fn parses_feed() {
         let f = parse_feed(FEED.as_bytes()).unwrap();
         assert_eq!(f.title.as_deref(), Some("Rust Decay"));
@@ -424,6 +444,10 @@ mod tests {
             Some(Duration::from_secs(2700))
         );
         assert_eq!(parse_itunes_duration("nope"), None);
+        // Each of these used to end the podcast thread.
+        for odd in ["inf", "NaN", "-5", "1e30", "99999999999999999999", "0"] {
+            assert_eq!(parse_itunes_duration(odd), None, "{odd}");
+        }
         assert_eq!(strip_html("<p>Hi&nbsp;<b>there</b></p>"), "Hi there");
         assert_eq!(extension("https://x/a.M4A?y", None), "m4a");
         assert_eq!(extension("https://x/stream", Some("audio/ogg")), "ogg");

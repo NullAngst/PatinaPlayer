@@ -127,6 +127,27 @@ fn file_name(name: &str) -> String {
     format!("{s}.toml")
 }
 
+/// The preset called `name` in `dir`: in the file it would be saved as, or
+/// in another one, renamed or copied by hand. `name_in` says what the
+/// preset in a file is called.
+pub(crate) fn find_file(
+    dir: &Path,
+    file: &str,
+    name: &str,
+    name_in: impl Fn(&Path) -> Option<String>,
+) -> Option<PathBuf> {
+    let usual = dir.join(file);
+    if usual.exists() {
+        return Some(usual);
+    }
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .find(|p| name_in(p).is_some_and(|n| n == name))
+}
+
 pub fn builtin(name: &str) -> Option<EqSettings> {
     BUILTIN
         .iter()
@@ -196,15 +217,20 @@ impl Presets {
         Ok(p)
     }
 
+    fn find(&self, name: &str) -> Option<PathBuf> {
+        find_file(&self.dir, &file_name(name), name, |p| {
+            self.read_file(p).ok().map(|f| f.name)
+        })
+    }
+
     /// A preset's settings. `on` is left on; the caller keeps its own.
     pub fn load(&self, name: &str) -> Result<EqSettings, PresetError> {
         if let Some(b) = builtin(name) {
             return Ok(b);
         }
-        let path = self.dir.join(file_name(name));
-        if !path.exists() {
-            return Err(PresetError::Missing(name.to_string()));
-        }
+        let path = self
+            .find(name)
+            .ok_or_else(|| PresetError::Missing(name.to_string()))?;
         let p = self.read_file(&path)?;
         Ok(EqSettings {
             on: true,
@@ -220,7 +246,7 @@ impl Presets {
     }
 
     pub fn exists(&self, name: &str) -> bool {
-        is_builtin(name) || self.dir.join(file_name(name)).exists()
+        is_builtin(name) || self.find(name).is_some()
     }
 
     /// Save as a preset of your own, replacing one of the same name.
@@ -255,10 +281,9 @@ impl Presets {
         if is_builtin(name) {
             return Err(PresetError::Builtin(name.to_string()));
         }
-        let path = self.dir.join(file_name(name));
-        if !path.exists() {
-            return Err(PresetError::Missing(name.to_string()));
-        }
+        let path = self
+            .find(name)
+            .ok_or_else(|| PresetError::Missing(name.to_string()))?;
         std::fs::remove_file(path)?;
         Ok(())
     }
@@ -269,7 +294,8 @@ impl Presets {
             return Err(PresetError::Builtin(from.to_string()));
         }
         self.save(to, &s)?;
-        if file_name(from) != file_name(to) {
+        // It may have been in the very file it was saved to now.
+        if file_name(from) != file_name(to) && self.find(from).is_some() {
             self.delete(from)?;
         }
         Ok(())
@@ -309,6 +335,25 @@ mod tests {
         assert!(p.exists("HD650") && !p.exists("HD 650 / AutoEq"));
         p.delete("HD650").unwrap();
         assert!(matches!(p.load("HD650"), Err(PresetError::Missing(_))));
+    }
+
+    /// A file renamed or copied by hand still holds the preset the list
+    /// says it does.
+    #[test]
+    fn a_preset_in_a_file_of_another_name_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = Presets::new(dir.path());
+        p.save("Den", &EqSettings::default()).unwrap();
+        std::fs::rename(dir.path().join("Den.toml"), dir.path().join("Attic.toml")).unwrap();
+        assert!(p.list().iter().any(|i| i.name == "Den"));
+        assert!(p.exists("Den"));
+        assert_eq!(p.load("Den").unwrap().preset, "Den");
+        // Even into the file it's in.
+        p.rename("Den", "Attic").unwrap();
+        assert!(!p.exists("Den"));
+        assert_eq!(p.load("Attic").unwrap().preset, "Attic");
+        p.delete("Attic").unwrap();
+        assert!(!p.exists("Attic"));
     }
 
     #[test]
