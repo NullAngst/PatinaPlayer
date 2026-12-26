@@ -54,8 +54,15 @@ impl State {
                 let art = (!t.path.as_os_str().is_empty())
                     .then(|| self.art.get(Req::Track(t.path.clone()), LARGE))
                     .flatten();
+                // Its colors and the backdrop are made from the small one,
+                // which goes on showing until the big one is here.
+                let fine = ui.window().scale_factor() > 1.2;
+                let big = (art.is_some() && fine)
+                    .then(|| self.art.get(Req::Track(t.path.clone()), HUGE))
+                    .flatten();
                 ui.set_np_has_art(art.is_some());
-                ui.set_np_art(art.unwrap_or_default());
+                ui.set_np_art(big.or_else(|| art.clone()).unwrap_or_default());
+                self.np_cover = art;
                 ui.set_badge(ss(t.badge()));
                 let (bp, tone, tip) = match (&s.exclusive, &s.bit_perfect_refused) {
                     (Some(e), _) if e.exact => (

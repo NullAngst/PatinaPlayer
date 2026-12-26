@@ -839,7 +839,7 @@ pub fn eq_rows(st: &EqState, greyed: bool) -> Vec<(Option<&'static str>, Setting
                     "Bands",
                     Key::EqGraphic(i),
                     format!("{} Hz", freq_label(*f)),
-                    "h and l move it half a dB.",
+                    "From -12 to +12 dB, in halves.",
                     Control::Number {
                         value: (g * 10.0).round() as i64,
                         min: -(GRAPHIC_RANGE as i64) * 10,
@@ -857,7 +857,7 @@ pub fn eq_rows(st: &EqState, greyed: bool) -> Vec<(Option<&'static str>, Setting
                     "Bands",
                     Key::EqBand(i),
                     format!("Band {}", i + 1),
-                    "Type it AutoEq style: PK 105 Hz 6.7 dB Q 0.7 (PK, LS, HS, LP, HP, NO). h and l move the gain.",
+                    "Type it AutoEq style: PK 105 Hz 6.7 dB Q 0.7 (PK, LS, HS, LP, HP, NO).",
                     Control::Text {
                         value: band_text(b),
                         empty: "",

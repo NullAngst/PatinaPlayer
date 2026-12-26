@@ -18,9 +18,11 @@ impl State {
         vec![window(first, count, margin, n)]
     }
 
-    /// The Record Wall's covers are bigger than the rest.
+    /// The Record Wall's covers are bigger than the rest, and so is any
+    /// tile on a screen with small pixels.
     pub(super) fn row_art_size(&self, ui: &AppWindow) -> u32 {
-        if self.on_wall() && ui.get_layout() == 1 {
+        let fine = ui.window().scale_factor() > 1.2;
+        if ui.get_layout() == 1 && (fine || self.on_wall()) {
             LARGE
         } else {
             THUMB
@@ -49,9 +51,20 @@ impl State {
             return;
         }
         let size = self.row_art_size(ui);
-        let old = std::mem::replace(&mut self.row_shown, shown.clone());
+        let mut old = std::mem::replace(&mut self.row_shown, shown.clone());
+        if std::mem::replace(&mut self.row_size, size) != size {
+            old.clear();
+        }
         for i in touched(&old, &shown) {
             let want = shown.iter().any(|r| r.contains(&i));
+            let Some(mut row) = self.rows.row_data(i) else {
+                continue;
+            };
+            if want && row.has_art && old.iter().any(|r| r.contains(&i)) {
+                // It has its cover. On a big wall there are more on screen
+                // than are kept, and asking again would never end.
+                continue;
+            }
             let (img, wait) = match (want, self.row_art.get(i).cloned().flatten()) {
                 (true, Some(req)) => {
                     let img = self.art.get(req.clone(), size);
@@ -59,9 +72,6 @@ impl State {
                     (img, wait)
                 }
                 _ => (None, false),
-            };
-            let Some(mut row) = self.rows.row_data(i) else {
-                continue;
             };
             if row.has_art != img.is_some()
                 || row.wait != wait
@@ -99,6 +109,12 @@ impl State {
         let old = std::mem::replace(&mut self.queue_shown, shown.clone());
         for i in touched(&old, &shown) {
             let want = shown.iter().any(|r| r.contains(&i));
+            let Some(mut row) = self.queue.row_data(i) else {
+                continue;
+            };
+            if want && row.has_art && old.iter().any(|r| r.contains(&i)) {
+                continue;
+            }
             let (img, wait) = match (want, self.queue_art.get(i).cloned().flatten()) {
                 (true, Some(req)) => {
                     let img = self.art.get(req.clone(), THUMB);
@@ -106,9 +122,6 @@ impl State {
                     (img, wait)
                 }
                 _ => (None, false),
-            };
-            let Some(mut row) = self.queue.row_data(i) else {
-                continue;
             };
             if row.has_art != img.is_some()
                 || row.wait != wait

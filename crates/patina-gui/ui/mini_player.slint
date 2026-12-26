@@ -332,7 +332,9 @@ export component MiniPlayer inherits Rectangle {
     callback trim-toggle;
     // How many songs from the one playing, forward (or back).
     callback play-entry(int);
-    callback entry-act(int, string);
+    // The menu of one of them opened, and what was picked in it.
+    callback entry-menu(int);
+    callback menu-act(string);
     callback entry-sheet(int);
     callback queue-save;
     callback queue-clear;
@@ -755,7 +757,8 @@ export component MiniPlayer inherits Rectangle {
         lyrics-center: root.lyrics-center;
         scroll <=> root.list-scroll;
         activate(i) => { root.play-entry(root.tab == 0 ? -1 - i : 1 + i); }
-        act(i, a) => { root.entry-act(root.tab == 0 ? -1 - i : 1 + i, a); }
+        menu-opened(i) => { root.entry-menu(root.tab == 0 ? -1 - i : 1 + i); }
+        menu-act(a) => { root.menu-act(a); }
         sheet(i) => { root.entry-sheet(root.tab == 0 ? -1 - i : 1 + i); }
         save => { root.queue-save(); }
         clear => { root.queue-clear(); }

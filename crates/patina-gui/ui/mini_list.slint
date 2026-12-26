@@ -47,7 +47,10 @@ component MiniRow inherits Rectangle {
     // Room for the song's length too.
     in property <bool> wide;
     callback activate;
-    callback act(string);
+    // The right-click menu opened on this one, and what was picked in it. By
+    // then the list may have moved.
+    callback menu-opened;
+    callback menu-act(string);
     // A long press with a finger: the touch menu, which Rust fills.
     callback sheet;
     property <bool> long-fired;
@@ -59,7 +62,8 @@ component MiniRow inherits Rectangle {
         edits: false;
         title: title.preferred-width > title.width + 0.5px ? q.title : "";
         sub: sub.preferred-width > sub.width + 0.5px ? q.sub : "";
-        act(a) => { root.act(a); }
+        opened => { root.menu-opened(); }
+        act(a) => { root.menu-act(a); }
         hold := Timer {
             interval: LongPress.after;
             running: false;
@@ -112,7 +116,7 @@ component MiniRow inherits Rectangle {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 1px;
-                title := Text { text: q.title; overflow: elide; font-size: 14px; color: q.failed ? P.copper : (q.off ? P.wave : P.text); }
+                title := Text { text: q.title; overflow: elide; font-size: 14px; color: q.failed ? P.copper : (q.off ? P.muted : P.text); }
                 sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
             }
             if root.wide: Text { text: q.time; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
@@ -157,7 +161,8 @@ export component MiniList inherits Rectangle {
     in property <length> row-h: 50px;
     // How many tracks from the one playing, in the tab that's open.
     callback activate(int);
-    callback act(int, string);
+    callback menu-opened(int);
+    callback menu-act(string);
     callback sheet(int);
     callback save;
     callback clear;
@@ -185,7 +190,8 @@ export component MiniList inherits Rectangle {
                     wide: root.roomy;
                     q: q;
                     activate => { root.activate(i); }
-                    act(a) => { root.act(i, a); }
+                    menu-opened => { root.menu-opened(i); }
+                    menu-act(a) => { root.menu-act(a); }
                     sheet => { root.sheet(i); }
                 }
             }

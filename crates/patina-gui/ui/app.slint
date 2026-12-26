@@ -16,7 +16,7 @@ import "fonts/MPLUSRounded1c-Bold.ttf";
 import "fonts/MPLUSRounded1c-ExtraBold.ttf";
 import "fonts/ZenMaruGothic-Black.ttf";
 
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView, Palette as StdPalette, ScrollView } from "std-widgets.slint";
 import { P, Ui, Tint, Icon, FilledIcon, Icons, LongPress, Peek } from "theme.slint";
 import { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 import { PeekArea, RemoteLine, Tip, IconButton, HScroll, Scrubber, Chip, MoreChip, Badge, SleepButton, SkeletonRows, Switch } from "controls.slint";
@@ -51,6 +51,11 @@ export { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, Sheet
 export component AppWindow inherits Window {
     in property <string> app-title: "PatinaPlayer";
     title: root.app-title;
+    // The menus and scroll bars come with the toolkit, in colors of their
+    // own: light or dark, as the theme is.
+    property <bool> light: P.light;
+    init => { StdPalette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
+    changed light => { StdPalette.color-scheme = root.light ? ColorScheme.light : ColorScheme.dark; }
     icon: @image-url("../../../assets/patinaplayer.png");
     preferred-width: 1360px;
     preferred-height: 860px;
@@ -102,7 +107,12 @@ export component AppWindow inherits Window {
     // How many tiles the grid has, also while an album is open over it.
     in property <int> grid-total;
     // Put the tile an album was opened from right over it.
+    property <int> wall-at;
+    // Another width has the tiles elsewhere.
+    property <length> cell-now: grid.cell;
+    changed cell-now => { if root.wall-open { root.wall-show(root.wall-at); } }
     public function wall-show(i: int) {
+        root.wall-at = i;
         grid.content-y = min(0px, root.strip - (WallPlan.at(i, grid.cols).row + WallPlan.at(i, grid.cols).size) * grid.cell);
     }
     property <bool> beside: root.room && root.win-w >= 720px && root.win-w > root.win-h * 0.95;
@@ -158,7 +168,7 @@ export component AppWindow inherits Window {
     changed info-open => { if self.info-open { self.side-tab = 1; } }
     changed queue-panel => { if self.queue-panel { self.side-tab = 2; } }
     // The Library layout's tabs: the lyrics and the queue are pages there.
-    property <bool> page-lyrics: !root.classic && root.lyrics-open && !root.np-open;
+    out property <bool> page-lyrics: !root.classic && root.lyrics-open && !root.np-open;
     // 3 on a page that's none of them, such as Settings.
     property <int> room-tab: root.page-lyrics ? 2 : (root.layout == 2 ? 1 : (root.in-library ? 0 : 3));
     in property <bool> in-library: true;
@@ -216,7 +226,7 @@ export component AppWindow inherits Window {
     // marked.
     property <bool> by-key;
     // A phone's search box is only its icon until it's tapped.
-    property <bool> searching;
+    in-out property <bool> searching;
     // The panel buttons: open it, or bring it to the front when it's open
     // behind another tab, or close it when it's the one showing.
     function lyrics-button() {
@@ -231,7 +241,11 @@ export component AppWindow inherits Window {
     property <length> pad: root.wall ? (root.tight ? 18px : 56px) : root.room ? (root.tight ? 16px : (root.compact ? 28px : 48px)) : (tight ? 16px : 32px);
     // A panel over the list on a phone or narrow window: the whole view
     // scrolls as one page, list and all.
-    property <bool> page-scroll: (amp-panel || eq-panel) && (Ui.touch || tight);
+    // An album on the Record Wall does too in a low window, where its songs
+    // had a row or two between its name and the player's card. Not a list
+    // so long that drawing all of it would show.
+    property <bool> page-scroll: ((amp-panel || eq-panel) && (Ui.touch || tight))
+        || (root.wall && root.hero.show && !root.wall-split && root.win-h < 860px && root.rows.length <= 100);
     // The selection bar floats over the foot of the view. While it's up,
     // the lists still run to the bottom, under it, but their last row (or
     // the grid's end) carries this much room below it, so the last ones
@@ -318,6 +332,11 @@ export component AppWindow inherits Window {
     callback row-select(int);
     callback row-activate(int);
     callback row-act(int, string);
+    // The menu of a row, or of a line in the queue, opened, and what was
+    // picked in it.
+    callback row-menu(int);
+    callback queue-menu(int);
+    callback menu-act(string);
     // Picking rows: one in or out, or a range from the last one picked.
     callback row-mark(int, bool);
     // A playlist row dragged from one place to another.
@@ -758,14 +777,48 @@ export component AppWindow inherits Window {
 
     public function focus-root() { keys.focus(); }
     public function focus-search() { self.searching = true; search-input.focus(); search-input.select-all(); }
-    public function scroll-to(index: int) {
-        if layout == 0 {
-            if index * Ui.row-h < list.content-y * -1 {
-                list.content-y = -index * Ui.row-h;
-            } else if (index + 1) * Ui.row-h > -list.content-y + list.visible-height {
-                list.content-y = -((index + 1) * Ui.row-h - list.visible-height);
+    // Bring a row of the list into view. Settings and headings have heights
+    // of their own, so the Rust side says where it is.
+    public function show-row(top: length, height: length) {
+        if !root.page-scroll {
+            if top < -list.content-y {
+                list.content-y = -top;
+            } else if top + height > list.visible-height - root.sel-gap - list.content-y {
+                list.content-y = list.visible-height - root.sel-gap - top - height;
             }
         }
+        // Back at the first row, what's over the list shows again if
+        // there's room.
+        if top <= 34px { body.content-y = 0px; }
+        settle.running = false;
+        settle.running = true;
+    }
+    // Where a list's rows are in it is only about right while they're of
+    // different heights, so the row says where it ended up, and it's put
+    // right from there. The timer is how long that's listened to.
+    settle := Timer { interval: 300ms; running: false; triggered => { self.running = false; } }
+    function row-settled(y: length, height: length) {
+        if !root.page-scroll {
+            if y < list.absolute-position.y {
+                list.content-y += list.absolute-position.y - y;
+                return;
+            }
+            if y + height > list.absolute-position.y + list.visible-height - root.sel-gap + 0.5px {
+                list.content-y -= y + height + root.sel-gap - list.absolute-position.y - list.visible-height;
+                return;
+            }
+        }
+        root.show-in-page(y - body.absolute-position.y, height);
+    }
+    // In a low window the page around the list moves too.
+    function show-in-page(top: length, height: length) {
+        if top < 0px {
+            body.content-y -= top;
+        } else if top + height > body.height - root.sel-gap {
+            body.content-y -= top + height + root.sel-gap - body.height;
+        }
+    }
+    public function scroll-to(index: int) {
         if layout == 1 {
             // A tile's top and foot, and the part of the grid on screen
             // above the Record Wall's player.
@@ -1046,7 +1099,7 @@ export component AppWindow inherits Window {
                                             overflow: elide;
                                             text: (root.search-settings ? "Find a setting" : (root.tight || root.remote || root.room ? "Search" : "Search artists, albums, songs"))
                                                 + (root.remote ? " on " + root.remote-name : "");
-                                            color: root.classic ? P.wave : P.muted;
+                                            color: P.muted;
                                             font-size: root.classic ? 13px : (root.wall ? 22px : 15px);
                                             vertical-alignment: center;
                                         }
@@ -1124,11 +1177,12 @@ export component AppWindow inherits Window {
                             go(i) => { root.place-go(i); keys.focus(); }
                             back => { root.back(); keys.focus(); }
                             act(a) => { root.view-action(a); keys.focus(); }
+                            tall: root.layout == 2 && (root.queue.length > 0 || root.queue-servers.length > 0);
                             if root.layout == 2: HorizontalLayout {
                                 spacing: 22px;
                                 for srv in root.queue-servers: Word { y: 2px; text: "From " + srv; clicked => { root.queue-load(srv); keys.focus(); } }
-                                Word { y: 2px; text: "Add to playlist"; clicked => { root.queue-save(); } }
-                                Word { y: 2px; text: "Clear"; clicked => { root.queue-clear(); } }
+                                if root.queue.length > 0: Word { y: 2px; text: "Add to playlist"; clicked => { root.queue-save(); } }
+                                if root.queue.length > 0: Word { y: 2px; text: "Clear"; clicked => { root.queue-clear(); } }
                             }
                         }
                     }
@@ -1228,7 +1282,7 @@ export component AppWindow inherits Window {
                             if root.hero.show && root.room: AlbumHead {
                                 hero: root.hero;
                                 small: root.tight;
-                                side: root.tight ? 124px : (root.short || root.compact ? 168px : 232px);
+                                side: root.page-w < 380px ? 104px : root.tight ? 124px : (root.short || root.compact ? 168px : 232px);
                                 actions: root.actions;
                                 labels: root.action-labels;
                                 more: root.more-actions;
@@ -1508,7 +1562,7 @@ export component AppWindow inherits Window {
                                 // breadcrumbs made the page scroll, so a drag
                                 // meant for the list slid the breadcrumbs off
                                 // the top and they stayed gone.
-                                min-height: root.page-scroll ? max(180px, root.rows-height + 8px) : (root.short ? 80px : 180px);
+                                min-height: root.page-scroll ? max(180px, root.rows-height + root.sel-gap + 8px) : (root.short ? 80px + root.wall-gap : 180px);
                                 list := ListView {
                                     // Each row sits in a holder: the last one is
                                     // taller by the selection bar's room, so the
@@ -1516,6 +1570,10 @@ export component AppWindow inherits Window {
                                     // its last row still scrolls clear of it.
                                     for r[i] in root.layout == 0 ? root.rows : []: Rectangle {
                                     height: lrow.height + (i == root.rows.length - 1 ? root.sel-gap : 0px);
+                                    property <length> settling: settle.running && i == root.selected ? self.absolute-position.y : -1000px;
+                                    changed settling => {
+                                        if settle.running && i == root.selected { root.row-settled(self.settling, lrow.height); }
+                                    }
                                     z: lrow.dragging ? 10 : 0;
                                     lrow := ListRow {
                                         y: 0px;
@@ -1535,6 +1593,8 @@ export component AppWindow inherits Window {
                                         select => { root.row-select(i); keys.focus(); }
                                         activate => { root.row-activate(i); }
                                         act(a) => { root.row-select(i); root.row-act(i, a); }
+                                        menu-opened => { root.row-menu(i); }
+                                        menu-act(a) => { root.menu-act(a); }
                                         mark(range) => { root.row-mark(i, range); keys.focus(); }
                                         drag-to(d) => { if d != 0 { root.row-drag(i, i + d); } keys.focus(); }
                                         sheet => { root.row-select(i); root.sheet-row(i); }
@@ -1690,7 +1750,8 @@ export component AppWindow inherits Window {
                                     ipod: root.ipod;
                                     select => { root.by-key = false; root.row-select(i); keys.focus(); }
                                     activate => { root.row-activate(i); }
-                                    act(a) => { root.row-select(i); root.row-act(i, a); }
+                                    menu-opened => { root.row-menu(i); }
+                                    menu-act(a) => { root.menu-act(a); }
                                     mark(range) => { root.row-mark(i, range); keys.focus(); }
                                     sheet => { root.row-select(i); root.sheet-row(i); }
                                 }
@@ -1776,6 +1837,8 @@ export component AppWindow inherits Window {
                                     select => { root.queue-select(parent.at); keys.focus(); }
                                     activate => { root.queue-activate(parent.at); }
                                     act(a) => { root.queue-act(parent.at, a); }
+                                    menu-opened => { root.queue-menu(parent.at); }
+                                    menu-act(a) => { root.menu-act(a); }
                                     sheet => { root.queue-select(parent.at); root.sheet-queue(parent.at); }
                                     mark(range) => { root.queue-mark(parent.at, range); keys.focus(); }
                                     drag-to(d) => { if d != 0 { root.queue-drag(parent.at, parent.at + d); } keys.focus(); }
@@ -1873,7 +1936,7 @@ export component AppWindow inherits Window {
                             property <length> top: max(0px, (root.layout == 1 ? grid.absolute-position.y : list.absolute-position.y) - pull.absolute-position.y);
                             x: parent.width - self.width - 4px;
                             y: self.top + 4px;
-                            height: max(0px, min(root.layout == 1 ? grid.height : list.height, parent.height - self.top) - 8px - (root.marked-count > 0 || root.marking ? root.sel-gap : 0px));
+                            height: max(0px, min(root.layout == 1 ? grid.height : list.height, parent.height - self.top) - 8px - (root.marked-count > 0 || root.marking ? root.sel-gap : root.wall-gap));
                             letters: root.scrub-letters;
                             jump(k) => { root.jump-to-row(root.scrub-rows[k]); }
                             tick => { root.scrub-tick(); }
@@ -2380,7 +2443,8 @@ export component AppWindow inherits Window {
             speed-set(v) => { root.speed-set(v); }
             trim-toggle => { root.trim-toggle(); }
             play-entry(d) => { root.queue-activate(root.queue-current + d); keys.focus(); }
-            entry-act(d, a) => { root.queue-act(root.queue-current + d, a); }
+            entry-menu(d) => { root.queue-menu(root.queue-current + d); }
+            menu-act(a) => { root.menu-act(a); }
             entry-sheet(d) => { root.sheet-queue(root.queue-current + d); }
             queue-save => { root.queue-save(); }
             queue-clear => { root.queue-clear(); }

@@ -244,7 +244,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use patina_core::browse::{SettingsInfo, Startup};
     use patina_core::config::Config;
@@ -257,7 +257,7 @@ mod tests {
     const CODE: &str = "13571357";
 
     /// A player with no library, listening for controllers or not.
-    fn browser(listen: bool) -> Browser {
+    pub(in crate::app) fn browser(listen: bool) -> Browser {
         browser_with(listen, |_| {})
     }
 
@@ -323,17 +323,17 @@ mod tests {
         app.b.link().unwrap().name().chars().take(8).collect()
     }
 
-    fn screen(app: &mut App, w: u16, h: u16) -> Buffer {
+    pub(in crate::app) fn screen(app: &mut App, w: u16, h: u16) -> Buffer {
         let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
         t.draw(|f| crate::ui::draw(f, app)).unwrap();
         t.backend().buffer().clone()
     }
 
-    fn row(b: &Buffer, y: u16, w: u16) -> String {
+    pub(in crate::app) fn row(b: &Buffer, y: u16, w: u16) -> String {
         (0..w).map(|x| b[(x, y)].symbol()).collect()
     }
 
-    fn press(app: &mut App, code: KeyCode) {
+    pub(in crate::app) fn press(app: &mut App, code: KeyCode) {
         app.key(KeyEvent::new(code, KeyModifiers::NONE));
     }
 

@@ -64,7 +64,7 @@ impl State {
         self.blur_key = key;
         self.look_flags = flags;
         self.poster = poster;
-        let art = has.then(|| ui.get_np_art());
+        let art = self.np_cover.clone().filter(|_| has);
         let img = art.as_ref().filter(|_| want_blur).and_then(blurred);
         let veil = img.as_ref().map_or(0.0, |i| {
             wash_veil(i, f32::from(look.backdrop_strength) / 100.0, bg, own.muted)

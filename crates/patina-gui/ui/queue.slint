@@ -17,7 +17,8 @@ export component QueueMenu inherits Rectangle {
     in property <bool> moves: root.edits;
     in property <bool> marked;
     callback act(string);
-    public function open(x: length, y: length) { cma.show({ x: x, y: y }); }
+    callback opened;
+    public function open(x: length, y: length) { root.opened(); cma.show({ x: x, y: y }); }
     cma := ContextMenuArea {
         Menu {
             if root.title != "": MenuItem { title: root.title; enabled: false; }
@@ -59,6 +60,10 @@ export component QueueLine inherits Rectangle {
     callback select;
     callback activate;
     callback act(string);
+    // The right-click menu opened on this one, and what was picked in it. By
+    // then the list may have moved.
+    callback menu-opened;
+    callback menu-act(string);
     callback mark(bool);
     // A long press with a finger: the touch menu, which Rust fills.
     callback sheet;
@@ -108,13 +113,13 @@ export component QueueLine inherits Rectangle {
             vertical-alignment: center;
             font-family: P.mono;
             font-size: 12px;
-            color: q.playing ? P.accent-text : (P.kawaii || Ui.airy ? P.muted : P.wave);
+            color: q.playing ? P.accent-text : P.muted;
         }
         Cover { width: 40px; height: 40px; radius: 4px; art: q.art; has-art: q.has-art; waiting: q.wait; }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            line-title := Text { text: q.title; font-size: Ui.airy ? 15px : 13px; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.wave : P.text)); }
+            line-title := Text { text: q.title; font-size: Ui.airy ? 15px : 13px; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.muted : P.text)); }
             line-sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
         }
         if root.up-next: Text { text: q.time; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
@@ -124,7 +129,8 @@ export component QueueLine inherits Rectangle {
         sub: line-sub.preferred-width > line-sub.width + 0.5px ? q.sub : "";
         marked: q.marked;
         moves: root.moves;
-        act(a) => { root.act(a); }
+        opened => { root.menu-opened(); }
+        act(a) => { root.menu-act(a); }
         hold := Timer {
             interval: LongPress.after;
             running: false;

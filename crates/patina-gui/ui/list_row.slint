@@ -32,6 +32,10 @@ export component ListRow inherits Rectangle {
     callback select;
     callback activate;
     callback act(string);
+    // The right-click menu opened on this one, and what was picked in it. By
+    // then the list may have moved.
+    callback menu-opened;
+    callback menu-act(string);
     // Pick this row (Ctrl-click), or every row from the last pick (Shift).
     callback mark(bool);
     // Dragged by this many rows, up (less than 0) or down.
@@ -236,7 +240,7 @@ export component ListRow inherits Rectangle {
                 font-family: P.mono;
                 font-size: 12px;
                 font-weight: P.kawaii ? 700 : 400;
-                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : (P.kawaii || Ui.airy ? P.muted : P.wave);
+                color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : P.muted;
             }
         }
         if item.kind == 1 || item.kind == 3 || item.kind == 2: Rectangle {
@@ -274,7 +278,7 @@ export component ListRow inherits Rectangle {
                 changed width => { root.title-cut = self.preferred-width > self.width + 0.5px; }
                 changed text => { root.title-cut = self.preferred-width > self.width + 0.5px; }
                 font-weight: item.playing || item.kind == 15 ? (P.kawaii ? 800 : 600) : 400;
-                color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? (P.wash ? P.muted : P.wave) : (item.dim ? P.muted : P.text)));
+                color: item.warn ? P.copper : (item.playing || item.kind == 15 ? P.accent-text : (item.off ? P.muted : (item.dim ? P.muted : P.text)));
             }
             if item.stars != "": Text {
                 text: item.stars;
@@ -291,7 +295,7 @@ export component ListRow inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
             font-size: Ui.airy ? 14px : 12.5px;
-            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? (P.wash ? P.muted : P.wave) : P.muted));
+            color: item.warn ? P.copper : (item.playing ? P.accent-text : P.muted);
         }
         if !root.drop-meta && (item.meta != "" || item.kind <= 2) && (!slim || item.kind == 10): Text {
             horizontal-stretch: 2.5;
@@ -301,7 +305,7 @@ export component ListRow inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
             font-size: Ui.airy ? 14px : 12.5px;
-            color: item.warn ? P.copper : (item.playing ? P.accent-text : (item.off ? (P.wash ? P.muted : P.wave) : P.muted));
+            color: item.warn ? P.copper : (item.playing ? P.accent-text : P.muted);
         }
         Text {
             min-width: root.width < 400px ? 44px : 64px;
@@ -323,37 +327,37 @@ export component ListRow inherits Rectangle {
             // Picking several: this row in or out of the selection.
             if root.markable: MenuItem {
                 title: item.marked ? "Unselect" : "Select";
-                activated => { root.act("select"); }
+                activated => { root.menu-act("select"); }
             }
             if root.markable: MenuSeparator {}
             // Things that play.
             if item.kind <= 8 || item.kind == 13 || item.kind == 16 || item.kind == 20: MenuItem {
                 title: item.kind == 8 ? "Play (resume)" : "Play";
-                activated => { root.act("play"); }
+                activated => { root.menu-act("play"); }
             }
             if item.can-mix: MenuItem {
                 title: item.kind == 0 ? "Track mix" : (item.kind == 4 ? "Genre mix" : "Artist mix");
-                activated => { root.act("mix"); }
+                activated => { root.menu-act("mix"); }
             }
             if item.kind == 4: MenuItem {
                 title: item.on ? "Unmark for a mix" : "Mark for a mix";
-                activated => { root.act("mark"); }
+                activated => { root.menu-act("mark"); }
             }
             if item.kind <= 8 || item.kind == 13 || item.kind == 20: MenuItem {
                 title: "Play next";
-                activated => { root.act("next"); }
+                activated => { root.menu-act("next"); }
             }
             if item.kind <= 8 || item.kind == 13 || item.kind == 20: MenuItem {
                 title: "Add to queue";
-                activated => { root.act("queue"); }
+                activated => { root.menu-act("queue"); }
             }
             if item.kind <= 5 || item.kind == 17 || item.kind == 20: MenuItem {
                 title: "Add to playlist…";
-                activated => { root.act("playlist"); }
+                activated => { root.menu-act("playlist"); }
             }
             if root.ipod && (item.kind <= 5 || item.kind == 16 || item.kind == 17): MenuItem {
                 title: "Send to iPod";
-                activated => { root.act("ipod"); }
+                activated => { root.menu-act("ipod"); }
             }
             // A song: its album, or its artist.
             // A song: its album or artist, and its details. Grouped, so the
@@ -361,90 +365,90 @@ export component ListRow inherits Rectangle {
             if item.kind <= 3: MenuSeparator {}
             if item.kind == 0: Menu {
                 title: "Go to";
-                MenuItem { title: "Album"; activated => { root.act("go-album"); } }
-                MenuItem { title: "Artist"; activated => { root.act("go-artist"); } }
+                MenuItem { title: "Album"; activated => { root.menu-act("go-album"); } }
+                MenuItem { title: "Artist"; activated => { root.menu-act("go-artist"); } }
             }
-            if item.kind == 0 || item.kind == 1: MenuItem { title: "View info"; activated => { root.act("info"); } }
-            if item.can-tag: MenuItem { title: "Edit tags…"; activated => { root.act("tags"); } }
+            if item.kind == 0 || item.kind == 1: MenuItem { title: "View info"; activated => { root.menu-act("info"); } }
+            if item.can-tag: MenuItem { title: "Edit tags…"; activated => { root.menu-act("tags"); } }
             // Cover art: an album's, a folder's, or a song's album's. An
             // artist's picture.
             if item.kind <= 3: Menu {
                 title: item.kind == 2 ? "Artist picture" : "Cover art";
-                MenuItem { title: "Find online…"; activated => { root.act("cover-find"); } }
-                MenuItem { title: "From an image file…"; activated => { root.act("cover-file"); } }
+                MenuItem { title: "Find online…"; activated => { root.menu-act("cover-find"); } }
+                MenuItem { title: "From an image file…"; activated => { root.menu-act("cover-file"); } }
             }
-            if item.can-leave-out: MenuItem { title: "Leave out of the library"; activated => { root.act("leave-out"); } }
+            if item.can-leave-out: MenuItem { title: "Leave out of the library"; activated => { root.menu-act("leave-out"); } }
             // Ratings and favorites.
             if item.rating >= 0 || item.fav >= 0: MenuSeparator {}
             if item.rating >= 0: Menu {
                 title: item.rating > 0 ? "Rated " + item.stars : "Rate";
-                MenuItem { title: "★★★★★"; activated => { root.act("rate-5"); } }
-                MenuItem { title: "★★★★"; activated => { root.act("rate-4"); } }
-                MenuItem { title: "★★★"; activated => { root.act("rate-3"); } }
-                MenuItem { title: "★★"; activated => { root.act("rate-2"); } }
-                MenuItem { title: "★"; activated => { root.act("rate-1"); } }
-                MenuItem { title: "No rating"; activated => { root.act("rate-0"); } }
+                MenuItem { title: "★★★★★"; activated => { root.menu-act("rate-5"); } }
+                MenuItem { title: "★★★★"; activated => { root.menu-act("rate-4"); } }
+                MenuItem { title: "★★★"; activated => { root.menu-act("rate-3"); } }
+                MenuItem { title: "★★"; activated => { root.menu-act("rate-2"); } }
+                MenuItem { title: "★"; activated => { root.menu-act("rate-1"); } }
+                MenuItem { title: "No rating"; activated => { root.menu-act("rate-0"); } }
             }
             if item.fav >= 0: MenuItem {
                 title: item.fav == 1 ? "Remove from Favorites" : "Add to Favorites";
-                activated => { root.act("fav"); }
+                activated => { root.menu-act("fav"); }
             }
 
             // Playlist items.
             if (item.kind == 0 || item.kind == 11) && root.album-tracks == false: MenuItem {
                 title: root.hearted ? "Unheart" : "Remove from this playlist";
                 enabled: item.dim == false;
-                activated => { root.act("pl-remove"); }
+                activated => { root.menu-act("pl-remove"); }
             }
             // Stations.
             if item.kind == 6: MenuSeparator {}
-            if item.kind == 6: MenuItem { title: "Edit…"; activated => { root.act("st-edit"); } }
-            if item.kind == 6: MenuItem { title: "Test"; activated => { root.act("st-test"); } }
-            if item.kind == 6: MenuItem { title: "Move up"; activated => { root.act("st-up"); } }
-            if item.kind == 6: MenuItem { title: "Move down"; activated => { root.act("st-down"); } }
-            if item.kind == 6: MenuItem { title: "Delete…"; activated => { root.act("st-delete"); } }
+            if item.kind == 6: MenuItem { title: "Edit…"; activated => { root.menu-act("st-edit"); } }
+            if item.kind == 6: MenuItem { title: "Test"; activated => { root.menu-act("st-test"); } }
+            if item.kind == 6: MenuItem { title: "Move up"; activated => { root.menu-act("st-up"); } }
+            if item.kind == 6: MenuItem { title: "Move down"; activated => { root.menu-act("st-down"); } }
+            if item.kind == 6: MenuItem { title: "Delete…"; activated => { root.menu-act("st-delete"); } }
             // Podcasts and episodes.
             if item.kind == 7: MenuSeparator {}
-            if item.kind == 7: MenuItem { title: "Unsubscribe…"; activated => { root.act("unsubscribe"); } }
+            if item.kind == 7: MenuItem { title: "Unsubscribe…"; activated => { root.menu-act("unsubscribe"); } }
             if item.kind == 8: MenuSeparator {}
             if item.kind == 8: MenuItem {
                 title: item.downloaded ? "Delete download" : "Download";
-                activated => { root.act(item.downloaded ? "dl-delete" : "download"); }
+                activated => { root.menu-act(item.downloaded ? "dl-delete" : "download"); }
             }
             if item.kind == 8: MenuItem {
                 title: item.dim ? "Mark as not played" : "Mark as played";
-                activated => { root.act("played"); }
+                activated => { root.menu-act("played"); }
             }
             // Offline.
             if item.can-pin: MenuSeparator {}
             if item.can-pin: MenuItem {
                 title: item.pinned ? "Stop keeping offline" : "Keep offline";
-                activated => { root.act("pin"); }
+                activated => { root.menu-act("pin"); }
             }
             if item.kind == 13: MenuSeparator {}
-            if item.kind == 13: MenuItem { title: "Unpin"; activated => { root.act("unpin"); } }
+            if item.kind == 13: MenuItem { title: "Unpin"; activated => { root.menu-act("unpin"); } }
             // Saved mixes.
             if item.kind == 16: MenuSeparator {}
-            if item.kind == 16: MenuItem { title: "Rename…"; activated => { root.act("mix-rename"); } }
-            if item.kind == 16: MenuItem { title: "Delete…"; activated => { root.act("mix-delete"); } }
+            if item.kind == 16: MenuItem { title: "Rename…"; activated => { root.menu-act("mix-rename"); } }
+            if item.kind == 16: MenuItem { title: "Delete…"; activated => { root.menu-act("mix-delete"); } }
             // Downloads.
             if item.kind == 14: MenuItem {
                 title: item.on ? "Resume" : "Pause";
-                activated => { root.act("job-pause"); }
+                activated => { root.menu-act("job-pause"); }
             }
-            if item.kind == 14: MenuItem { title: "Cancel"; activated => { root.act("job-cancel"); } }
+            if item.kind == 14: MenuItem { title: "Cancel"; activated => { root.menu-act("job-cancel"); } }
             // Playlists.
             if item.kind == 5 && !item.fixed: MenuSeparator {}
-            if item.kind == 5 && !item.fixed: MenuItem { title: "Rename…"; activated => { root.act("pl-rename"); } }
-            if item.kind == 5 && !item.fixed: MenuItem { title: "Delete…"; activated => { root.act("pl-delete"); } }
-            if item.kind == 5 || item.kind == 16 || item.kind == 17: MenuItem { title: "Export as M3U8…"; activated => { root.act("export"); } }
+            if item.kind == 5 && !item.fixed: MenuItem { title: "Rename…"; activated => { root.menu-act("pl-rename"); } }
+            if item.kind == 5 && !item.fixed: MenuItem { title: "Delete…"; activated => { root.menu-act("pl-delete"); } }
+            if item.kind == 5 || item.kind == 16 || item.kind == 17: MenuItem { title: "Export as M3U8…"; activated => { root.menu-act("export"); } }
             // Smart playlists.
             if item.kind == 17: MenuSeparator {}
-            if item.kind == 17: MenuItem { title: "Edit…"; activated => { root.act("smart-edit"); } }
-            if item.kind == 17: MenuItem { title: "Export rules…"; activated => { root.act("smart-export"); } }
-            if item.kind == 17: MenuItem { title: "Delete…"; activated => { root.act("smart-delete"); } }
+            if item.kind == 17: MenuItem { title: "Edit…"; activated => { root.menu-act("smart-edit"); } }
+            if item.kind == 17: MenuItem { title: "Export rules…"; activated => { root.menu-act("smart-export"); } }
+            if item.kind == 17: MenuItem { title: "Delete…"; activated => { root.menu-act("smart-delete"); } }
             // On the iPod.
-            if item.kind == 18: MenuItem { title: "Remove from iPod…"; activated => { root.act("ipod-remove"); } }
+            if item.kind == 18: MenuItem { title: "Remove from iPod…"; activated => { root.menu-act("ipod-remove"); } }
         }
         // A long press on a touch screen opens the same menu.
         hold := Timer {
@@ -454,7 +458,7 @@ export component ListRow inherits Rectangle {
                 self.running = false;
                 if ta.pressed && item.selectable && root.has-menu {
                     root.long-fired = true;
-                    if Ui.touch { root.sheet(); } else { cm.show({ x: ta.mouse-x, y: ta.mouse-y }); }
+                    if Ui.touch { root.sheet(); } else { root.menu-opened(); cm.show({ x: ta.mouse-x, y: ta.mouse-y }); }
                 } else if ta.pressed && root.title-cut && item.kind != 12 {
                     root.long-fired = true;
                     Peek.show(root.title-full, ta.absolute-position.x + ta.mouse-x, ta.absolute-position.y + ta.mouse-y);
@@ -489,7 +493,7 @@ export component ListRow inherits Rectangle {
                     }
                     root.select();
                     if e.button == PointerEventButton.right {
-                        if root.has-menu { cm.show({ x: self.mouse-x, y: self.mouse-y }); }
+                        if root.has-menu { root.menu-opened(); cm.show({ x: self.mouse-x, y: self.mouse-y }); }
                     } else if e.button == PointerEventButton.left && Ui.touch && root.has-menu {
                         root.press-x = self.mouse-x;
                         root.press-y = self.mouse-y;
@@ -558,7 +562,7 @@ export component ListRow inherits Rectangle {
                         root.drag-dy = self.mouse-y - root.grip-y;
                     }
                     root.dragging = false;
-                    root.drag-to(round(root.drag-dy / 40px));
+                    root.drag-to(round(root.drag-dy / Ui.row-h));
                     root.drag-dy = 0px;
                 }
             }
@@ -632,7 +636,7 @@ export component ListRow inherits Rectangle {
                 if item.ctl == 2: Chip {
                     y: (parent.height - self.height) / 2;
                     h: 28px;
-                    max-width: 340px;
+                    max-width: min(340px, root.width * 0.55);
                     text: item.sub;
                     drop: true;
                     clicked => { root.act("choose"); }
@@ -748,7 +752,7 @@ export component ListRow inherits Rectangle {
                     clicked => { root.act("measure"); }
                 }
                 if item.ctl == 7: Text {
-                    max-width: 520px;
+                    max-width: min(520px, root.width * 0.55);
                     text: item.sub;
                     vertical-alignment: center;
                     font-family: P.mono;

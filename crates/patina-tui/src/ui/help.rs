@@ -2,7 +2,8 @@
 
 use super::*;
 
-pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
+/// Longer than most terminals are high, so it scrolls.
+pub(super) fn draw_help(f: &mut Frame, app: &mut App, area: Rect) {
     let t = &app.theme;
     const KEYS: &[(&str, &str)] = &[
         (":", "Run anything by name: type a few letters of it"),
@@ -137,16 +138,33 @@ pub(super) fn draw_help(f: &mut Frame, app: &App, area: Rect) {
         ),
         ("Ctrl+Q", "Quit"),
     ];
-    let r = popup(area, 84, KEYS.len() as u16 + 2);
-    f.render_widget(Clear, r);
+    const KEYS_W: usize = 18;
+    let w = 84.min(area.width);
+    let says_w = (w as usize).saturating_sub(KEYS_W + 3);
     let lines: Vec<Line> = KEYS
         .iter()
-        .map(|(k, v)| {
-            Line::from(vec![
-                Span::styled(format!(" {k:<17}"), Style::default().fg(t.verdigris)),
-                Span::styled(*v, Style::default().fg(t.text)),
-            ])
+        .flat_map(|(k, v)| {
+            let says = textwrap_lines(v, says_w).into_iter().enumerate();
+            says.map(|(i, says)| {
+                let k = if i == 0 { *k } else { "" };
+                Line::from(vec![
+                    Span::styled(format!(" {k:<17}"), Style::default().fg(t.verdigris)),
+                    Span::styled(says, Style::default().fg(t.text)),
+                ])
+            })
         })
         .collect();
-    f.render_widget(Paragraph::new(lines).block(frame_block(app, "Keys")), r);
+    let r = popup(area, w, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    let more = lines
+        .len()
+        .saturating_sub(r.height.saturating_sub(2) as usize);
+    app.help_top = app.help_top.min(more);
+    let title = if more == 0 {
+        "Keys"
+    } else {
+        "Keys. Up and Down scroll, any other key closes"
+    };
+    let page = Paragraph::new(lines).scroll((app.help_top as u16, 0));
+    f.render_widget(page.block(frame_block(app, title)), r);
 }

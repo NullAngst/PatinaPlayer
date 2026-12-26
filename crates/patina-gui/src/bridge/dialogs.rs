@@ -1,5 +1,6 @@
 //! The window's own dialogs: what OK and a choice in them do.
 
+use super::settings_page::CHOICE_GONE;
 use super::*;
 
 impl State {
@@ -201,7 +202,7 @@ impl State {
                 Confirm::IpodRemove(row) => self.b.remove_from_ipod(&row),
             },
             Dlg::Pick(..)
-            | Dlg::Choose(_)
+            | Dlg::Choose(..)
             | Dlg::Dlna(_)
             | Dlg::Scope(_)
             | Dlg::Help
@@ -219,17 +220,10 @@ impl State {
 
     pub(super) fn dlg_pick(&mut self, ui: &AppWindow, i: usize) {
         // The output picker's last row: another device.
-        if let Dlg::Choose(SettingKey::Device) = &self.dlg
-            && self.b.device_setting().is_some_and(
-                |st| matches!(&st.control, Control::Choice { options, .. } if i >= options.len()),
-            )
+        if let Dlg::Choose(SettingKey::Device, values) = &self.dlg
+            && i >= values.len()
         {
             return self.open_cast(ui);
-        }
-        // A device picked here plays here again, rather than on the
-        // other device.
-        if let Dlg::Choose(SettingKey::Device) = &self.dlg {
-            self.b.cast_to(None);
         }
         match std::mem::replace(&mut self.dlg, Dlg::None) {
             Dlg::Cast(rows) => {
@@ -266,13 +260,22 @@ impl State {
             }
             other => self.dlg = other,
         }
-        if let Dlg::Choose(key) = &self.dlg {
-            let key = key.clone();
+        if let Dlg::Choose(key, values) = &self.dlg {
+            let (key, value) = (key.clone(), values.get(i).cloned());
             self.dlg = Dlg::None;
             ui.set_dialog(0);
             ui.invoke_focus_root();
+            let Some(value) = value else { return };
+            let Some(change) = self.b.choice(&key, &value) else {
+                return self.b.note(CHOICE_GONE);
+            };
+            // A device picked here plays here again, rather than on the
+            // other device.
+            if key == SettingKey::Device {
+                self.b.cast_to(None);
+            }
             // A confirm may open in place of the picker.
-            self.change_setting(ui, key, Change::Choose(i));
+            self.change_setting(ui, key, change);
             return;
         }
         if let Dlg::PlexChoose(ids) = &self.dlg {

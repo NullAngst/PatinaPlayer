@@ -13,7 +13,10 @@ impl State {
     /// Run the visualizer's timer while it shows. Left running, it wakes a
     /// sleeping laptop's or phone's processor 60 times a second for nothing.
     pub(super) fn sync_vis_timer(&mut self, ui: &AppWindow) {
-        let showing = self.vis_showing(ui);
+        ui.set_vis_style(self.b.config.appearance.visualizer.index());
+        // Paused, it's done once the bars are down.
+        let moves = self.snap.state == PlayState::Playing || !self.vis_still;
+        let showing = self.vis_showing(ui) && moves;
         if showing == self.vis_timer.running() {
             return;
         }
@@ -30,8 +33,6 @@ impl State {
     /// read what's going out and draw it. Otherwise make sure the renderer
     /// isn't copying samples for nobody.
     pub(super) fn vis_tick(&mut self, ui: &AppWindow) {
-        let style = self.b.config.appearance.visualizer;
-        ui.set_vis_style(style.index());
         let scope = self.b.player.scope();
         let showing = self.vis_showing(ui);
         if scope.is_on() != showing {
@@ -41,12 +42,18 @@ impl State {
             return;
         }
         let f = self.vis.frame(scope, self.snap.state == PlayState::Playing);
+        // The same picture again would still have the window drawn anew.
+        self.vis_still = f == self.vis_last;
+        if self.vis_still {
+            return;
+        }
         if ui.get_vis_bars().row_count() != f.bars.len() {
             ui.set_vis_bars(ModelRc::from(self.vis_bars.clone()));
         }
         self.vis_bars.set_vec(f.bars.clone());
         ui.set_vis_wave(ss(wave_path(&f.wave)));
         ui.set_vis_ring(ss(ring_path(&f.bars)));
+        self.vis_last = f;
     }
 
     // ----- Other devices -----

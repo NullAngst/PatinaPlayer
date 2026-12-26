@@ -293,7 +293,7 @@ export component Field inherits Rectangle {
             if ti.text == "": Text {
                 x: 10px;
                 text: root.placeholder;
-                color: P.wave;
+                color: P.muted;
                 vertical-alignment: center;
                 font-size: 13px;
             }
@@ -381,7 +381,7 @@ export component Pick inherits Rectangle {
                         text: o;
                         overflow: elide;
                         font-size: 13px;
-                        color: i == root.index ? P.verdigris : P.text;
+                        color: i == root.index ? P.accent-text : P.text;
                         vertical-alignment: center;
                     }
                     ita := TouchArea {
@@ -422,7 +422,7 @@ export component SmallField inherits Rectangle {
         height: parent.height;
         text: root.placeholder;
         font-size: 13px;
-        color: P.wave;
+        color: P.muted;
         vertical-alignment: center;
     }
 }

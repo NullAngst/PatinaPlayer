@@ -64,6 +64,15 @@ pub struct NowPlaying {
     pub chain: Vec<(String, String)>,
 }
 
+impl NowPlaying {
+    /// Whether a stage changes the sound, going by what the chain says it's
+    /// doing: these get the lit dot.
+    pub fn at_work(state: &str) -> bool {
+        let idle = ["off", "skipped", "leveling off"];
+        !idle.iter().any(|i| state.starts_with(i)) && !state.contains("not touching")
+    }
+}
+
 impl Browser {
     // ----- Picking rows -----
 

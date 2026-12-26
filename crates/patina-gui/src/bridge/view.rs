@@ -73,6 +73,17 @@ impl State {
             && let Some(q) = self.search_q.take()
         {
             self.remember_search(&q);
+            if !self.classic() {
+                // The box is where this page's name and Back go.
+                ui.set_searching(false);
+                ui.set_search_text(SharedString::new());
+            }
+        }
+        if let Some(q) = now_q.as_ref().filter(|_| self.search_q.is_none())
+            && ui.get_search_text().is_empty()
+        {
+            // Back at one: what it was for.
+            ui.set_search_text(ss(q));
         }
         self.search_q = now_q;
 
@@ -212,18 +223,9 @@ impl State {
                     })
                     .collect();
                 // The rows' whole height, for views where the page scrolls
-                // as one (the Amp and EQ panels on a phone). Matches
-                // ListRow's heights.
+                // as one (the Amp and EQ panels on a phone).
                 let row_h = ui.global::<Ui>().get_row_h();
-                let rows_h: f32 = rows
-                    .iter()
-                    .map(|r| match r.kind {
-                        9 => 34.0,
-                        12 => 54.0,
-                        19 => 50.0,
-                        _ => row_h,
-                    })
-                    .sum();
+                let rows_h: f32 = rows.iter().map(|r| row_height(r.kind, row_h)).sum();
                 if library_view && rows.len() >= CACHE_ROWS {
                     self.rows_cache.push(RowsCache {
                         sig,

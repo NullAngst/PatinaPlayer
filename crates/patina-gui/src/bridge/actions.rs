@@ -25,8 +25,24 @@ impl State {
         self.b.move_selection(delta);
         if let Some(i) = self.selected_index() {
             ui.set_selected(i as i32);
-            ui.invoke_scroll_to(i as i32);
+            if ui.get_layout() == 0 {
+                let (top, height) = self.row_place(ui, i);
+                ui.invoke_show_row(top, height);
+            } else {
+                ui.invoke_scroll_to(i as i32);
+            }
         }
+    }
+
+    /// Where a row of the list starts, and how high it is.
+    fn row_place(&self, ui: &AppWindow, i: usize) -> (f32, f32) {
+        let plain = ui.global::<Ui>().get_row_h();
+        let high = |i| {
+            self.rows
+                .row_data(i)
+                .map_or(0.0, |r| row_height(r.kind, plain))
+        };
+        ((0..i).map(high).sum(), high(i))
     }
 
     /// Select a row the pointer pressed. Only the highlight moves: the rows

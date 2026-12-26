@@ -56,11 +56,23 @@ impl State {
             }
             return true;
         }
-        // Now Playing is the page on screen: the rows of the one behind it
-        // aren't there to move through, open or change.
-        if ui.get_np_open() && self.is_for_rows(text) {
+        // Now Playing or the lyrics are the page on screen, or a menu is over
+        // it: the rows behind aren't there to move through, open or change.
+        let (lyrics, menu) = (
+            ui.get_page_lyrics(),
+            ui.get_menu() != 0 || ui.get_sheet_open(),
+        );
+        if (ui.get_np_open() || lyrics || menu) && self.is_for_rows(text) {
             if is(Key::Backspace) {
-                self.back(ui);
+                if menu {
+                    ui.set_adding(false);
+                    ui.set_menu(0);
+                    ui.set_sheet_open(false);
+                } else if lyrics {
+                    self.toggle_lyrics();
+                } else {
+                    self.back(ui);
+                }
             }
             return true;
         }

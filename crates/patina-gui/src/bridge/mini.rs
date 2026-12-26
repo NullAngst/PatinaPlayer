@@ -3,6 +3,7 @@
 //! `mini_queue.rs`.
 
 use super::*;
+use patina_core::queue::EntryId;
 
 /// The window's least size away from the Mini Player, which goes on down
 /// from it. The same as `min-width` and `min-height` in `app.slint`.
@@ -15,6 +16,9 @@ pub(super) struct Mini {
     shown: bool,
     /// The lyrics are open for its tab, not for the panel in the window.
     lyrics: bool,
+    /// The song they were last asked for. One that has none, or no song at
+    /// all, isn't asked for again and again.
+    asked: Option<Option<EntryId>>,
     /// The waveform its bars were made from, and how many.
     wave: Option<(std::sync::Arc<Vec<u8>>, usize)>,
     bars: Rc<VecModel<f32>>,
@@ -50,17 +54,25 @@ impl State {
         // The queue's covers were for what was in view before.
         self.last_queue_ver = u64::MAX;
         self.queue_built = None;
+        // Songs picked in Up next don't show here, and its menu is only
+        // about the one it's opened on.
+        self.b.clear_queue_marks();
+        self.queue_marking = false;
     }
 
     /// Lyrics are looked up when they're asked for, and the tab being open
     /// is that. Followed from song to song like the panel's.
     fn mini_lyrics(&mut self, ui: &AppWindow) {
         let tab = ui.get_mini_lyrics();
-        if tab && self.b.lyrics().is_none() {
+        if !tab {
+            self.mini.asked = None;
+            if std::mem::take(&mut self.mini.lyrics) {
+                self.b.lyrics_hide();
+            }
+        } else if self.b.lyrics().is_none() && self.mini.asked != Some(self.snap.current) {
+            self.mini.asked = Some(self.snap.current);
             self.b.lyrics_show();
             self.mini.lyrics = true;
-        } else if !tab && std::mem::take(&mut self.mini.lyrics) {
-            self.b.lyrics_hide();
         }
     }
 

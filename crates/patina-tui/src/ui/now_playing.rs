@@ -102,8 +102,7 @@ pub(super) fn draw_now_playing(f: &mut Frame, app: &mut App, area: Rect) {
             Style::default().fg(t.muted).add_modifier(Modifier::BOLD),
         )));
         for (name, state) in &np.chain {
-            let on =
-                !(state == "off" || state.starts_with("skipped") || state.contains("not touching"));
+            let on = patina_core::browse::NowPlaying::at_work(state);
             lines.push(Line::from(vec![
                 Span::styled(
                     if on { " ● " } else { " ○ " },

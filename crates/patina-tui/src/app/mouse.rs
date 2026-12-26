@@ -13,6 +13,26 @@ impl App {
         let double = self.last_click.is_some_and(|(t, lx, ly)| {
             ly == y && lx.abs_diff(x) < 3 && t.elapsed() < Duration::from_millis(400)
         });
+        // With a box or a page up, only the bar under it is there to click:
+        // the wheel moves in the box, a right-click closes it, and the list
+        // behind it hears nothing. Typing a search has no box.
+        let boxed = !matches!(
+            self.modal,
+            Modal::None
+                | Modal::Input {
+                    purpose: InputPurpose::Search,
+                    ..
+                }
+        );
+        if boxed && !inside(self.seek_area) && !inside(self.volume_area) {
+            let code = match m.kind {
+                MouseEventKind::ScrollUp => KeyCode::Up,
+                MouseEventKind::ScrollDown => KeyCode::Down,
+                MouseEventKind::Down(MouseButton::Right) => KeyCode::Esc,
+                _ => return,
+            };
+            return self.key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Drag(MouseButton::Left)
                 if inside(self.seek_area) =>

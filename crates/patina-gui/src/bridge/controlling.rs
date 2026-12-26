@@ -198,7 +198,7 @@ impl State {
         // A question left open was the other app's to ask.
         self.dlg = Dlg::None;
         self.smart_edit = None;
-        self.sheet_for = None;
+        self.menu_on = None;
         self.plex_shown = self.b.plex_generation();
         self.folder_pick = None;
         self.eq_pick = None;

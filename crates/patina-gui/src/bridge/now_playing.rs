@@ -64,9 +64,7 @@ impl State {
             .map(|(name, state)| ChainRow {
                 name: ss(name),
                 state: ss(state),
-                on: !(state == "off"
-                    || state.starts_with("skipped")
-                    || state.contains("not touching")),
+                on: patina_core::browse::NowPlaying::at_work(state),
             })
             .collect();
         if self.np_chain.row_count() != rows.len() {

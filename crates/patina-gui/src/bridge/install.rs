@@ -164,6 +164,7 @@ pub fn install(
         if let Some(t) = s.covers.target.clone() {
             s.dlg = Dlg::None;
             u.set_dialog(0);
+            u.invoke_focus_root();
             s.pick_cover_file(t);
         }
     });
@@ -208,7 +209,10 @@ pub fn install(
         platform::haptic(platform::Haptic::LongPress);
         s.open_queue_sheet(&u, i.max(0) as usize)
     });
-    on!(on_sheet_pick, |s, u, a| s.sheet_pick(&u, a.as_str()));
+    on!(on_sheet_pick, |s, u, a| s.menu_act(&u, a.as_str()));
+    on!(on_row_menu, |s, _u, i| s.menu_on_row(i.max(0) as usize));
+    on!(on_queue_menu, |s, _u, i| s.menu_on_queue(i.max(0) as usize));
+    on!(on_menu_act, |s, u, a| s.menu_act(&u, a.as_str()));
     on!(on_view_action, |s, u, a| s.view_action(&u, a.as_str()));
     on!(on_row_mark, |s, u, i, range| {
         platform::haptic(platform::Haptic::Tick);

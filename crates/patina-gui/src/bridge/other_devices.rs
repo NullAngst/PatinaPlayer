@@ -141,7 +141,9 @@ impl State {
         match row {
             PlayerRow::Found(f) => match self.b.player_code(&f.addr) {
                 Some(code) => {
+                    self.dlg = Dlg::None;
                     ui.set_dialog(0);
+                    ui.invoke_focus_root();
                     self.b.call_player(&f.addr, &code, &f.name);
                 }
                 None => self.ask_player_code(ui, f.addr, f.name),

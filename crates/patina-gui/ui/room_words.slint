@@ -170,6 +170,8 @@ export component RoomTitle inherits VerticalLayout {
     in property <[string]> more;
     in property <[string]> more-labels;
     in property <bool> narrow;
+    // The line under the name has words of its own.
+    in property <bool> tall;
     // The Record Wall's titles are that big.
     in property <bool> huge;
     callback go(int);
@@ -212,6 +214,7 @@ export component RoomTitle inherits VerticalLayout {
         }
     }
     if root.untitled && root.show-words && root.up == "": HScroll {
+        vertical-stretch: 0;
         spacing: 20px;
         for w in root.words: Word {
             text: w.label;
@@ -222,7 +225,7 @@ export component RoomTitle inherits VerticalLayout {
         }
     }
     HorizontalLayout {
-        height: root.actions.length > 0 || root.sub != "" ? 48px : 8px;
+        height: root.actions.length > 0 || root.sub != "" || root.tall ? 48px : 8px;
         spacing: 12px;
         s := Text {
             horizontal-stretch: 1;

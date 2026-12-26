@@ -3,6 +3,7 @@
 //! being controlled, where this device's own sound goes.
 
 use super::other_devices::OWN_SOUND;
+use super::settings_page::CHOICE_GONE;
 use super::*;
 use patina_core::config::REMOTE_PORT;
 
@@ -22,8 +23,8 @@ pub(super) enum RemoteRow {
 /// A row of the list for this device's own sound.
 #[derive(Clone)]
 pub(super) enum OwnRow {
-    /// One of its outputs, by its place in the setting.
-    Output(usize),
+    /// One of its outputs, by its value in the setting.
+    Output(String),
     To(patina_core::cast::Target),
     Looking,
 }
@@ -125,8 +126,8 @@ impl State {
         let mut rows = Vec::new();
         let outputs = home.device_setting().filter(|s| s.disabled.is_none());
         if let Some(Control::Choice { options, index }) = outputs.map(|s| s.control) {
-            for (i, (_, l)) in options.into_iter().enumerate() {
-                rows.push((OwnRow::Output(i), marked(l, i == index && on.is_none())));
+            for (i, (v, l)) in options.into_iter().enumerate() {
+                rows.push((OwnRow::Output(v), marked(l, i == index && on.is_none())));
             }
         }
         for t in home.cast_targets() {
@@ -143,10 +144,15 @@ impl State {
 
     pub(super) fn own_pick(&mut self, ui: &AppWindow, row: OwnRow) {
         match row {
-            OwnRow::Output(i) => {
+            OwnRow::Output(value) => {
                 let home = self.home_mut();
-                home.cast_to(None);
-                home.change_setting(&SettingKey::Device, Change::Choose(i));
+                match home.choice(&SettingKey::Device, &value) {
+                    Some(change) => {
+                        home.cast_to(None);
+                        home.change_setting(&SettingKey::Device, change);
+                    }
+                    None => self.b.note(CHOICE_GONE),
+                }
             }
             OwnRow::To(t) if self.home().needs_code(&t) => {
                 return self.ask_play_code(ui, t, true);

@@ -37,6 +37,30 @@ impl Browser {
         }
     }
 
+    /// The change that picks one of a setting's choices, by its value. A
+    /// picker can stay up for a while, and a device plugged in or out
+    /// meanwhile moves the others. None: that choice is gone.
+    pub fn choice(&mut self, key: &Key, value: &str) -> Option<Change> {
+        let s = if *key == Key::Device {
+            self.device_setting()
+        } else {
+            let shown = self.level().and_then(|l| {
+                l.items.iter().find_map(|i| match i {
+                    Item::Setting(s) if s.key == *key => Some(s.clone()),
+                    _ => None,
+                })
+            });
+            shown.or_else(|| self.settings_row(key))
+        };
+        match s?.control {
+            Control::Choice { options, .. } => options
+                .iter()
+                .position(|(v, _)| v == value)
+                .map(Change::Choose),
+            _ => None,
+        }
+    }
+
     /// A warning to confirm before this change goes through, if it needs
     /// one: turning bit-perfect on takes the sound card away from other
     /// apps.

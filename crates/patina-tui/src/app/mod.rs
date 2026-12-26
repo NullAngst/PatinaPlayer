@@ -202,7 +202,8 @@ pub enum Modal {
     PickChoice {
         title: String,
         key: SettingKey,
-        options: Vec<String>,
+        /// Their values and what they're called.
+        options: Vec<(String, String)>,
         selected: usize,
     },
     /// The Now Playing page: the cover large, the format, the sound chain.
@@ -221,7 +222,7 @@ pub enum Modal {
     },
     /// This device's own output, while another player is controlled.
     PickOwnDevice {
-        options: Vec<String>,
+        options: Vec<(String, String)>,
         selected: usize,
     },
     /// Another player to control. `shown` as above.
@@ -274,6 +275,8 @@ pub struct App {
     /// How many of the sidebar's rows are scrolled off its top.
     pub sidebar_offset: usize,
     pub exit_area: Rect,
+    /// The first line of the key help showing.
+    pub help_top: usize,
     pub list_area: Rect,
     pub seek_area: Rect,
     pub volume_area: Rect,
@@ -347,6 +350,7 @@ impl App {
             sidebar_area: Rect::default(),
             sidebar_offset: 0,
             exit_area: Rect::default(),
+            help_top: 0,
             list_area: Rect::default(),
             seek_area: Rect::default(),
             volume_area: Rect::default(),
