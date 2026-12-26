@@ -6,7 +6,7 @@
 mod common;
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use common::{Flavor, Subsonic};
 use patina_core::browse::Item;
 use patina_core::browse::offline::Availability;
-use patina_core::cache::fetch::{Progress, State};
+use patina_core::cache::fetch::{self, Progress, State};
 use patina_core::cache::reader::PartReader;
 use patina_core::cache::{
     self, CacheConfig, CacheEvent, CacheService, Opening, Pin, PinKind, PrefetchMode, Roots,
@@ -624,6 +624,268 @@ fn a_song_decodes_the_same_while_it_downloads() {
     writer.join().unwrap();
     assert_eq!(got.len(), want.len(), "every sample, no more, no fewer");
     assert!(got == want, "sample for sample the same");
+}
+
+/// A server for one file that breaks off: `answer` gets the connection's
+/// number and where the client wants the file from, and says what comes.
+fn raw_server(answer: impl Fn(usize, usize) -> Vec<u8> + Send + 'static) -> String {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/song", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for (n, s) in l.incoming().flatten().enumerate() {
+            let mut from = 0;
+            let mut lines = std::io::BufReader::new(&s).lines();
+            while let Some(Ok(h)) = lines.next().filter(|h| !matches!(h, Ok(h) if h.is_empty())) {
+                let h = h.to_ascii_lowercase();
+                if let Some(r) = h.strip_prefix("range: bytes=") {
+                    from = r.trim_end_matches('-').parse().unwrap();
+                }
+            }
+            let _ = (&s).write_all(&answer(n, from));
+        }
+    });
+    url
+}
+
+/// Download `url` to a file. The song's bytes, or why not.
+fn download(url: &str, part: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("s.flac");
+    if let Some(p) = part {
+        std::fs::write(fetch::part_path(&dest), p).unwrap();
+    }
+    let r = fetch::fetch(
+        &fetch::client(),
+        url,
+        &dest,
+        true,
+        &Progress::new(),
+        &AtomicBool::new(false),
+    );
+    if let Err(e) = r {
+        let left = std::fs::read(fetch::part_path(&dest)).ok();
+        assert_eq!(left.as_deref(), part, "what was there stays");
+        return Err(e.to_string());
+    }
+    Ok(std::fs::read(&dest).unwrap())
+}
+
+#[test]
+fn a_download_outlasts_a_connection_that_keeps_breaking() {
+    let body = noise(700);
+    let b = body.clone();
+    let url = raw_server(move |n, from| {
+        // Not there at first, then a hundred bytes at a time.
+        if n < 2 {
+            return Vec::new();
+        }
+        let left = b.len() - from;
+        let mut v =
+            format!("HTTP/1.1 206 X\r\nContent-Length: {left}\r\nConnection: close\r\n\r\n")
+                .into_bytes();
+        v.extend(&b[from..from + left.min(100)]);
+        v
+    });
+    assert_eq!(download(&url, None), Ok(body));
+}
+
+#[test]
+fn a_half_file_of_something_else_starts_over() {
+    let body = noise(500);
+    let b = body.clone();
+    let url = raw_server(move |_, from| {
+        if from >= b.len() {
+            let len = b.len();
+            return format!(
+                "HTTP/1.1 416 X\r\nContent-Range: bytes */{len}\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            )
+            .into_bytes();
+        }
+        let mut v = format!(
+            "HTTP/1.1 200 X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            b.len()
+        )
+        .into_bytes();
+        v.extend(&b);
+        v
+    });
+    // Longer than the file the server has now.
+    assert_eq!(download(&url, Some(&[7; 900])), Ok(body.clone()));
+    // Exactly it: only its name was missing.
+    assert_eq!(download(&url, Some(&body)), Ok(body));
+}
+
+#[test]
+fn a_login_page_isnt_kept_as_the_song() {
+    let page = |body: &'static str| {
+        raw_server(move |_, _| {
+            let len = body.len();
+            format!(
+                "HTTP/1.1 200 X\r\nContent-Type: text/html; charset=utf-8\r\n\
+                 Content-Length: {len}\r\nConnection: close\r\n\r\n{body}"
+            )
+            .into_bytes()
+        })
+    };
+    let e = download(&page("\n<!DOCTYPE html><p>Welcome"), Some(b"half")).unwrap_err();
+    assert!(e.contains("web page"), "{e}");
+    // Only called that: a song all the same.
+    assert_eq!(download(&page("fLaC"), None), Ok(b"fLaC".to_vec()));
+}
+
+#[test]
+fn songs_of_a_server_thats_away_wait_without_fuss() {
+    let _t = turn();
+    let cfg = CacheConfig {
+        prefetch: PrefetchMode::Tracks,
+        prefetch_tracks: 20_000,
+        ..Default::default()
+    };
+    let r = rig("CacheW", cfg, None);
+    let client = remote::registry().client("CacheW").unwrap();
+    remote::registry().set_client("CacheW", None);
+    // Enough that a step deeper for each would run out of stack.
+    let mut songs: Vec<SongKey> = (100..20_000).map(|i| r.key(&i.to_string())).collect();
+    songs.insert(0, r.key("11"));
+    r.cache.upcoming(songs);
+    assert!(
+        wait_for(30, || r.cache.status().waiting > 10_000),
+        "still there, and they wait"
+    );
+    // They haven't failed, so they come as soon as it's back.
+    r.cache.upcoming(vec![r.key("11")]);
+    remote::registry().set_client("CacheW", Some(client));
+    r.cache.resync();
+    assert!(wait_for(10, || r.cache.status().cache_files == 1));
+}
+
+#[test]
+fn a_kept_file_somebody_deleted_comes_again() {
+    let _t = turn();
+    let r = rig("CacheX", CacheConfig::default(), None);
+    play_through("CacheX", "11");
+    assert!(wait_for(10, || r.cache.status().cache_files == 1));
+    let f = files_under(&r.roots.cache).remove(0);
+    std::fs::remove_file(&f).unwrap();
+    play_through("CacheX", "11");
+    assert!(wait_for(10, || f.is_file()));
+}
+
+#[test]
+fn a_song_plays_from_the_server_when_the_disk_is_full() {
+    let _t = turn();
+    let r = rig("CacheY", CacheConfig::default(), None);
+    play_through("CacheY", "11");
+    assert!(wait_for(10, || r.cache.status().cache_files == 1));
+    let f = files_under(&r.roots.cache).remove(0);
+    r.cache.clear_cache();
+    assert!(wait_for(10, || r.cache.status().cache_files == 0));
+    // Nothing can be written to this one.
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("/dev/full", fetch::part_path(&f)).unwrap();
+    let t = r.lib().tracks_by_remote("CacheY", &["11".into()]).unwrap();
+    let p = player();
+    p.send(Command::SetQueueTracks {
+        tracks: vec![t[0].as_ref().unwrap().to_info()],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    assert!(
+        wait_for(15, || p.snapshot().position > Duration::ZERO),
+        "{:?}",
+        p.snapshot().last_error
+    );
+    assert_eq!(p.snapshot().last_error, None);
+    p.send(Command::Quit);
+}
+
+#[test]
+fn pins_follow_a_renamed_server() {
+    use patina_core::browse::{Browser, SettingsInfo, Startup};
+    use patina_core::config::Config;
+    use patina_core::remote::{RemoteService, ServerState};
+    use patina_core::secrets::Secrets;
+    let _t = turn();
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("lib.db");
+    let config = dir.path().join("config.toml");
+    std::fs::write(&config, "# rename test\n").unwrap();
+    let lib = Library::open(&db).unwrap();
+    let roots = Roots {
+        cache: dir.path().join("cache"),
+        offline: dir.path().join("offline"),
+        podcasts: dir.path().join("podcasts"),
+    };
+    let cache = CacheService::start_at(&db, CacheConfig::default(), Vec::new(), roots).unwrap();
+    let secrets = Arc::new(Secrets::with(None, dir.path().join("secrets.toml")));
+    let mut b = Browser::new(Startup {
+        player: player(),
+        lib: Some(lib),
+        service: None,
+        pod: None,
+        remote: Some(RemoteService::start(&db, Vec::new(), secrets)),
+        cache: Some(cache),
+        mixes: None,
+        level: None,
+        scrobble: None,
+        listenbrainz: None,
+        config: Config::default(),
+        settings_info: SettingsInfo {
+            config_path: config,
+            db_path: db.clone(),
+            ..Default::default()
+        },
+    });
+    let synced = |b: &mut Browser, name: &str| {
+        wait_for(20, || {
+            b.poll();
+            b.servers
+                .iter()
+                .any(|s| s.name == name && s.state == ServerState::Ready && s.last_sync.is_some())
+        })
+    };
+    b.add_server("PinOld", &srv.url, "user", "pw");
+    assert!(synced(&mut b, "PinOld"));
+    let albums = b.lib.as_ref().unwrap().albums(Default::default()).unwrap();
+    let key = albums
+        .into_iter()
+        .find(|a| a.name == "Loveless")
+        .unwrap()
+        .key;
+    b.cache
+        .as_ref()
+        .unwrap()
+        .pin(Pin::new(PinKind::Album, key, "Loveless"));
+    let kept = |b: &mut Browser| {
+        b.poll();
+        b.cache_status.offline_files
+    };
+    assert!(wait_for(10, || kept(&mut b) == 2));
+    let streams = srv.state.lock().unwrap().streams.len();
+
+    b.edit_server("PinOld", "PinNew", &srv.url, "user", None);
+    let end = Instant::now() + Duration::from_secs(20);
+    while !b
+        .servers
+        .iter()
+        .any(|s| s.name == "PinNew" && s.state == ServerState::Ready && s.last_sync.is_some())
+    {
+        assert_eq!(kept(&mut b), 2, "none of it goes on the way");
+        assert!(Instant::now() < end, "{:?}", b.servers);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(kept(&mut b), 2);
+    let st = b.cache.as_ref().unwrap().status();
+    assert_eq!((st.pins[0].songs, st.pins[0].stored), (2, 2));
+    assert_eq!(
+        srv.state.lock().unwrap().streams.len(),
+        streams,
+        "nothing downloaded again"
+    );
+    b.player.send(Command::Quit);
 }
 
 #[test]

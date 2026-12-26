@@ -233,14 +233,18 @@ impl Worker {
         let jk = JobKey::Song(key.clone());
         self.failed.remove(&jk);
         self.paused.remove(&jk);
-        if let Some(s) = self.shared.index.read_locked().get(&key)
-            && s.file.is_file()
-        {
-            self.play_open = false;
-            return Ok(PlayStart::Stored {
-                path: s.file.clone(),
-                original: s.original,
-            });
+        let kept = self.shared.index.read_locked().get(&key).cloned();
+        if let Some(s) = kept {
+            if s.file.is_file() {
+                self.play_open = false;
+                return Ok(PlayStart::Stored {
+                    path: s.file,
+                    original: s.original,
+                });
+            }
+            // Deleted behind our back. As long as it counts as kept, its
+            // download isn't wanted and would be stopped again.
+            self.forget(&key);
         }
         let running = self.active.as_ref().is_some_and(|a| a.key == jk);
         if !running {
@@ -329,7 +333,9 @@ impl Worker {
                 }
             }
             Err(e) => {
-                if let JobKey::Song(s) = &key {
+                if let JobKey::Song(s) = &key
+                    && !a.progress.disk_failed()
+                {
                     self.emit(CacheEvent::ServerTrouble(s.server.clone()));
                 }
                 let label = a.label.clone();
