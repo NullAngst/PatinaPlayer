@@ -39,15 +39,19 @@ impl State {
             sheet_item("play", "Play", icons.get_play()),
             sheet_item("playlist", "Playlist", icons.get_playlists()),
         ];
-        let items = vec![
-            sheet_item("select", if q.marked { "Unselect" } else { "Select" }, ""),
-            sheet_item("up", "Move up", ""),
-            sheet_item("down", "Move down", ""),
+        let select = if q.marked { "Unselect" } else { "Select" };
+        let mut items = vec![sheet_item("select", select, "")];
+        // The song playing stays on top in Up next.
+        if self.classic() || !q.playing {
+            items.push(sheet_item("up", "Move up", ""));
+            items.push(sheet_item("down", "Move down", ""));
+        }
+        items.extend([
             sheet_item("go-album", "Go to album", ""),
             sheet_item("go-artist", "Go to artist", ""),
             sheet_item("info", "View info", ""),
             danger_item("remove", "Remove from the queue"),
-        ];
+        ]);
         self.sheet_for = Some(SheetFor::Queue(i));
         show_sheet(ui, &q.title, &q.sub, quick, items, -1);
     }

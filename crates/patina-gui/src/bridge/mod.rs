@@ -84,6 +84,7 @@ mod source_menu;
 mod sources;
 mod tag_form;
 mod tick;
+mod up_next;
 mod view;
 mod visualizer;
 mod volume;
@@ -266,6 +267,7 @@ pub struct State {
     /// The parts of it either side of the song playing.
     queue_before: Rc<QueuePart>,
     queue_after: Rc<QueuePart>,
+    queue_up_next: Rc<QueuePart>,
     mini: Mini,
     crumbs: Rc<VecModel<SharedString>>,
     columns: Rc<VecModel<SharedString>>,
@@ -563,6 +565,7 @@ impl State {
             source_at: Vec::new(),
             queue_before: QueuePart::new(queue.clone(), true),
             queue_after: QueuePart::new(queue.clone(), false),
+            queue_up_next: QueuePart::new(queue.clone(), false),
             queue,
             mini: Mini::default(),
             crumbs: Rc::new(VecModel::default()),

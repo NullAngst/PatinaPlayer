@@ -17,7 +17,7 @@ impl State {
                     let n = self.b.player.queue().len();
                     if n > 0 {
                         self.b.clear_queue_marks();
-                        self.b.toggle_queue_mark(0);
+                        self.b.toggle_queue_mark(self.queue_from());
                         self.b.mark_queue_range(n - 1);
                     }
                 }
@@ -67,7 +67,7 @@ impl State {
     pub(super) fn queue_drag(&mut self, ui: &AppWindow, from: usize, to: usize) {
         self.queue_lifted = None;
         let n = self.b.player.queue().len();
-        let to = to.min(n.saturating_sub(1));
+        let to = self.queue_slot(from, to).min(n.saturating_sub(1));
         self.b.move_queue_to(from, to);
         self.queue_sel = to;
         self.follow = false;

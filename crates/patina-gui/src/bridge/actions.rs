@@ -14,7 +14,9 @@ impl State {
             if n == 0 {
                 return;
             }
-            self.queue_sel = (self.queue_sel as isize + delta).clamp(0, n as isize - 1) as usize;
+            let first = self.queue_from().min(n - 1) as isize;
+            self.queue_sel =
+                (self.queue_sel as isize + delta).clamp(first, n as isize - 1) as usize;
             self.follow = false;
             ui.set_queue_sel(self.queue_sel as i32);
             ui.invoke_scroll_to(self.queue_sel as i32);

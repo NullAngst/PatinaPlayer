@@ -31,8 +31,10 @@ impl State {
     /// Player, or a few of those.
     pub(super) fn queue_ranges(&self, ui: &AppWindow, n: usize) -> Vec<Range<usize>> {
         let mut v = Vec::new();
-        if ui.get_layout() == 2 {
+        if ui.get_layout() == 2 && self.classic() {
             v.push(window(ui.get_qlist_first(), ui.get_qlist_count(), 10, n));
+        } else if ui.get_layout() == 2 {
+            v.extend(self.up_next_range(ui).filter(|r| r.end <= n));
         }
         if ui.get_queue_panel() {
             v.push(window(ui.get_panel_first(), ui.get_panel_count(), 10, n));

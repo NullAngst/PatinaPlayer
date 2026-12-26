@@ -99,7 +99,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
-3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.2.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
+3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.3.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
 4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
@@ -225,7 +225,7 @@ What's in it, view by view. If you just want to play music, skip this. You'll fi
   - To keep it above other windows on Plasma, right-click its title bar: More Actions, Keep Above Others. On Wayland an app can't ask for that itself.
 - **The waveform** in the Mini Player is the song's own shape, and you seek on it. It's worked out once per song, for the one playing and the next three, in well under a second each on a desktop, and kept. A server song gets one once it's downloaded. Radio never does.
 - **Lyrics** come from the song's tags, an `.lrc` file next to it, its server, then LRCLIB if you've turned that on. Synced ones follow the song, with the line playing in the middle, larger, and the others dimmed (Settings, Lyrics turns that off). They're only looked up while the panel is open.
-- **Lyrics, Info and the Queue** share one panel at the right in Classic. Open more than one and they become tabs, so they never squeeze the list between them. In Library they're the Up next and Lyrics tabs, and the Record Wall has a button for each.
+- **Lyrics, Info and the Queue** share one panel at the right in Classic. Open more than one and they become tabs, so they never squeeze the list between them. In Library they're the Up next and Lyrics tabs, and the Record Wall has a button for each. Up next has the song playing on top and what follows it, and Classic's Queue has the whole queue, played songs too.
 
 ### What you've listened to
 

@@ -349,6 +349,14 @@ export component AppWindow inherits Window {
     in-out property <length> panel-scroll;
     out property <int> panel-first: floor(-panel-scroll / 54px);
     out property <int> panel-count: ceil(root.height / 54px) + 1;
+    // Up next, in the layouts other than Classic: the queue from the song
+    // playing on. The rest here goes by places in the whole queue.
+    in property <[QueueRow]> queue-up-next;
+    in property <int> queue-from;
+    in property <string> up-next-summary;
+    property <int> queue-top: root.classic ? 0 : root.queue-from;
+    // It opens with the song playing in sight.
+    changed layout => { if root.layout == 2 && !root.classic { qlist.content-y = 0; } }
     in property <int> queue-sel: -1;
     in property <int> queue-current: -1;
     in property <string> queue-summary;
@@ -766,10 +774,10 @@ export component AppWindow inherits Window {
                 root.wall ? WallPlan.at(index, grid.cols).size * grid.cell : grid.cell + Ui.tile-text);
         }
         if layout == 2 {
-            if index * 52px < qlist.content-y * -1 {
-                qlist.content-y = -index * 52px;
-            } else if (index + 1) * 52px > -qlist.content-y + qlist.visible-height {
-                qlist.content-y = -((index + 1) * 52px - qlist.visible-height);
+            if (index - root.queue-top) * 52px < qlist.content-y * -1 {
+                qlist.content-y = -(index - root.queue-top) * 52px;
+            } else if (index - root.queue-top + 1) * 52px > -qlist.content-y + qlist.visible-height {
+                qlist.content-y = -((index - root.queue-top + 1) * 52px - qlist.visible-height);
             }
         }
     }
@@ -1101,7 +1109,7 @@ export component AppWindow inherits Window {
                         padding-bottom: 6px;
                         RoomTitle {
                             title: root.layout == 2 ? "Up next" : root.view-title;
-                            sub: root.layout == 2 ? root.queue-summary : root.view-sub;
+                            sub: root.layout == 2 ? root.up-next-summary : root.view-sub;
                             up: root.up-to;
                             words: root.words;
                             show-words: root.at-word && !root.wall;
@@ -1751,23 +1759,26 @@ export component AppWindow inherits Window {
                                 vertical-stretch: 1;
                                 // In a holder, as the list's rows are: the
                                 // last one leaves room for the selection bar.
-                                for q[i] in root.queue: Rectangle {
-                                    height: qrow.height + (i == root.queue.length - 1 ? root.sel-gap : 0px);
+                                for q[i] in root.classic ? root.queue : root.queue-up-next: Rectangle {
+                                    property <int> at: root.queue-top + i;
+                                    height: qrow.height + (self.at == root.queue.length - 1 ? root.sel-gap : 0px);
                                     z: qrow.dragging ? 10 : 0;
                                 qrow := QueueLine {
                                     y: 0px;
                                     q: q;
-                                    n: i + 1;
-                                    selected: i == root.queue-sel;
+                                    // The one playing isn't counted in Up next.
+                                    n: root.classic || root.queue-current < 0 ? i + 1 : i;
+                                    up-next: !root.classic;
+                                    selected: parent.at == root.queue-sel;
                                     marking: root.queue-marking;
                                     moving: root.queue-lifted >= 0;
-                                    lifted: i == root.queue-lifted;
-                                    select => { root.queue-select(i); keys.focus(); }
-                                    activate => { root.queue-activate(i); }
-                                    act(a) => { root.queue-act(i, a); }
-                                    sheet => { root.queue-select(i); root.sheet-queue(i); }
-                                    mark(range) => { root.queue-mark(i, range); keys.focus(); }
-                                    drag-to(d) => { if d != 0 { root.queue-drag(i, i + d); } keys.focus(); }
+                                    lifted: parent.at == root.queue-lifted;
+                                    select => { root.queue-select(parent.at); keys.focus(); }
+                                    activate => { root.queue-activate(parent.at); }
+                                    act(a) => { root.queue-act(parent.at, a); }
+                                    sheet => { root.queue-select(parent.at); root.sheet-queue(parent.at); }
+                                    mark(range) => { root.queue-mark(parent.at, range); keys.focus(); }
+                                    drag-to(d) => { if d != 0 { root.queue-drag(parent.at, parent.at + d); } keys.focus(); }
                                 }
                                 }
                             }

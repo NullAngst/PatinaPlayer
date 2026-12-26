@@ -43,6 +43,7 @@ pub fn install(
         ui.set_queue(ModelRc::from(s.queue.clone()));
         ui.set_queue_before(ModelRc::from(s.queue_before.clone()));
         ui.set_queue_after(ModelRc::from(s.queue_after.clone()));
+        ui.set_queue_up_next(ModelRc::from(s.queue_up_next.clone()));
         ui.set_wave_bars(s.mini.bars());
         ui.set_crumbs(ModelRc::from(s.crumbs.clone()));
         ui.set_columns(ModelRc::from(s.columns.clone()));

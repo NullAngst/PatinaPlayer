@@ -2,6 +2,15 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.26 - v5.3.0 - Up next shows what is next
+
+* Changed Up next in the Library and Record Wall layouts to work like the one in the Mini Player. The song playing is on top, what comes after it is below, and a song leaves the list once it has played. Back still goes to it, and Back To in the Mini Player still lists what played. Classic's Queue shows the whole queue as before.
+* Changed the line under Up next to count what's still to come, and how long that takes.
+* Added how long each song is to Up next.
+* Changed picking and moving songs in Up next to stay within what it shows. Nothing can be moved above the song playing, and Pick all leaves out what has played.
+
+Why: Up next kept everything that had played, so on a long album you had to scroll past it all to find the next song. The Mini Player got it right already.
+
 ## 2026.12.26 - v5.2.0 - Streaming that survives bad Wi-Fi, and a bug hunt through the whole player
 
 * Fixed streaming to the device that controls a player, which made the remote control flaky. A few seconds of bad Wi-Fi were enough for the player to give up on that device and take the sound back, and it never returned. It waits longer than the other one tries now, goes on where it was, and gives the sound back if the device returns within two minutes. Update both devices to get all of it. One on 5.1.0 still works with this one.

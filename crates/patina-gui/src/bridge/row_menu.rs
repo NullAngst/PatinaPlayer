@@ -231,8 +231,8 @@ impl State {
                 self.b.play_queue_position(i);
                 self.follow = true;
             }
-            "up" => self.queue_sel = self.b.move_queue_position(i, -1),
-            "down" => self.queue_sel = self.b.move_queue_position(i, 1),
+            "up" => self.queue_drag(ui, i, i.saturating_sub(1)),
+            "down" => self.queue_drag(ui, i, i + 1),
             "remove" => self.b.remove_queue_selection(i),
             "playlist" => {
                 let paths = self.b.queue_selection_paths(i);
