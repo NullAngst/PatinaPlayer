@@ -48,6 +48,10 @@ From any of them, Ctrl+M opens the Mini Player, which fits whatever size you dra
 
 ![The Mini Player, with the cover, the song's waveform and its lyrics](assets/screenshots/mini-player.webp)
 
+It has a second look, Minimal, for when all of that is too much: one color from the cover, and big buttons. Pick it in Settings, Appearance, Mini Player.
+
+![The Minimal Mini Player with three covers, each in its own color](assets/screenshots/mini-minimal.webp)
+
 ## What it can do
 
 - Play about anything: FLAC, MP3, AAC, Opus, ALAC, Vorbis, WAV, APE, WavPack and whatever else FFmpeg reads.
@@ -223,7 +227,8 @@ What's in it, view by view. If you just want to play music, skip this. You'll fi
   - A strip, down to 260 by 104, is just the cover, the song, its buttons and a line for how far it is.
   - In Classic, a window under 600 wide goes to it by itself while Now Playing is open, and back when it's wide again.
   - To keep it above other windows on Plasma, right-click its title bar: More Actions, Keep Above Others. On Wayland an app can't ask for that itself.
-- **The waveform** in the Mini Player is the song's own shape, and you seek on it. It's worked out once per song, for the one playing and the next three, in well under a second each on a desktop, and kept. A server song gets one once it's downloaded. Radio never does.
+- **Its Minimal look** (Settings, Appearance, Mini Player) has the cover, the song, a plain seek bar and big buttons, all in one color from the cover. The round button beside the title puts the lyrics where the cover is, and the list button at the bottom does that with the queue; press it again for the cover. Rating, the album and the artist are behind the three dots. Where there's no room for a volume bar, it's behind the speaker. A phone always has it there, next to the volume keys it already has. It's black in the OLED theme, light in the light ones and pink in the Kawaii ones. A device keeps its own choice while it controls another player.
+- **The waveform** in the Mini Player is the song's own shape, and you seek on it. It's worked out once per song, for the one playing and the next three, in well under a second each on a desktop, and kept. A server song gets one once it's downloaded. Radio never does, and Minimal has none.
 - **Lyrics** come from the song's tags, an `.lrc` file next to it, its server, then LRCLIB if you've turned that on. Synced ones follow the song, with the line playing in the middle, larger, and the others dimmed (Settings, Lyrics turns that off). They're only looked up while the panel is open.
 - **Lyrics, Info and the Queue** share one panel at the right in Classic. Open more than one and they become tabs, so they never squeeze the list between them. In Library they're the Up next and Lyrics tabs, and the Record Wall has a button for each. Up next has the song playing on top and what follows it, and Classic's Queue has the whole queue, played songs too.
 
@@ -429,7 +434,7 @@ Run the whole app on another device from here: its library, playlists, radio, qu
 
 - To start, turn on Remote control in Settings, Remote control on the player to be controlled. On the other device, pick Control a device in the same place (Ctrl+R in the terminal app), choose the player or type its address, and enter the code the first one shows. Players are remembered with their code until you take them off the list with the x beside them. Both need the same version of remote control, and it says so if one has to be updated.
 - Control player on startup picks a remembered player to control as soon as the app starts. If it doesn't answer within 12 seconds, or you tap or press a key, the app stays on this device.
-- It comes up in the other device's theme and in your own layout, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
+- It comes up in the other device's theme and in your own layout and Mini Player, so a tablet on the wall stays a Record Wall while it runs the computer by the stereo.
 - While it lasts, the player says which device it's on, and so do most pages. **Stop controlling**, in the list of places, brings back this device's own. In Classic it's **Exit remote control** at the bottom of the sidebar, and Ctrl+X in the terminal app.
 - What this device was playing goes on meanwhile, unless Pause when controlling another player is on or you play the other one here. Each of the two has its own volume slider.
 - **This device's own sound**, behind the remote button (the last row of Ctrl+T in the terminal app, outputs only), is where this device's own music goes while you control another: one of its outputs, or a device to play on. Everything else in the window is the other player's.
@@ -582,6 +587,7 @@ crossfade_ms = 0         # 0 to 12000
 
 [appearance]
 layout = "library"       # library, record-wall or classic
+mini_player = "normal"   # normal or minimal: how the Mini Player looks
 theme = "runout"         # runout, system, light, dark, oled, kawaii-light or kawaii-dark
 sidebar_landscape = "auto"   # auto, expanded or folded
 sidebar_portrait = "auto"
@@ -751,7 +757,6 @@ On Android all of it lives in the app's private storage.
 - A file that moved to another disk is known by its size, length and tags. If another program changed its tags before the next scan, it counts as a new song.
 - The iPod sync covers what libgpod covers: iPod classic, the older nanos (up to the 5th generation), minis, and shuffles up to the 2nd generation. The 6th and 7th generation nanos and the iPod touch don't work. It's desktop only. Play counts and ratings made on the iPod don't come back.
 - In the terminal app, smart playlists are typed rules, not a form of drop-downs. The dialog checks them as you type and the examples are one click away, but it's still a small language to learn. The window's rows go one group deep; anything deeper is text there too.
-- FFmpeg doesn't check certificates on HTTPS radio and podcast streams. Server, Last.fm and lyrics calls go through the app's own HTTP client, which does.
 - Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. Another PatinaPlayer, one controlling this one included, hears a pause, a skip and the volume within half a second or so, but the EQ up to four seconds later. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
 - The TV app and the Docker version are new in 5.1.0. The TV app has run on a computer, not yet on a real TV box, and the Docker version hasn't been tried with a real sound card yet.
 - Playing on another PatinaPlayer sends 16-bit 48 kHz stereo, whatever the file is, so it's never bit-perfect.

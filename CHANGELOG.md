@@ -2,14 +2,60 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
-## 2026.12.26 - v5.3.0 - Up next shows what is next
+## 2026.12.26 - v5.3.0 - A Minimal Mini Player, and the whole app gone through
 
+* Added Mini Player in Settings, under Appearance, with Normal and Minimal. Normal is the one you know. Minimal is one flat color taken from the cover, a big cover and a few big buttons, with the queue and the lyrics a tap away in place of the cover. The remote button and the rest are along the bottom. On a phone and in a small window it's what Now Playing looks like too.
+* Added the length of each song to Up next.
 * Changed Up next in the Library and Record Wall layouts to work like the one in the Mini Player. The song playing is on top, what comes after it is below, and a song leaves the list once it has played. Back still goes to it, and Back To in the Mini Player still lists what played. Classic's Queue shows the whole queue as before.
 * Changed the line under Up next to count what's still to come, and how long that takes.
-* Added how long each song is to Up next.
 * Changed picking and moving songs in Up next to stay within what it shows. Nothing can be moved above the song playing, and Pick all leaves out what has played.
+* Changed what somebody who controls your player can do with your logins. They can't have a saved server password or a ListenBrainz token sent to an address of their own any more. Pairing works as it did, and so does everything on 5.1.0 and 5.2.0.
+* Changed the address of the sound sent to a Chromecast or a DLNA device to one nobody else on the network can guess.
+* Changed unsubscribing from a podcast to delete its downloads, which nothing listed any more.
+* Changed plays and hearts for a server's songs to wait while the server is away, and go to it when it's back.
+* Changed covers on high resolution screens to be sharp.
+* Changed the terminal app's help to scroll, and `h` and `l` to step a value in Settings, the EQ and the amp. `l` gave a heart to the song playing there.
+* Fixed a server's login going along when the server sent the app on to another address.
+* Fixed HTTPS streams playing without a look at the server's certificate in builds with FFmpeg older than 9.
+* Fixed web pages being able to use up a computer's tries at pairing with a player.
+* Fixed adding the same server twice, which could keep the app from starting again.
+* Fixed a new password for a server not being used, Plex that couldn't be signed in to again, and one refused login parking a server until the next start.
+* Fixed a damaged podcast feed crashing the app at every start.
+* Fixed broken or hostile answers from a server, a podcast or a device filling up the memory.
+* Fixed servers with big libraries that could be listed without end, or lose albums when they changed during a sync.
+* Fixed songs kept from a server after half a conversion, which stayed broken for good, and songs replaced on the server that went on playing the old file.
+* Fixed a song from a server ending early after one dropped connection, or when the disk filled up.
+* Fixed changes to a server playlist undoing what somebody else had changed in it.
+* Fixed radio stations that don't answer holding up everything you play next.
+* Fixed podcast episodes marked as played too early, two episodes sharing one file, and episode downloads forgotten when you quit.
+* Fixed scans stopping at a file with old or damaged tags, and a song with a damaged Opus header taking the library down.
+* Fixed a drive that's unplugged during a scan emptying its part of the library.
+* Fixed the window freezing while a playlist is imported into a big library, and the processor kept busy when thousands of files change at once.
+* Fixed playlist changes that lost songs added elsewhere in the meantime, and M3U files with accents or `..` in them that didn't find their songs.
+* Fixed tags on songs with long file names, which couldn't be saved.
+* Fixed picking another bit-perfect device, which did nothing until the next song with another format.
+* Fixed losing your place in a song when the sound card is taken or switched off. It's paused where it was, and Play tries again.
+* Fixed bit-perfect playing leaving the sound card's own volume turned down after you quit.
+* Fixed Play next and Shuffle going by the old song while a new one was still opening.
+* Fixed the end of the last song being cut off on Android, and a USB DAC that stayed taken after a long pause.
+* Fixed a device you play on that goes away sending the song back to its start.
+* Fixed a TV or player that never fetches the music, or whose sound card doesn't work, showing as playing in silence. It says so now.
+* Fixed PatinaPlayer stopping somebody else's music on a DLNA device.
+* Fixed the sound not coming back to a device that controls a player when it was out of reach for a while.
+* Fixed other sounds on an Android phone stopping music that plays on a TV.
+* Fixed two devices of the same name, where only one could be picked.
+* Fixed menus and pickers acting on another song when the list moved under them.
+* Fixed dragging a song in a playlist in Library and Record Wall, which put it a row or more off.
+* Fixed keys acting on a list hidden behind the lyrics or a menu, and doing nothing after you picked a rating.
+* Fixed the arrow keys moving the selection out of view in Settings, the EQ and the amp.
+* Fixed covers flickering on the Record Wall at 4K, and an album's songs being out of reach with a phone on its side.
+* Fixed an empty space above every page on a phone while you control another player.
+* Fixed windows and boxes that didn't fit a low or narrow window, such as the smart playlist editor.
+* Fixed black menus and scroll bars you couldn't see in the light themes, and text that was too faint to read.
+* Fixed the colors flashing back to the theme's for a moment between two songs.
+* Fixed the wrong question when you turn on a server's own scrobbling. It asked about bit-perfect.
 
-Why: Up next kept everything that had played, so on a long album you had to scroll past it all to find the next song. The Mini Player got it right already.
+Why: This version is meant to stay for a while, so every part of the app was read and tried again before it: how it plays, scans and streams, how it talks to servers and to other players, and every page of it. Most of what came up only happens when something goes wrong, like a drive that's pulled out or a server that drops off. Those are the times a music player should just carry on. Minimal is there because the Mini Player has a lot on it, and sometimes all you want is the cover and a big pause button.
 
 ## 2026.12.26 - v5.2.0 - Streaming that survives bad Wi-Fi, and a bug hunt through the whole player
 
