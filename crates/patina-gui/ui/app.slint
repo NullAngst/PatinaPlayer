@@ -497,6 +497,8 @@ export component AppWindow inherits Window {
     in property <bool> mini-flat;
     in-out property <bool> mini-list;
     property <bool> mini-volume;
+    // It's small enough to be the strip, which has no list.
+    property <bool> mini-strip;
     public function mini-open() {
         root.np-open = true;
         root.mini = true;
@@ -542,6 +544,8 @@ export component AppWindow inherits Window {
     // up only while it's asked for.
     public function mini-key(tab: int) {
         if root.mini-flat {
+            // A station has no lyrics to show in the cover's place.
+            if root.mini-strip || (tab == 2 && root.live && !root.mini-lyrics) { return; }
             root.mini-list = !(root.mini-list && root.mini-tab == tab);
             root.mini-tab = tab;
         } else {
@@ -552,7 +556,7 @@ export component AppWindow inherits Window {
     out property <int> wave-columns: root.mini-view ? root.mini-columns : (root.classic ? 0 : root.room-columns);
     property <int> room-columns;
     // A cover the visualizer can be drawn over is on screen.
-    out property <bool> cover-shown: root.np-open || root.beside;
+    out property <bool> cover-shown: (root.np-open || root.beside) && !(root.mini-flat && root.mini-listing);
     // The player's own words (the format, the album) are on screen.
     out property <bool> song-shown: root.mini-view || !root.classic;
     in property <[float]> wave-bars;
@@ -2437,10 +2441,12 @@ export component AppWindow inherits Window {
             wave: root.wave-bars;
             init => {
                 root.mini-lists = self.listing;
+                root.mini-strip = self.beside;
                 root.mini-row = self.row-h;
                 root.mini-columns = self.wave-columns;
             }
             changed listing => { root.mini-lists = self.listing; }
+            changed beside => { root.mini-strip = self.beside; }
             changed row-h => { root.mini-row = self.row-h; }
             changed wave-columns => { root.mini-columns = self.wave-columns; }
             blur: root.np-blur;
@@ -2755,7 +2761,10 @@ export component AppWindow inherits Window {
             property <length> undo-w: root.toast-undo ? 76px : 0px;
             x: parent.width - self.width - 24px;
             // Over the bar for picked rows, not on its buttons.
-            y: root.mini-view ? max(4px, parent.height - self.height - 16px)
+            // The Minimal look's own buttons are down there: over its cover
+            // then.
+            y: root.mini-view && root.mini-flat && !root.mini-strip ? 16px
+                : root.mini-view ? max(4px, parent.height - self.height - 16px)
                 : parent.height - root.bar-h - self.height - (root.sel-gap > 0px && !root.np-open ? root.sel-gap - 12px : 16px);
             width: min(tt.preferred-width + 36px + self.undo-w, 560px, keys.width - 48px);
             height: max(tt.preferred-height + 20px, root.toast-undo ? 44px : 0px);

@@ -20,6 +20,9 @@ export component QueueMenu inherits Rectangle {
     callback opened;
     public function open(x: length, y: length) { root.opened(); cma.show({ x: x, y: y }); }
     cma := ContextMenuArea {
+        // Opened with open() alone. Left on, it would take the right press
+        // for itself before the line sees it.
+        enabled: false;
         Menu {
             if root.title != "": MenuItem { title: root.title; enabled: false; }
             if root.sub != "": MenuItem { title: root.sub; enabled: false; }

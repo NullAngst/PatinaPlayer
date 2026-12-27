@@ -67,6 +67,16 @@ impl State {
         if key == self.blur_key && flags == self.look_flags && poster == self.poster {
             return;
         }
+        // The next song's cover isn't read yet: the last one's colors stay
+        // until it is, or the whole window would flash the theme's between
+        // every two songs.
+        let loading = !has
+            && self
+                .playing_path()
+                .is_some_and(|p| self.art.loading(&Req::Track(p), LARGE));
+        if loading && self.blur_key.is_some() && flags == self.look_flags && poster == self.poster {
+            return;
+        }
         self.blur_key = key;
         self.look_flags = flags;
         self.poster = poster;
@@ -118,13 +128,13 @@ impl State {
             ui.global::<P>().set_cover(p);
             ui.global::<P>().set_from_cover(true);
         }
+        ui.global::<P>().set_one_color(flat);
         if flat {
             use mini_colors::Seed;
             // The pastel themes keep their pink here too.
             let seed = match &art {
                 _ if theme.is_kawaii() => Seed::Strong(theirs.verdigris),
-                Some(a) => accent_of(a, true)
-                    .map_or(Seed::Faint(theirs.verdigris), |(c, _)| Seed::Strong(c)),
+                Some(a) => hue_of(a).map_or(Seed::Faint(theirs.verdigris), Seed::Strong),
                 None => Seed::Strong(theirs.verdigris),
             };
             let f = mini_colors::flat(&theirs, seed);

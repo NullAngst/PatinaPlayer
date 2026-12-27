@@ -124,6 +124,7 @@ export component MinimalPlayer inherits Rectangle {
     // The lists, in the cover's place.
     in-out property <bool> list-open;
     in-out property <int> tab: 1;
+    property <bool> lyrics-up: root.list-open && root.tab == 2;
     in property <[QueueRow]> before;
     in property <[QueueRow]> after;
     in property <string> summary;
@@ -153,16 +154,16 @@ export component MinimalPlayer inherits Rectangle {
     callback queue-clear;
 
     // ----- What fits -----
-    property <bool> big: root.height >= (root.across ? 520px : 700px);
+    property <bool> big: root.across ? root.height >= 520px && root.width >= 720px : root.height >= 700px;
     property <length> pad: root.big ? 24px : 16px;
     property <length> gap: root.across ? root.pad * 1.75 : 18px;
     // The controls' width.
-    property <length> cw: root.across ? min((root.width - 2 * root.pad - root.gap) / 2, root.width >= 1500px ? 540px : 460px) : min(root.width - 2 * root.pad, 520px);
+    property <length> cw: root.across ? min((root.width - 2 * root.pad - root.gap) / 2, root.width >= 1500px ? 540px : 460px) : min(root.width - 2 * root.pad, root.height >= 1000px ? 600px : 520px);
     // The controls' rows, each with the room over it.
     property <length> remote-h: root.remote-name != "" ? 20px : 0px;
     property <length> title-h: (root.big ? 62px : 48px) + root.remote-h;
     property <length> seek-h: root.big ? 36px : 30px;
-    property <length> times-h: 24px;
+    property <length> times-h: Ui.touch ? 28px : 24px;
     property <length> play-h: root.big ? 76px : 54px;
     property <length> tray-h: root.big ? 60px : 46px;
     property <length> icons-h: Ui.touch ? 44px : 38px;
@@ -177,7 +178,7 @@ export component MinimalPlayer inherits Rectangle {
     property <length> rest: root.free - (root.loud ? root.volume-h : 0px);
     // What the cover leaves goes between the rows as well, up to a point.
     property <length> side: max(0px, root.across ? min(root.width - 2 * root.pad - root.gap - root.cw, root.height - 2 * root.pad, 860px)
-        : min(root.width - 2 * root.pad, root.rest - root.gap, 640px));
+        : min(root.cw, root.rest - root.gap));
     property <length> air: clamp((root.rest - (root.across ? 0px : root.side + root.gap)) / 5, 0px, 22px);
     property <length> block-h: root.least + (root.loud ? root.volume-h : 0px) + 2 * root.air;
     property <length> block-x: root.across ? (root.width + root.side + root.gap - root.cw) / 2 : (root.width - root.cw) / 2;
@@ -224,6 +225,7 @@ export component MinimalPlayer inherits Rectangle {
         lyrics-current: root.lyrics-current;
         lyrics-synced: root.lyrics-synced;
         lyrics-center: root.lyrics-center;
+        dim: 1;
         scroll <=> root.list-scroll;
         activate(i) => { root.play-entry(root.tab == 0 ? -1 - i : 1 + i); }
         menu-opened(i) => { root.entry-menu(root.tab == 0 ? -1 - i : 1 + i); }
@@ -253,22 +255,22 @@ export component MinimalPlayer inherits Rectangle {
                     font-weight: P.kawaii ? 900 : 700;
                     color: root.song.has-track ? P.text : P.muted;
                 }
-                Line {
+                if root.c.status != "" || root.song.artist != "": Line {
                     text: root.c.status != "" ? root.c.status : root.song.artist;
                     font-size: root.big ? 16.5px : 14px;
                     color: root.c.status != "" ? P.copper : P.muted;
                 }
             }
-            RoundButton {
-                property <bool> up: root.list-open && root.tab == 2;
+            // A station has none to show.
+            if !root.song.live || root.lyrics-up: RoundButton {
                 y: root.remote-h + (parent.height - root.remote-h - self.height) / 2;
                 width: root.big ? 48px : 40px;
                 height: self.width;
                 icon: Icons.lyrics;
-                tip: self.up ? "Hide the lyrics" : "Lyrics";
-                active: self.up;
+                tip: root.lyrics-up ? "Hide the lyrics" : "Lyrics";
+                active: root.lyrics-up;
                 clicked => {
-                    root.list-open = !self.up;
+                    root.list-open = !root.lyrics-up;
                     root.tab = 2;
                 }
             }
@@ -523,7 +525,7 @@ export component MinimalPlayer inherits Rectangle {
         x: root.block-x;
         y: root.block-y + root.block-h - root.icons-h - self.height - 8px;
         width: root.cw;
-        height: root.remote-name != "" ? 100px : 58px;
+        height: root.remote-name != "" ? 84px : 58px;
         border-radius: min(29px, self.height / 2);
         background: P.surface;
         drop-shadow-blur: 14px;
@@ -531,7 +533,7 @@ export component MinimalPlayer inherits Rectangle {
         drop-shadow-color: P.shadow;
         TouchArea {}
         VerticalLayout {
-            padding: 8px;
+            padding: root.remote-name != "" ? 8px : 12px;
             padding-left: 14px;
             padding-right: 22px;
             MiniVolume {

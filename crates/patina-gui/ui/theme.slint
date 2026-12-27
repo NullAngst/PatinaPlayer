@@ -77,7 +77,9 @@ export global P {
     out property <color> copper-dim: c.copper-dim;
     // Controlling another player: orange in every theme, so it stands out
     // the same way whatever the rest looks like.
-    out property <color> remote: light ? #c2560c : #f5923e;
+    out property <color> remote: one-color ? c.copper : (light ? #c2560c : #f5923e);
+    // The Minimal Mini Player is up, on a ground the orange isn't made for.
+    in property <bool> one-color;
     out property <color> wave: c.wave;
     out property <color> on-accent: c.on-accent;
     out property <color> playing-bg: c.playing-bg;

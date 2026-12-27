@@ -12,7 +12,8 @@ use crate::Palette;
 /// The most color grounds and text take, and the buttons: how far apart
 /// the red, green and blue of it are at most. Greens and teals are
 /// glaring without it where a violet as light is pale.
-const GROUNDS: f32 = 0.17;
+const DARK_GROUNDS: f32 = 0.27;
+const PALE_GROUNDS: f32 = 0.17;
 const BUTTONS: f32 = 0.38;
 
 /// How far round the color wheel the play button is from the rest.
@@ -56,7 +57,8 @@ pub(super) fn flat(own: &Palette, seed: Seed) -> Flat {
     } else {
         second
     };
-    let of = |sat: f32, tone: f32| toned(hue, sat * strong, tone, GROUNDS);
+    let most = if pale { PALE_GROUNDS } else { DARK_GROUNDS };
+    let of = |sat: f32, tone: f32| toned(hue, sat * strong, tone, most);
     let button = |hue: f32, sat: f32, tone: f32| toned(hue, sat * strong, tone, BUTTONS);
     let warm = |tone: f32| toned(WARM, 0.8, tone, BUTTONS);
     if pale {
@@ -89,7 +91,7 @@ pub(super) fn flat(own: &Palette, seed: Seed) -> Flat {
         };
     }
     let black = light(own.bg) < 0.001;
-    let ground = |tone: f32, on_black: f32| of(0.42, if black { on_black } else { tone });
+    let ground = |tone: f32, on_black: f32| of(0.6, if black { on_black } else { tone });
     Flat {
         play: button(second, 0.7, 80.0),
         on_play: button(second, 0.6, 18.0),

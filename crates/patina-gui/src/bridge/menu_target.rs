@@ -57,7 +57,7 @@ fn find_again(was: usize, n: usize, same: impl Fn(&usize) -> bool) -> Option<usi
 
 /// The keyboard goes back to the window once the menu has closed. After a
 /// submenu Slint gives it to the menu that was over it, which is gone too.
-fn keys_back(ui: &AppWindow) {
+pub(super) fn keys_back(ui: &AppWindow) {
     let ui = ui.as_weak();
     slint::Timer::single_shot(Duration::ZERO, move || {
         // These have a field that takes it.

@@ -129,10 +129,11 @@ export component MiniPlayer inherits Rectangle {
     property <bool> under: !root.flat && !root.wide && !root.docked && root.height >= root.most + 2 * root.pad + 0.7 * root.cw + root.list-min;
     // No room for the album, the format and the stars.
     property <bool> lean: root.height < root.most + 2 * root.pad + 150px;
-    property <bool> beside: root.height < (root.flat ? root.flat-least : root.least + 2 * root.pad + 104px);
+    out property <bool> beside: root.height < (root.flat ? root.flat-least : root.least + 2 * root.pad + 104px);
     // The Minimal look side by side, and the height it needs either way.
     property <bool> flat-across: root.width >= 600px && root.width > root.height * 1.15;
-    property <length> flat-least: 308px + root.remote-h + (root.flat-across ? 0px : 126px);
+    // Upright it goes down to the least the rest of the window can be.
+    property <length> flat-least: root.flat-across ? 308px + root.remote-h : 420px;
     property <length> rows: root.lean ? root.least : root.most;
     property <length> side: min(root.cw, max(root.under ? 110px : 0px, root.height - root.rows - 2 * root.pad - (root.under ? root.list-want : 0px)));
     property <length> ph: root.under ? root.rows + root.side + 2 * root.pad : root.height;
@@ -161,7 +162,7 @@ export component MiniPlayer inherits Rectangle {
         y: 0px;
         width: root.pw;
         height: root.ph;
-        enabled: Ui.touch && !root.docked && !(root.flat && root.flat-list);
+        enabled: Ui.touch && !root.docked && !(root.flat && root.listing);
         handle-swipe-down: true;
         swiped => {
             if self.current-position.y - self.pressed-position.y > min(140px, root.height / 4) {

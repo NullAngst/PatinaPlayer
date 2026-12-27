@@ -123,7 +123,11 @@ pub fn install(
     on!(on_eq_point, |s, _u, i, x, g| s
         .eq_point(i as usize, x as f64, g as f64));
     on!(on_eq_chip, |s, u| s.go_to(&u, Section::Eq));
-    on!(on_np_rate, |s, _u, n| s.b.rate_playing(n.clamp(0, 5) as u8));
+    on!(on_np_rate, |s, u, n| {
+        s.b.rate_playing(n.clamp(0, 5) as u8);
+        // It can come from a menu inside a menu.
+        menu_target::keys_back(&u);
+    });
     on!(on_hero_rate, |s, _u, n| s.b.rate_level(n.clamp(0, 5) as u8));
     on!(on_hero_fav, |s, _u| s.b.toggle_favorite_level());
     on!(on_lyrics_clicked, |s, _u| s.toggle_lyrics());

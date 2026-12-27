@@ -319,7 +319,9 @@ export component ListRow inherits Rectangle {
     }
 
     cm := ContextMenuArea {
-        enabled: item.selectable && root.has-menu;
+        // The row opens it, and says so first. Left on, it would take the
+        // right press for itself before the row sees it.
+        enabled: false;
         Menu {
             // The whole title, when the row cuts it short.
             if root.title-cut && item.kind != 12: MenuItem { title: root.title-full; enabled: false; }
@@ -467,8 +469,6 @@ export component ListRow inherits Rectangle {
         }
         ta := TouchArea {
             mouse-cursor: item.selectable ? pointer : default;
-            // The TouchArea sees the press before the menu area does, so
-            // a right press opens the menu from here.
             pointer-event(e) => {
                 Ui.saw(e);
                 // A row with no menu: its cut title in a bubble instead.

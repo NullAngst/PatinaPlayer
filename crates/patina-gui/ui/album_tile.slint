@@ -136,6 +136,9 @@ export component AlbumTile inherits Rectangle {
         }
     }
     tcm := ContextMenuArea {
+        // The tile opens it, and says so first. Left on, it would take the
+        // right press for itself before the tile sees it.
+        enabled: false;
         Menu {
             // The whole name, when the tile cuts it short.
             if tile-title.preferred-width > tile-title.width + 0.5px: MenuItem { title: item.title; enabled: false; }

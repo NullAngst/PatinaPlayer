@@ -126,20 +126,51 @@ pub(super) fn accent_of(img: &slint::Image, dark: bool) -> Option<(slint::Color,
     Some((c, on))
 }
 
+/// A color of the cover's own hue, for the look that's in one color all
+/// over. Where nothing on it is vivid, the deep color of a dark cover does,
+/// or the wash of a pale one. None for one that's all greys.
+pub(super) fn hue_of(img: &slint::Image) -> Option<slint::Color> {
+    let buf = img.to_rgba8()?;
+    let rgba = image::RgbaImage::from_raw(buf.width(), buf.height(), buf.as_bytes().to_vec())?;
+    let small = image::imageops::resize(&rgba, 32, 32, image::imageops::FilterType::Triangle);
+    let pixels = || small.pixels().map(|p| [p[0], p[1], p[2]]);
+    let (h, s, _) = vivid_hsl(pixels()).or_else(|| deep_hsl(pixels()))?;
+    let [r, g, b] = hsl_to_rgb(h, s, 0.5);
+    Some(slint::Color::from_rgb_u8(r, g, b))
+}
+
 /// The hue most of a picture's vivid pixels share, and their average
-/// saturation and lightness. Twelve hue buckets; each pixel counts by how
-/// vivid it is.
+/// saturation and lightness. Each pixel counts by how vivid it is, and
+/// under a twentieth of the picture vivid is no strong color to take.
 pub(super) fn vivid_hsl(pixels: impl Iterator<Item = [u8; 3]>) -> Option<(f32, f32, f32)> {
+    common_hsl(pixels, 0.05, |s, l| {
+        (s >= 0.3 && (0.15..=0.88).contains(&l)).then(|| s * (1.0 - (l - 0.5).abs() * 1.4))
+    })
+}
+
+/// The same with nearly black and nearly white pixels in it, each by how
+/// far it is from grey.
+fn deep_hsl(pixels: impl Iterator<Item = [u8; 3]>) -> Option<(f32, f32, f32)> {
+    common_hsl(pixels, 0.02, |s, l| {
+        (s >= 0.25 && l >= 0.04).then(|| s * (1.0 - (2.0 * l - 1.0).abs()))
+    })
+}
+
+/// The hue that weighs the most in a picture, in twelve buckets, with its
+/// average lightness. `weigh` says how much a pixel counts by its saturation
+/// and lightness, and `least` how much of the picture it takes.
+fn common_hsl(
+    pixels: impl Iterator<Item = [u8; 3]>,
+    least: f32,
+    weigh: impl Fn(f32, f32) -> Option<f32>,
+) -> Option<(f32, f32, f32)> {
     let mut weight = [0f32; 12];
     let mut sums = [[0f32; 3]; 12];
     let mut total = 0usize;
     for [r, g, b] in pixels {
         total += 1;
         let (h, s, l) = rgb_to_hsl(r, g, b);
-        if s < 0.3 || !(0.15..=0.88).contains(&l) {
-            continue;
-        }
-        let w = s * (1.0 - (l - 0.5).abs() * 1.4);
+        let Some(w) = weigh(s, l) else { continue };
         let k = ((h / 30.0) as usize).min(11);
         weight[k] += w;
         // Hue as a point on a circle, so red near 0 and 360 averages right.
@@ -152,8 +183,7 @@ pub(super) fn vivid_hsl(pixels: impl Iterator<Item = [u8; 3]>) -> Option<(f32, f
         .iter()
         .enumerate()
         .max_by(|a, b| a.1.total_cmp(b.1))?;
-    // Under a twentieth of the picture vivid: no strong color to take.
-    if total == 0 || w < total as f32 * 0.05 {
+    if total == 0 || w <= 0.0 || w < total as f32 * least {
         return None;
     }
     let h = sums[k][1].atan2(sums[k][0]).to_degrees().rem_euclid(360.0);
@@ -232,6 +262,18 @@ mod tests {
         assert!(!(15.0..=345.0).contains(&h), "{h}");
         // All grey: none.
         assert_eq!(vivid_hsl(vec![[90u8, 90, 90]; 100].into_iter()), None);
+    }
+
+    #[test]
+    fn a_dark_cover_has_a_hue_too() {
+        // Midnight blue, too dark to be vivid.
+        assert!(accent_of(&flat([6, 14, 34]), true).is_none());
+        let c = hue_of(&flat([6, 14, 34])).unwrap();
+        assert!(c.blue() > c.green() && c.green() > c.red());
+        // Greys, black and white have none.
+        for v in [0, 90, 255] {
+            assert_eq!(hue_of(&flat([v, v, v])), None);
+        }
     }
 
     fn flat(c: [u8; 3]) -> slint::Image {

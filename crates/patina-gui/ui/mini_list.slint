@@ -159,6 +159,9 @@ export component MiniList inherits Rectangle {
     // The list's scroll and a row's height, for what's in view of it.
     in-out property <length> scroll;
     in property <length> row-h: 50px;
+    // The lyrics but the line being sung: a little fainter over the
+    // backdrop, with nothing else to read.
+    in property <float> dim: 0.8;
     // How many tracks from the one playing, in the tab that's open.
     callback activate(int);
     callback menu-opened(int);
@@ -167,6 +170,7 @@ export component MiniList inherits Rectangle {
     callback save;
     callback clear;
     changed tab => { root.scroll = 0px; }
+    init => { root.scroll = 0px; }
     clip: true;
     VerticalLayout {
         Rectangle {
@@ -222,8 +226,7 @@ export component MiniList inherits Rectangle {
                     center: root.lyrics-center;
                     scale: root.roomy ? 1.5 : 1.08;
                     accent: Tint.on ? Tint.accent : P.accent-text;
-                    // Over the backdrop, and there's nothing else to read.
-                    dim: 0.8;
+                    dim: root.dim;
                 }
             }
         }
