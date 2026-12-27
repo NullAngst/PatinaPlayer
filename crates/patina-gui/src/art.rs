@@ -64,6 +64,9 @@ impl Req {
 pub const THUMB: u32 = 192;
 /// The album header and the bottom bar.
 pub const LARGE: u32 = 400;
+/// The playing song's cover on a screen with small pixels, where it's drawn
+/// up to 500 wide and each of those is two or three.
+pub const HUGE: u32 = 1200;
 
 /// Most memory the decoded images take, in bytes. About 900 thumbnails, or
 /// 200 large ones.

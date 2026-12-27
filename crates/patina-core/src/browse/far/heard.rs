@@ -32,6 +32,15 @@ impl Heard {
         self.link.is_some()
     }
 
+    /// Its sound comes out of this device, so it has to get along with other
+    /// apps' here.
+    pub fn sounds_here(&self) -> bool {
+        match &self.link {
+            Some(l) => l.is_sounding(),
+            None => self.player.snapshot().cast.is_none(),
+        }
+    }
+
     /// A picture file for one of its songs, `size` pixels square. Can be
     /// slow.
     pub fn art_file(&self, track: &Path, size: u32) -> Option<PathBuf> {

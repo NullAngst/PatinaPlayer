@@ -3,7 +3,7 @@
 
 use slint::Color;
 
-use super::cover_color::{hsl_to_rgb, luminance, vivid_hsl};
+use super::cover_color::{contrast, hsl_to_rgb, luminance, vivid_hsl};
 use crate::Palette;
 
 /// Contrast a small text needs on its ground, with some to spare for the
@@ -100,23 +100,6 @@ fn blend(a: Color, b: Color, t: f32) -> Color {
         of(a.green(), b.green()),
         of(a.blue(), b.blue()),
     )
-}
-
-/// The contrast between two colors as WCAG counts it, 1 to 21.
-fn contrast(a: Color, b: Color) -> f32 {
-    let light = |c: Color| {
-        let of = |v: u8| {
-            let v = f32::from(v) / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * of(c.red()) + 0.7152 * of(c.green()) + 0.0722 * of(c.blue())
-    };
-    let (x, y) = (light(a), light(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 #[cfg(test)]

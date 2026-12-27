@@ -19,9 +19,11 @@ impl State {
     }
 
     pub(super) fn cover_channel(&mut self) -> crossbeam_channel::Sender<CoverMsg> {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        self.covers.rx = Some(rx);
-        tx
+        let line = self
+            .covers
+            .line
+            .get_or_insert_with(crossbeam_channel::unbounded);
+        line.0.clone()
     }
 
     /// Look online for covers, and show them as they come in.
@@ -129,6 +131,7 @@ impl State {
         };
         self.dlg = Dlg::None;
         ui.set_dialog(0);
+        ui.invoke_focus_root();
         self.b.note(format!("Saving the cover from {}…", f.source));
         let tx = self.cover_channel();
         let link = self.b.link();
@@ -182,7 +185,7 @@ impl State {
                         return;
                     }
                     match t.save_file(&p) {
-                        Ok(saved) => self.cover_done(ui, &saved, &t),
+                        Ok(saved) => self.b.cover_saved(&t, &saved),
                         Err(e) => self.b.error(e),
                     }
                     forget_copy(&p);
@@ -191,7 +194,9 @@ impl State {
                 Picked::Cancelled => {}
             }
         }
-        let Some(rx) = &self.covers.rx else { return };
+        let Some((_, rx)) = &self.covers.line else {
+            return;
+        };
         let msgs: Vec<CoverMsg> = rx.try_iter().collect();
         for m in msgs {
             match m {
@@ -258,7 +263,7 @@ impl State {
                         ),
                     }));
                 }
-                CoverMsg::Saved(Ok((saved, t))) => self.cover_done(ui, &saved, &t),
+                CoverMsg::Saved(Ok((saved, t))) => self.b.cover_saved(&t, &saved),
                 CoverMsg::Saved(Err(e)) => self.b.error(e),
                 _ => {}
             }
@@ -280,20 +285,6 @@ impl State {
         self.row_shown.clear();
         self.queue_shown.clear();
         self.queue_built = None;
-    }
-
-    /// A cover or an artist's picture is saved: say so, and be done.
-    pub(super) fn cover_done(
-        &mut self,
-        ui: &AppWindow,
-        saved: &patina_core::cover::Saved,
-        t: &CoverTarget,
-    ) {
-        self.b.cover_saved(t, saved);
-        if matches!(self.dlg, Dlg::Covers) {
-            self.dlg = Dlg::None;
-            ui.set_dialog(0);
-        }
     }
 }
 

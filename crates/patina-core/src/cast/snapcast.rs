@@ -25,7 +25,7 @@
 //! [`listen_route`] puts that client on the stream asked for. It's left
 //! out of the rooms Patina plays to, so it can't end up hearing itself.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
@@ -84,8 +84,17 @@ fn rpc(host: &str, ports: (u16, u16), method: &str, params: Value) -> Result<Val
         // Notifications can come first: wait for the answer to id 1.
         while Instant::now() < deadline {
             let mut l = String::new();
-            if r.read_line(&mut l).map_err(|e| e.to_string())? == 0 {
+            let most = crate::net::BODY_JSON as u64;
+            if (&mut r)
+                .take(most)
+                .read_line(&mut l)
+                .map_err(|e| e.to_string())?
+                == 0
+            {
                 break;
+            }
+            if l.len() as u64 == most {
+                return Err("its answer is too long".into());
             }
             if let Ok(v) = serde_json::from_str::<Value>(&l)
                 && v.get("id") == Some(&json!(1))
@@ -106,8 +115,8 @@ fn rpc(host: &str, ports: (u16, u16), method: &str, params: Value) -> Result<Val
             .body(serde_json::to_vec(&req).map_err(|e| e.to_string())?)
             .send()
             .and_then(|r| r.error_for_status())
-            .and_then(|r| r.bytes())
             .map_err(|e| e.to_string())?;
+        let body = crate::net::read_body(body, crate::net::BODY_JSON).map_err(|e| e.to_string())?;
         serde_json::from_slice(&body).map_err(|e| e.to_string())
     };
     let v = tcp().or_else(|e1| http().map_err(|e2| format!("{e1}; {e2}")))?;

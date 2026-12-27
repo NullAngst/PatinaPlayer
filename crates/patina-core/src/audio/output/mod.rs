@@ -12,7 +12,7 @@ pub mod null;
 #[cfg(feature = "pipewire")]
 pub mod pipewire;
 pub mod reserve;
-#[cfg(any(feature = "alsa", feature = "pipewire", test))]
+#[cfg(any(feature = "alsa", feature = "pipewire", target_os = "android", test))]
 mod tail;
 
 use super::render::Renderer;
@@ -257,6 +257,11 @@ pub trait Output: Send {
     /// The bit-perfect output says what it's doing; shared outputs don't.
     fn exclusive(&self) -> Option<exclusive::ExclusiveInfo> {
         None
+    }
+    /// How much of the latest sound went nowhere: a device that's gone
+    /// doesn't say so at once.
+    fn unheard(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
     }
     /// Set the device's own volume, slider 0 to 1. False if it has none
     /// and volume is the renderer's job.

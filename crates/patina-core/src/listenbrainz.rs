@@ -18,6 +18,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use rusqlite::params;
 use serde_json::json;
 
+use crate::finish_thread;
 use crate::lastfm::Play;
 use crate::library::Library;
 use crate::secrets::Secrets;
@@ -266,7 +267,6 @@ impl ListenBrainz {
         let (tx, rx) = unbounded();
         let (etx, events) = unbounded();
         let status = Arc::new(Mutex::new(LbStatus::default()));
-        let token = secrets.get(SECRET_NAME, SECRET_USER).ok().flatten();
         let mut w = Worker {
             lib,
             rx,
@@ -274,7 +274,7 @@ impl ListenBrainz {
             status: status.clone(),
             secrets,
             base: base_of(url),
-            token,
+            token: None,
             user: user.to_string(),
             retry_at: Some(Instant::now()),
             backoff: RETRY_MIN,
@@ -283,7 +283,13 @@ impl ListenBrainz {
         w.publish(None);
         let join = std::thread::Builder::new()
             .name("patina-listenbrainz".into())
-            .spawn(move || w.run())
+            .spawn(move || {
+                // In here, since a locked keyring asks first and waits for
+                // the answer, and the window shouldn't.
+                w.token = w.secrets.get(SECRET_NAME, SECRET_USER).ok().flatten();
+                w.publish(None);
+                w.run()
+            })
             .expect("spawn ListenBrainz thread");
         Ok(Self {
             tx: Some(tx),
@@ -341,7 +347,7 @@ impl Drop for ListenBrainz {
     fn drop(&mut self) {
         self.tx = None;
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            finish_thread::within(j, finish_thread::NETWORK);
         }
     }
 }

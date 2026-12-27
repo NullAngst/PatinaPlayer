@@ -160,6 +160,8 @@ impl State {
                 ui.set_dlg_code(SharedString::new());
                 ui.set_dlg_ok(SharedString::new());
                 ui.set_dialog(7);
+                // Out of the box of the dialog before, so Escape is heard.
+                ui.invoke_focus_root();
                 self.dlg = Dlg::PlexCode(String::new());
             }
             Some(PlexSignIn::Waiting { code, link }) => {

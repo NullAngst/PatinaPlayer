@@ -3,16 +3,18 @@
 //!
 //! Needs the `ffmpeg` command on PATH to make the fixture.
 
+mod common;
+
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Command as Proc;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use patina_core::audio::output::{Backend, OutputConfig};
-use patina_core::cast::Target;
-use patina_core::{Command, Player, PlayerConfig};
+use patina_core::cast::{Kind, Target};
+use patina_core::{Command, PlayState, Player, PlayerConfig};
 
 /// A 440 Hz tone. At 44.1 kHz on purpose: it goes out resampled to 48 kHz.
 fn tone(song: &Path, secs: u32) {
@@ -120,6 +122,127 @@ fn a_snapserver_that_restarts_gets_the_rest_of_the_song() {
     // A tone is under the limit near its zero crossings: a few percent.
     assert!((4.2..5.2).contains(&rest), "{rest} seconds of the last 5");
     player.send(Command::Quit);
+}
+
+/// One that doesn't come back leaves the song here, paused where it was.
+#[test]
+fn a_snapserver_thats_gone_doesnt_lose_the_place() {
+    let _one = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("tone.flac");
+    tone(&song, 60);
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let player = player();
+    let target = Target::snapcast(&server.local_addr().unwrap().to_string()).unwrap();
+    player.send(Command::SetCast(Some(target)));
+    player.send(Command::SetQueue {
+        paths: vec![song],
+        start: 0,
+    });
+    let mut sock = next_connection(&server, &player);
+    let mut first = vec![0u8; 48_000 * 4 * 2];
+    sock.read_exact(&mut first).unwrap();
+    drop((sock, server));
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while player.snapshot().cast.is_some() {
+        assert!(Instant::now() < deadline, "it never gave up");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let s = player.snapshot();
+    assert_eq!(s.state, PlayState::Paused);
+    let at = s.position.as_secs_f64();
+    assert!((1.5..5.0).contains(&at), "at {at}");
+    assert!(s.last_error.is_some());
+    player.send(Command::Quit);
+}
+
+/// A DLNA renderer that does as it's told, but for fetching the stream.
+/// What it was told, and what it says it has on.
+#[derive(Default)]
+struct Renderer {
+    told: Mutex<Vec<String>>,
+    on: Mutex<String>,
+}
+
+impl Renderer {
+    fn start() -> (Arc<Renderer>, Target) {
+        let r = Arc::new(Renderer::default());
+        let me = r.clone();
+        let base = common::serve(Arc::new(move |q| me.answer(q)));
+        let target = Target {
+            kind: Kind::Dlna,
+            name: "Kitchen".into(),
+            addr: format!("{base}/description.xml"),
+        };
+        (r, target)
+    }
+
+    fn answer(&self, q: &common::Request) -> common::Response {
+        let xml = |s: String| common::Response::bytes("text/xml", s.into_bytes());
+        let Some((_, action)) = q.headers.get("soapaction").and_then(|a| a.split_once('#')) else {
+            return xml(
+                "<root><device><deviceType>urn:x:device:MediaRenderer:1</deviceType>\
+                 <friendlyName>Kitchen</friendlyName><serviceList><service>\
+                 <serviceType>urn:x:service:AVTransport:1</serviceType>\
+                 <controlURL>/avt</controlURL></service></serviceList></device></root>"
+                    .into(),
+            );
+        };
+        let action = action.trim_matches('"').to_string();
+        let body = String::from_utf8_lossy(&q.body).into_owned();
+        if action == "SetAVTransportURI" {
+            let uri = body.split("<CurrentURI>").nth(1).unwrap();
+            *self.on.lock().unwrap() = uri.split('<').next().unwrap().into();
+        }
+        self.told.lock().unwrap().push(action);
+        let on = self.on.lock().unwrap();
+        xml(format!("<r><CurrentURI>{on}</CurrentURI></r>"))
+    }
+
+    fn told(&self, what: &str) -> usize {
+        let told = self.told.lock().unwrap();
+        told.iter().filter(|t| *t == what).count()
+    }
+
+    fn wait_for(&self, what: &str, times: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.told(what) < times {
+            assert!(Instant::now() < deadline, "no {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Somebody else may have put music of their own on it since.
+#[test]
+fn a_renderer_that_plays_something_else_isnt_stopped() {
+    let _one = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("tone.flac");
+    tone(&song, 30);
+    for taken in [false, true] {
+        let (r, target) = Renderer::start();
+        let player = player();
+        player.send(Command::SetCast(Some(target)));
+        player.send(Command::SetQueue {
+            paths: vec![song.clone()],
+            start: 0,
+        });
+        r.wait_for("Play", 1);
+        let before = r.told("Stop");
+        if taken {
+            *r.on.lock().unwrap() = "http://10.0.0.2/theirs.mp3".into();
+        }
+        player.send(Command::SetCast(None));
+        r.wait_for("GetMediaInfo", 1);
+        if taken {
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(r.told("Stop"), before);
+        } else {
+            r.wait_for("Stop", before + 1);
+        }
+        player.send(Command::Quit);
+    }
 }
 
 #[test]

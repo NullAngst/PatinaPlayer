@@ -4,7 +4,6 @@
 use super::*;
 
 impl State {
-    /// Lyrics: up for the song playing, or closed if they already are.
     /// The touch menu for a row in the list or the grid: what its
     /// right-click menu has, from the same row.
     pub(super) fn open_row_sheet(&mut self, ui: &AppWindow, i: usize) {
@@ -25,7 +24,7 @@ impl State {
         if quick.is_empty() && items.is_empty() && r.rating < 0 {
             return;
         }
-        self.sheet_for = Some(SheetFor::Row(i));
+        self.menu_on_row(i);
         show_sheet(ui, &r.title, &r.sub, quick, items, r.rating);
     }
 
@@ -39,38 +38,22 @@ impl State {
             sheet_item("play", "Play", icons.get_play()),
             sheet_item("playlist", "Playlist", icons.get_playlists()),
         ];
-        let items = vec![
-            sheet_item("select", if q.marked { "Unselect" } else { "Select" }, ""),
-            sheet_item("up", "Move up", ""),
-            sheet_item("down", "Move down", ""),
+        let select = if q.marked { "Unselect" } else { "Select" };
+        let mut items = vec![sheet_item("select", select, "")];
+        // The song playing stays on top in Up next.
+        if self.classic() || !q.playing {
+            items.push(sheet_item("up", "Move up", ""));
+            items.push(sheet_item("down", "Move down", ""));
+        }
+        items.extend([
             sheet_item("go-album", "Go to album", ""),
             sheet_item("go-artist", "Go to artist", ""),
             sheet_item("info", "View info", ""),
             danger_item("remove", "Remove from the queue"),
-        ];
-        self.sheet_for = Some(SheetFor::Queue(i));
+        ]);
+        self.menu_on_queue(i);
         show_sheet(ui, &q.title, &q.sub, quick, items, -1);
     }
-
-    /// An entry picked in the touch menu: what the right-click menu's
-    /// entry would have done.
-    pub(super) fn sheet_pick(&mut self, ui: &AppWindow, a: &str) {
-        match self.sheet_for.take() {
-            Some(SheetFor::Row(i)) => {
-                self.select_row(ui, i);
-                self.row_act(ui, a);
-            }
-            Some(SheetFor::Queue(i)) => self.queue_act(ui, i, a),
-            None => {}
-        }
-    }
-}
-
-/// What the touch menu was opened on.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum SheetFor {
-    Row(usize),
-    Queue(usize),
 }
 
 /// What a row's touch menu depends on besides the row: the list it's in,

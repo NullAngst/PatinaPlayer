@@ -36,6 +36,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::http::{self, list, num, opt_id};
+use super::pages::Pages;
 use super::plex_tv::{self, Login};
 use super::{
     Client, RemoteAlbum, RemoteError, RemotePlaylist, RemotePodcast, RemoteSong, RemoteStation,
@@ -46,6 +47,9 @@ use super::{
 pub const API_VERSION: &str = "1.1.1";
 /// Items per page when listing.
 const PAGE: usize = 500;
+/// How long Plex has to say where a song's file is, when the sync has an
+/// answer already.
+const PART_WAIT: Duration = Duration::from_secs(8);
 /// Ids per `/library/metadata/{ids}` request.
 const IDS_PER_CALL: usize = 50;
 /// Ids per playlist add, to keep the URL a sane length.
@@ -279,7 +283,7 @@ pub struct Plex {
     /// The server's owner has Plex Pass.
     pass: bool,
     /// Music section id to its folders.
-    sections: Vec<(String, Vec<String>)>,
+    sections: RwLock<Vec<(String, Vec<String>)>>,
     /// Artist name, lowercased, to its id and picture.
     artists: Mutex<HashMap<String, (String, Option<String>)>>,
     albums: Mutex<HashMap<String, AlbumFacts>>,
@@ -304,7 +308,7 @@ fn identity(http: &reqwest::blocking::Client, base: &str) -> Option<(String, Str
     if !resp.status().is_success() {
         return None;
     }
-    let v: Value = serde_json::from_slice(&resp.bytes().ok()?).ok()?;
+    let v: Value = serde_json::from_slice(&http::body_of(resp).ok()?).ok()?;
     let c = container(&v);
     Some((
         c.get("machineIdentifier")?.as_str()?.to_string(),
@@ -326,7 +330,7 @@ impl Plex {
         bitrate: u32,
         extras: bool,
     ) -> Result<Self> {
-        let http = http::client()?;
+        let http = http::client_for_one_host()?;
         let mut login = Login::parse(secret);
         let mut changed = false;
         match plex_tv::refresh(&mut login, false) {
@@ -424,7 +428,7 @@ impl Plex {
             bitrate,
             extras,
             pass,
-            sections,
+            sections: RwLock::new(sections),
             artists: Mutex::new(HashMap::new()),
             albums: Mutex::new(HashMap::new()),
             parts: Mutex::new(HashMap::new()),
@@ -494,6 +498,7 @@ impl Plex {
                 path,
                 q,
                 page,
+                None,
             )
         };
         // A dropped connection (a phone between networks, a socket the
@@ -526,13 +531,34 @@ impl Plex {
         self.call(Method::GET, path, q, None)
     }
 
+    /// One try, and an answer in this time or none.
+    fn get_once(&self, path: &str, q: &[(&str, String)], within: Duration) -> Result<Value> {
+        let token = self.token.read_locked().clone();
+        send(
+            &self.http,
+            Method::GET,
+            &self.base(),
+            &self.client_id(),
+            &token,
+            path,
+            q,
+            None,
+            Some(within),
+        )
+    }
+
     /// Every item under `path`, a page at a time.
     fn paged(&self, path: &str, q: &[(&str, String)]) -> Result<Vec<Item>> {
         let mut out = Vec::new();
         let mut start = 0;
+        let mut pages = Pages::default();
         loop {
             let v = self.call(Method::GET, path, q, Some((start, PAGE)))?;
             let c = container(&v);
+            let all = c.get("Metadata").unwrap_or(&Value::Null);
+            if pages.over(super::pages::ids(all, "ratingKey"))? {
+                break;
+            }
             let page = items(&v);
             let n = page.len();
             out.extend(page);
@@ -572,6 +598,7 @@ impl Plex {
 
     fn roots(&self, section: Option<&str>) -> Vec<String> {
         self.sections
+            .read_locked()
             .iter()
             .filter(|(id, _)| section.is_none_or(|s| s == id))
             .flat_map(|(_, l)| l.clone())
@@ -709,22 +736,25 @@ impl Plex {
     /// download with 500. The key from the sync is the fallback when the
     /// question itself fails.
     fn part_key(&self, id: &str) -> Result<String> {
-        let v = match self.get(
-            &format!("/library/metadata/{id}"),
-            &[("checkFiles", "1".into())],
-        ) {
-            Ok(v) => v,
-            Err(e) => {
-                return match self.parts.locked().get(id) {
-                    Some(k) => {
-                        log::info!(
-                            "Plex didn't say where song {id}'s file is ({e}); using the synced one"
-                        );
-                        Ok(k.clone())
-                    }
-                    None => Err(e),
-                };
+        let path = format!("/library/metadata/{id}");
+        let q = [("checkFiles", "1".into())];
+        let synced = self.parts.locked().get(id).cloned();
+        let answer = match &synced {
+            // The songs of other servers wait for this one's answer, so
+            // one that takes its time does without it.
+            Some(_) => match self.get_once(&path, &q, PART_WAIT) {
+                Err(RemoteError::Auth) => self.get(&path, &q),
+                r => r,
+            },
+            None => self.get(&path, &q),
+        };
+        let v = match (answer, synced) {
+            (Ok(v), _) => v,
+            (Err(e), Some(k)) => {
+                log::info!("Plex didn't say where song {id}'s file is ({e}); using the synced one");
+                return Ok(k);
             }
+            (Err(e), None) => return Err(e),
         };
         let part = items(&v)
             .into_iter()
@@ -893,6 +923,7 @@ fn send(
     path: &str,
     q: &[(&str, String)],
     page: Option<(usize, usize)>,
+    within: Option<Duration>,
 ) -> Result<Value> {
     let mut rb = http.request(method, format!("{base}{path}")).query(q);
     for (k, v) in plex_tv::headers(client) {
@@ -907,9 +938,12 @@ fn send(
             .header("X-Plex-Container-Start", start.to_string())
             .header("X-Plex-Container-Size", size.to_string());
     }
+    if let Some(t) = within {
+        rb = rb.timeout(t);
+    }
     let resp = rb.send().map_err(http::http_err)?;
     let status = resp.status();
-    let body = resp.bytes().map_err(http::http_err)?;
+    let body = http::body_of(resp)?;
     match status.as_u16() {
         401 | 403 => return Err(RemoteError::Auth),
         404 | 405 => {
@@ -953,7 +987,7 @@ fn get_json(
     q: &[(&str, String)],
     page: Option<(usize, usize)>,
 ) -> Result<Value> {
-    send(http, Method::GET, base, client, token, path, q, page)
+    send(http, Method::GET, base, client, token, path, q, page, None)
 }
 
 /// A fresh id for a playback or transcode session.
@@ -1007,7 +1041,18 @@ impl Client for Plex {
         let mut out = Vec::new();
         let mut facts = HashMap::new();
         let mut artists = HashMap::new();
-        for (sid, _) in &self.sections {
+        // Read again each time: a library can be added or removed while
+        // we're connected.
+        let sections = {
+            let token = self.token.read_locked().clone();
+            music_sections(&self.http, &self.base(), &self.client_id(), &token)
+        };
+        match sections {
+            Ok(s) => *self.sections.write_locked() = s,
+            Err(e) => log::info!("Plex libraries: {e}; using the ones from before"),
+        }
+        let sections = self.sections.read_locked().clone();
+        for (sid, _) in &sections {
             for a in self.paged(
                 &format!("/library/sections/{sid}/all"),
                 &[("type", "8".into())],
@@ -1124,7 +1169,7 @@ impl Client for Plex {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_string();
-        let body = resp.bytes().map_err(http::http_err)?.to_vec();
+        let body = http::body_of(resp)?;
         if ctype.contains("json") || ctype.contains("xml") || body.is_empty() {
             return Err(RemoteError::Parse("no image".into()));
         }

@@ -42,6 +42,7 @@ impl Browser {
         {
             return self.add_to_server_playlist(&p, paths);
         }
+        self.drop_undo_of(id);
         let Some(lib) = self.lib.as_mut() else { return };
         match lib.append_to_playlist(id, paths) {
             Ok(added) => {
@@ -166,16 +167,10 @@ impl Browser {
                 "That playlist is someone else's on the server; it can't be changed from here",
             );
         }
+        let Some(mut uris) = self.open_playlist_uris(id) else {
+            return;
+        };
         let Some(level) = self.level() else { return };
-        let mut uris: Vec<Vec<u8>> = level
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Track(t) => Some(t.uri()),
-                Item::Missing { uri } => Some(uri.clone()),
-                _ => None,
-            })
-            .collect();
         let sel = level.selected;
         if sel >= uris.len() {
             return;
@@ -217,6 +212,28 @@ impl Browser {
         }
     }
 
+    /// The songs in the rows of the open playlist, if that's still what is
+    /// in it. Another PatinaPlayer, or this one in another view, may have
+    /// changed it since these were read.
+    pub(super) fn open_playlist_uris(&mut self, id: i64) -> Option<Vec<Vec<u8>>> {
+        let uris: Vec<Vec<u8>> = self
+            .level()?
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Track(t) => Some(t.uri()),
+                Item::Missing { uri } => Some(uri.clone()),
+                _ => None,
+            })
+            .collect();
+        if self.playlist_uris(id).is_some_and(|now| now != uris) {
+            self.refresh_current();
+            self.note("This playlist changed in the meantime, so that wasn't done. Try again");
+            return None;
+        }
+        Some(uris)
+    }
+
     /// Save a playlist's new order (or what's left of it), on the server
     /// too for a server playlist, and redraw it.
     pub(super) fn store_playlist(
@@ -226,12 +243,14 @@ impl Browser {
         new_sel: usize,
         removed: Option<usize>,
     ) {
+        self.drop_undo_of(id);
+        let was = self.playlist_uris(id).unwrap_or_default();
         if let Some(lib) = self.lib.as_mut()
             && let Err(e) = lib.set_playlist_items(id, &uris)
         {
             return self.error(e.to_string());
         }
-        self.push_server_playlist(id, &uris);
+        self.push_server_playlist(id, &uris, &was);
         // The open playlist's rows are what the next change to it is made
         // from, so they can't be left as they were. The list of playlists
         // has the counts.

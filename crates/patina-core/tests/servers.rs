@@ -249,6 +249,76 @@ fn a_server_renamed_while_it_syncs_gets_no_songs_under_its_old_name() {
     assert_eq!(lib.track_count().unwrap(), 0);
 }
 
+/// A list read page by page skips an album when one before it is removed
+/// meanwhile. That's no reason to forget its songs.
+#[test]
+fn an_album_that_slips_between_two_pages_stays() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = cfg("Slip", &srv.url, "user", ServerKind::Subsonic);
+    let c = remote::connect(&c, "pw").unwrap();
+    let mut lib = Library::open_in_memory().unwrap();
+    sync_all(&mut lib, "Slip", ServerKind::Subsonic, c.as_ref());
+    let had = lib.track_count().unwrap();
+    let id = srv.state.lock().unwrap().albums[0].id.clone();
+    srv.state.lock().unwrap().slips = Some(id);
+    let s = sync_all(&mut lib, "Slip", ServerKind::Subsonic, c.as_ref());
+    assert_eq!((s.removed, lib.track_count().unwrap()), (0, had));
+    // One that's really gone goes.
+    srv.state.lock().unwrap().albums.remove(0);
+    let s = sync_all(&mut lib, "Slip", ServerKind::Subsonic, c.as_ref());
+    assert!(s.removed > 0 && lib.track_count().unwrap() < had);
+}
+
+#[test]
+fn a_server_that_sends_the_same_page_for_ever_is_read_once() {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    {
+        let mut s = srv.state.lock().unwrap();
+        s.no_offset = true;
+        let one = s.albums[0].clone();
+        s.albums = (0..700)
+            .map(|n| common::MAlbum {
+                id: format!("al{n}"),
+                ..one.clone()
+            })
+            .collect();
+    }
+    let c = cfg("Loop", &srv.url, "user", ServerKind::Subsonic);
+    let c = remote::connect(&c, "pw").unwrap();
+    assert_eq!(c.albums().unwrap().len(), 500);
+    assert_eq!(srv.state.lock().unwrap().count("getAlbumList2"), 2);
+}
+
+/// The login is in the address of a request, and a browser would tell the
+/// next server where it came from.
+#[test]
+fn a_server_that_sends_us_on_doesnt_pass_on_the_login() {
+    use std::io::{Read, Write};
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let h2 = heard.clone();
+    let there = common::serve(Arc::new(move |r: &common::Request| {
+        h2.lock().unwrap().push(format!("{:?}", r.headers));
+        common::Response::not_found()
+    }));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let _ = s.read(&mut [0u8; 8192]);
+            let _ = write!(
+                s,
+                "HTTP/1.1 302 Found\r\nLocation: {there}/\r\nContent-Length: 0\r\n\
+                 Connection: close\r\n\r\n"
+            );
+        }
+    });
+    let r = remote::connect(&cfg("On", &url, "user", ServerKind::Subsonic), "pw");
+    assert!(r.is_err());
+    let heard = heard.lock().unwrap();
+    assert!(!heard.is_empty(), "it went where it was sent");
+    assert!(!heard.iter().any(|h| h.contains("referer")), "{heard:?}");
+}
+
 /// The server threads, with one server and its password.
 fn service(dir: &std::path::Path, c: &ServerConfig) -> RemoteService {
     Library::open(&dir.join("lib.db")).unwrap();
@@ -329,8 +399,14 @@ fn a_playlist_cut_off_halfway_is_sent_again() {
         .broken
         .insert("playlist_add_song".into(), (502, 1));
     let want = vec!["13".to_string(), "11".into()];
-    let songs = want.clone();
-    s.job("Cut", Job::ReplacePlaylist { id, songs });
+    s.job(
+        "Cut",
+        Job::ReplacePlaylist {
+            id,
+            songs: want.clone(),
+            was: songs,
+        },
+    );
     wait_for("the trouble", || {
         s.events()
             .try_iter()
@@ -339,6 +415,169 @@ fn a_playlist_cut_off_halfway_is_sent_again() {
     assert_ne!(on_server().unwrap().1, want);
     s.sync(None);
     wait_for("the list again", || on_server().unwrap().1 == want);
+}
+
+fn ready(s: &RemoteService) -> bool {
+    first(s).is_some_and(|s| s.state == ServerState::Ready && s.last_sync.is_some())
+}
+
+/// A server with a playlist of three songs on it, synced.
+fn with_a_playlist(name: &str, dir: &std::path::Path) -> (Subsonic, RemoteService, String) {
+    let srv = Subsonic::start(Flavor::Navidrome, "user", "pw", None);
+    let c = cfg(name, &srv.url, "user", ServerKind::Subsonic);
+    let songs = ["11", "12", "13"].map(String::from).to_vec();
+    let id = remote::connect(&c, "pw")
+        .unwrap()
+        .create_playlist("Mix", &songs)
+        .unwrap();
+    let s = service(dir, &c);
+    wait_for("the sync", || ready(&s));
+    (srv, s, id)
+}
+
+fn songs_here(dir: &std::path::Path) -> Vec<String> {
+    let lib = Library::open(&dir.join("lib.db")).unwrap();
+    let id = lib.playlists().unwrap()[0].id;
+    let items = lib.playlist_items(id).unwrap();
+    items
+        .iter()
+        .map(|(u, _)| {
+            String::from_utf8_lossy(u)
+                .rsplit_once('#')
+                .unwrap()
+                .1
+                .into()
+        })
+        .collect()
+}
+
+#[test]
+fn a_playlist_somebody_else_changed_isnt_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (srv, s, id) = with_a_playlist("Shared", dir.path());
+    // Added there, and not known here yet.
+    srv.state.lock().unwrap().playlists[0]
+        .songs
+        .push("21".into());
+    let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
+    let list = lib.playlists().unwrap()[0].id;
+    lib.set_playlist_items(list, &[]).unwrap();
+    s.job(
+        "Shared",
+        Job::ReplacePlaylist {
+            id,
+            songs: vec!["12".into(), "13".into()],
+            was: vec!["11".into(), "12".into(), "13".into()],
+        },
+    );
+    let all = ["11", "12", "13", "21"];
+    wait_for("the list as it is there", || songs_here(dir.path()) == all);
+    assert_eq!(srv.state.lock().unwrap().playlists[0].songs, all);
+    assert!(
+        s.events()
+            .try_iter()
+            .any(|e| matches!(e, RemoteEvent::Error(e) if e.contains("changed on Shared")))
+    );
+}
+
+/// Changed while the server is away: it gets the change once it's back,
+/// along with the plays and hearts that waited.
+#[test]
+fn what_a_server_missed_reaches_it_when_its_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (srv, s, id) = with_a_playlist("Away", dir.path());
+    srv.state
+        .lock()
+        .unwrap()
+        .broken
+        .insert("ping".into(), (502, u32::MAX));
+    s.check("Away");
+    wait_for("it to go away", || {
+        first(&s).is_some_and(|s| matches!(s.state, ServerState::Offline(_)))
+    });
+    let was = ["11", "12", "13"].map(String::from).to_vec();
+    s.job(
+        "Away",
+        Job::AddToPlaylist {
+            id: id.clone(),
+            songs: vec!["21".into()],
+        },
+    );
+    let mut with_new = was.clone();
+    with_new.push("21".into());
+    let want = vec!["21".to_string(), "13".into()];
+    s.job(
+        "Away",
+        Job::ReplacePlaylist {
+            id,
+            songs: want.clone(),
+            was: with_new,
+        },
+    );
+    let song = |id: &str| remote::RemoteRef {
+        server: "Away".into(),
+        id: id.into(),
+        episode: false,
+    };
+    let db = Some(dir.path().join("lib.db"));
+    use patina_core::library::server_waiting::Told;
+    remote::tell::tell(db.clone(), song("11"), Told::Played(1_700_000_000));
+    remote::tell::tell(db.clone(), song("12"), Told::Hearted(true));
+    let lib = Library::open(&dir.path().join("lib.db")).unwrap();
+    let waiting = || lib.waiting_for_server("Away").unwrap().len();
+    wait_for("both to wait", || waiting() == 2);
+    // Saved every half minute without being asked: nothing to say about it.
+    s.events().try_iter().for_each(drop);
+    s.job(
+        "Away",
+        Job::SaveQueue {
+            ids: was,
+            current: None,
+            pos: Duration::ZERO,
+        },
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !s.events()
+            .try_iter()
+            .any(|e| matches!(e, RemoteEvent::Error(_)))
+    );
+
+    srv.state.lock().unwrap().broken.clear();
+    s.sync(None);
+    wait_for("the list", || {
+        srv.state.lock().unwrap().playlists[0].songs == want
+    });
+    wait_for("the rest", || waiting() == 0);
+    let st = srv.state.lock().unwrap();
+    assert_eq!(st.reports, [("11".to_string(), true)]);
+    assert_eq!(st.stars, [("12".to_string(), true)]);
+}
+
+/// A server that says no to a change: the list here is what it has.
+#[test]
+fn a_playlist_change_thats_refused_is_undone_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let (srv, s, id) = with_a_playlist("No", dir.path());
+    let mut lib = Library::open(&dir.path().join("lib.db")).unwrap();
+    let list = lib.playlists().unwrap()[0].id;
+    lib.rename_playlist(list, "Other").unwrap();
+    lib.set_playlist_items(list, &[]).unwrap();
+    srv.state
+        .lock()
+        .unwrap()
+        .broken
+        .insert("updatePlaylist".into(), (500, 1));
+    s.job(
+        "No",
+        Job::RenamePlaylist {
+            id,
+            name: "Other".into(),
+        },
+    );
+    wait_for("the list as it is there", || {
+        lib.playlists().unwrap()[0].name == "Mix" && songs_here(dir.path()).len() == 3
+    });
 }
 
 #[test]
@@ -427,6 +666,10 @@ fn radio_podcasts_queue_and_bookmarks() {
     assert!(info.url.is_none());
     // The config's feed list doesn't sweep server podcasts away.
     lib.sync_podcasts(&[]).unwrap();
+    assert_eq!(lib.podcasts().unwrap().len(), 1);
+    // Nor does a server that has lost sight of them.
+    srv.state.lock().unwrap().no_podcasts = true;
+    sync::sync_podcasts(&mut lib, "Q", c.as_ref()).unwrap();
     assert_eq!(lib.podcasts().unwrap().len(), 1);
 
     assert!(c.load_queue().unwrap().is_none());

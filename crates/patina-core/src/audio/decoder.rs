@@ -180,9 +180,11 @@ impl Source {
         d.set("reconnect", "1");
         d.set("reconnect_on_network_error", "1");
         d.set("reconnect_delay_max", "10");
-        // Android's Mbed TLS has no CA store of its own.
+        // Before version 9, FFmpeg takes any certificate unless it's told
+        // not to. Without a store to check against it would take none.
         if let Some(ca) = crate::net::ffmpeg_ca_file() {
             d.set("ca_file", ca);
+            d.set("tls_verify", "1");
         }
         if opts.live {
             d.set("icy", "1");
@@ -311,6 +313,14 @@ impl Source {
         self.opts.live
     }
 
+    /// The file doesn't say how long it is, and FFmpeg worked it out from
+    /// its size and its first seconds. That can be minutes off.
+    pub fn length_guessed(&self) -> bool {
+        // SAFETY: a plain field read on the open input.
+        let how = unsafe { (*self.input.as_ptr()).duration_estimation_method };
+        how == ffmpeg::ffi::AVDurationEstimationMethod::AVFMT_DURATION_FROM_BITRATE
+    }
+
     /// Sample depth of the source, for the bit-perfect output.
     pub fn depth(&self) -> Depth {
         self.depth
@@ -324,7 +334,7 @@ impl Source {
     }
 
     /// Decode until the first frame with samples, and take the stream's
-    /// format from it. An empty stream keeps the header's format.
+    /// format from it.
     fn prime(&mut self) -> Result<(), DecodeError> {
         let n = self.decode_raw_frame()?;
         if n > 0 {
@@ -335,6 +345,10 @@ impl Source {
         } else if self.damaged > 0 {
             // Nothing in it decoded.
             return Err(ffmpeg::Error::InvalidData.into());
+        } else if !self.opts.live {
+            // A header and no sound. On repeat it would be opened again and
+            // again, as fast as that goes.
+            return Err(DecodeError::NoAudio);
         }
         Ok(())
     }
@@ -423,12 +437,7 @@ impl Source {
 
     fn timed_metadata_title(&self) -> Option<String> {
         let stream = self.input.stream(self.stream_index)?;
-        let get = |d: ffmpeg::DictionaryRef, keys: &[&str]| {
-            d.iter()
-                .find(|(k, _)| keys.iter().any(|x| k.eq_ignore_ascii_case(x)))
-                .map(|(_, v)| v.trim().to_string())
-                .filter(|v| !v.is_empty())
-        };
+        let get = |d, keys: &[&str]| crate::tag_file::from_ffmpeg(&d, keys);
         let title = get(stream.metadata(), &["StreamTitle", "title", "TIT2"])
             .or_else(|| get(self.input.metadata(), &["StreamTitle"]))?;
         match get(stream.metadata(), &["artist", "TPE1"]) {
@@ -451,13 +460,12 @@ impl Source {
 
     /// Seek to `pos`. The next samples returned start exactly there.
     pub fn seek(&mut self, pos: Duration) -> Result<(), DecodeError> {
-        let ts = (pos.as_secs_f64() * ffmpeg::ffi::AV_TIME_BASE as f64) as i64;
         // Seek to a keyframe at or before the target, then drop samples
         // until we reach it.
         if self.opts.live {
             return Ok(());
         }
-        self.input.seek(ts, ..ts)?;
+        self.jump_before(pos)?;
         self.decoder.flush();
         self.primed = false;
         self.eof_sent = false;
@@ -478,6 +486,26 @@ impl Source {
             self.filter = Some(f);
         }
         Ok(())
+    }
+
+    /// Go to somewhere at or before `pos`. FFmpeg can't get to the last
+    /// moments of a FLAC file that has no seek table, but a little before
+    /// them it can.
+    fn jump_before(&mut self, pos: Duration) -> Result<(), DecodeError> {
+        const EARLIER: [u64; 3] = [0, 2, 10];
+        let mut last = None;
+        let froms = EARLIER.map(|s| pos.saturating_sub(Duration::from_secs(s)));
+        for from in froms.into_iter().chain([Duration::ZERO]) {
+            let ts = (from.as_secs_f64() * ffmpeg::ffi::AV_TIME_BASE as f64) as i64;
+            match self.input.seek(ts, ..ts) {
+                Ok(()) => return Ok(()),
+                Err(e) => last = Some(e),
+            }
+            if from.is_zero() {
+                break;
+            }
+        }
+        Err(last.unwrap_or(ffmpeg::Error::Bug).into())
     }
 
     /// Decode the next chunk and append it to `out` as interleaved f64.

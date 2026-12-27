@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// A picker's row was picked, and what it stood for is gone.
+pub(super) const CHOICE_GONE: &str = "That one isn't there any more";
+
+/// What a setting's choices stand for, for a picker to keep.
+fn values(options: &[(String, String)]) -> Vec<String> {
+    options.iter().map(|(v, _)| v.clone()).collect()
+}
+
 impl State {
     /// The sidebar's source picker: all sources, local, each server.
     pub(super) fn pick_scope(&mut self, ui: &AppWindow) {
@@ -49,7 +57,7 @@ impl State {
             ui.set_dlg_title(ss("Output device"));
             ui.set_dlg_new_first(false);
             ui.set_dialog(2);
-            self.dlg = Dlg::Choose(st.key.clone());
+            self.dlg = Dlg::Choose(st.key.clone(), values(options));
         }
     }
 
@@ -172,7 +180,7 @@ impl State {
                     ui.set_dlg_title(ss(&st.label));
                     ui.set_dlg_new_first(false);
                     ui.set_dialog(2);
-                    self.dlg = Dlg::Choose(key);
+                    self.dlg = Dlg::Choose(key, values(options));
                 }
             }
             "add-server" => self.open_server(ui, None),
@@ -205,7 +213,9 @@ impl State {
                     _ => return,
                 };
                 self.dlg = Dlg::SetValue(key);
-                open_text(ui, &st.label, st.help, &current, None, "Save");
+                // The help goes under the box, where it has room to wrap.
+                open_text(ui, &st.label, "", &current, None, "Save");
+                ui.set_dlg_note(ss(st.help));
             }
             "remove" => {
                 if let SettingKey::Folder(p) = key {
@@ -227,16 +237,20 @@ impl State {
 
     /// Change a setting, asking first if it needs a yes.
     pub(super) fn change_setting(&mut self, ui: &AppWindow, key: SettingKey, change: Change) {
-        if key == SettingKey::Layout && self.home.is_some() {
-            // The one setting that's this device's, whoever it controls.
+        if (key == SettingKey::Layout || key == MINI_PLAYER) && self.home.is_some() {
+            // The two that are this device's, whoever it controls.
             self.home_mut().change_setting(&key, change);
-            let own = self.home().config.appearance.layout;
-            return self.b.keep_layout(own);
+            let own = &self.home().config.appearance;
+            let (layout, mini) = (own.layout, own.mini_player);
+            return self.b.keep_look(layout, mini);
         }
         match self.b.setting_warning(&key, &change) {
             Some(w) => {
                 let (title, yes) = match key {
                     SettingKey::RemoteEnabled => ("Turn off remote control?", "Turn it off"),
+                    SettingKey::ServerScrobble(_) | SettingKey::ServerListenBrainz(_) => {
+                        ("Scrobble from both?", "Use both")
+                    }
                     _ => ("Turn on bit-perfect?", "Turn it on"),
                 };
                 self.confirm(ui, w.to_string(), yes, Confirm::Setting(key, change));

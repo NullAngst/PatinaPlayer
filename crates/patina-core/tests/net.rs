@@ -257,6 +257,15 @@ fn start_server() -> Server {
                         );
                         respond(&stream, "200 OK", "audio/x-scpls", body.as_bytes(), "");
                     }
+                    // Takes the call and says nothing.
+                    "/silent" => std::thread::sleep(Duration::from_secs(30)),
+                    // Two seconds of music, and that was all of it.
+                    "/hls/short.m3u8" => {
+                        let body = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nseg0.ts\n\
+                                    #EXT-X-ENDLIST\n";
+                        let ct = "application/vnd.apple.mpegurl";
+                        respond(&stream, "200 OK", ct, body.as_bytes(), "");
+                    }
                     "/dead" => respond(&stream, "404 Not Found", "text/plain", b"gone", ""),
                     "/mixed.aac" => {
                         let aac = std::fs::read(root.join("mixed.aac")).unwrap();
@@ -434,6 +443,57 @@ fn station_plays_shows_titles_and_reconnects() {
         let s = p.snapshot();
         (s.reconnect.is_none() && s.state == patina_core::PlayState::Playing && s.track.is_some())
             .then_some(())
+    });
+    p.send(Command::Quit);
+}
+
+fn station(url: String) -> TrackInfo {
+    TrackInfo {
+        kind: MediaKind::Radio,
+        url: Some(url),
+        ..Default::default()
+    }
+}
+
+/// The next song doesn't wait for a station that never answers.
+#[test]
+fn leaving_a_silent_station_is_quick() {
+    let srv = start_server();
+    let p = null_player(Hooks::default());
+    let play = |t: TrackInfo| {
+        p.send(Command::SetQueueTracks {
+            tracks: vec![t],
+            start: 0,
+            pos: Duration::ZERO,
+        })
+    };
+    play(station(srv.url("/silent")));
+    std::thread::sleep(Duration::from_millis(500));
+    let left = Instant::now();
+    play(TrackInfo {
+        path: srv.dir.join("ep1.mp3"),
+        ..Default::default()
+    });
+    wait(10, || {
+        (p.snapshot().position > Duration::ZERO).then_some(())
+    });
+    assert!(left.elapsed() < Duration::from_secs(3));
+    p.send(Command::Quit);
+}
+
+/// One that's over each time is asked less and less often.
+#[test]
+fn a_station_that_ends_at_once_isnt_asked_every_second() {
+    let srv = start_server();
+    let p = null_player(Hooks::default());
+    p.send(Command::SetQueueTracks {
+        tracks: vec![station(srv.url("/hls/short.m3u8"))],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    wait(20, || {
+        let r = p.snapshot().reconnect?;
+        (r.attempt == 3).then_some(())
     });
     p.send(Command::Quit);
 }

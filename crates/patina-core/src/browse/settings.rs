@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use crate::audio::output::exclusive::HwDevice;
 use crate::audio::output::{Backend, BitPerfect, OutDevice, RATES, SampleFormat};
-use crate::config::{Backdrop, Config, Layout, SidebarMode, Theme, Visualizer};
+use crate::config::{Backdrop, Config, Layout, MiniLook, SidebarMode, Theme, Visualizer};
 use crate::control::wire::Fixed;
 use crate::dsp::resample::Quality;
 use crate::remote::{ServerKind, ServerStatus, StreamFormat};
@@ -28,6 +28,11 @@ mod playback;
 mod podcasts;
 mod remote_control;
 
+/// How the Mini Player looks. It goes by a name rather than as a key of its
+/// own: a player from before 5.3 that controls this one couldn't read
+/// that, and Settings wouldn't open there.
+pub const MINI_PLAYER: Key = Key::Info("mini-player");
+
 /// Which option a row is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Key {
@@ -44,9 +49,9 @@ pub enum Key {
     /// Which source an album shared by several comes from.
     SourceOrder,
     Theme,
-    /// The GUI's sidebar with the window wider than it's tall.
     /// How the window is laid out.
     Layout,
+    /// The GUI's sidebar with the window wider than it's tall.
     SidebarLandscape,
     /// And taller than it's wide.
     SidebarPortrait,
@@ -221,7 +226,8 @@ pub enum Key {
     CaFile,
     /// Android: trust certificates installed on the phone.
     TrustPhoneCerts,
-    /// Read-only facts: where files are.
+    /// Rows that go by a name: read-only facts, such as where files are, and
+    /// what came after others were already asking for these ([`MINI_PLAYER`]).
     Info(#[serde(deserialize_with = "crate::control::wire::fixed")] Fixed),
 }
 
@@ -784,6 +790,7 @@ mod tests {
         // What works on a phone stays.
         for k in [
             Key::Layout,
+            MINI_PLAYER,
             Key::Theme,
             Key::Backend,
             Key::BufferMs,

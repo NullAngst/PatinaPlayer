@@ -8,7 +8,7 @@ mod common;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -220,6 +220,12 @@ fn plex(seen: Arc<Mutex<Seen>>) -> String {
                 mc(json!({"Metadata": [track("101", 1, true), track("102", 2, true)]}))
             }
             ("GET", "/library/metadata/101") => mc(json!({"Metadata": [track("101", 1, true)]})),
+            // In no hurry with this one.
+            ("GET", "/library/metadata/102") => {
+                drop(s);
+                std::thread::sleep(Duration::from_secs(30));
+                mc(json!({}))
+            }
             // A song whose file Plex can't open, asked with checkFiles.
             ("GET", "/library/metadata/103") => {
                 assert_eq!(r.get("checkFiles"), Some("1"));
@@ -359,6 +365,11 @@ fn connecting_finds_a_working_address_and_reads_the_library() {
     assert!(original);
     assert!(u.starts_with(&format!("{url}/library/parts/1010/")), "{u}");
     assert!(u.contains("X-Plex-Token=SERVERTOKEN"));
+    // It's slow to say where a file is: the synced answer does, and soon.
+    let asked = Instant::now();
+    let (u, _) = c.stream_url("102").unwrap();
+    assert!(u.starts_with(&format!("{url}/library/parts/1020/")), "{u}");
+    assert!(asked.elapsed() < Duration::from_secs(12));
     // A file Plex can't open says so, instead of a 500 from the download.
     let e = c.stream_url("103").unwrap_err().to_string();
     assert!(

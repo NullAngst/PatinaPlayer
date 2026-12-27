@@ -44,6 +44,11 @@ impl Browser {
         match config::edit_podcast_feed(&self.config_path, url, false) {
             Ok(_) => {
                 self.feeds.retain(|f| f != url);
+                if let Some(lib) = &self.lib
+                    && let Err(e) = crate::podcast::delete_downloads_of(lib, url)
+                {
+                    self.error(format!("couldn't delete its downloads: {e}"));
+                }
                 if let Some(pod) = &self.pod {
                     pod.set_feeds(self.feeds.clone());
                 }
@@ -51,6 +56,7 @@ impl Browser {
                 if let Some(stack) = self.stacks.get_mut(&Section::Podcasts) {
                     stack.truncate(1);
                 }
+                self.refresh_section(Section::Downloads);
                 self.note("Unsubscribed");
             }
             Err(e) => self.error(format!("couldn't save: {e}")),

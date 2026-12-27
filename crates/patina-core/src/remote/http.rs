@@ -6,8 +6,47 @@ use serde::{Deserialize, Deserializer};
 
 use super::{RemoteError, Result};
 
+/// The most one answer from your own server may hold. An 85,000 song
+/// library is a big answer, and a broken server's never ends.
+pub const BODY_SERVER: usize = 256 << 20;
+
 pub fn client() -> Result<reqwest::blocking::Client> {
+    build(true)
+}
+
+/// One that only follows a server's redirects to itself: Plex's token is
+/// in a header, which would go along to anywhere.
+pub fn client_for_one_host() -> Result<reqwest::blocking::Client> {
+    build(false)
+}
+
+/// Whether a server may send us on from one address to the other. Never
+/// off HTTPS: the login would cross the network for anybody to read.
+fn may_follow(from: &url::Url, to: &url::Url, elsewhere: bool) -> std::result::Result<(), String> {
+    if from.scheme() == "https" && to.scheme() != "https" {
+        return Err("the server sends us from HTTPS to an address without it".into());
+    }
+    if !elsewhere && from.host_str() != to.host_str() {
+        return Err("the server sends us to another one".into());
+    }
+    Ok(())
+}
+
+fn build(elsewhere: bool) -> Result<reqwest::blocking::Client> {
     crate::net::client_builder()
+        .redirect(reqwest::redirect::Policy::custom(move |a| {
+            if a.previous().len() > 10 {
+                return a.error("too many redirects");
+            }
+            let ok = match a.previous().last() {
+                Some(from) => may_follow(from, a.url(), elsewhere),
+                None => Ok(()),
+            };
+            match ok {
+                Ok(()) => a.follow(),
+                Err(why) => a.error(why),
+            }
+        }))
         .connect_timeout(Duration::from_secs(10))
         // Big libraries make for slow first pages on small servers.
         .timeout(Duration::from_secs(60))
@@ -25,12 +64,22 @@ pub fn http_err(e: reqwest::Error) -> RemoteError {
     RemoteError::Http(crate::net::error_text(e))
 }
 
+/// A server's answer, whole.
+pub fn body_of(resp: reqwest::blocking::Response) -> Result<Vec<u8>> {
+    crate::net::read_body(resp, BODY_SERVER).map_err(|e| RemoteError::Http(e.to_string()))
+}
+
 pub fn get_bytes(
     c: &reqwest::blocking::Client,
     url: &str,
     query: &[(&str, String)],
 ) -> Result<(Vec<u8>, String)> {
-    let resp = c.get(url).query(query).send().map_err(http_err)?;
+    checked(c.get(url).query(query).send().map_err(http_err)?)
+}
+
+/// An answer's body and what it says it is, or what its HTTP status means.
+/// A proxy in front of the server answers with one when the server doesn't.
+pub fn checked(resp: reqwest::blocking::Response) -> Result<(Vec<u8>, String)> {
     let status = resp.status();
     let ctype = resp
         .headers()
@@ -38,8 +87,8 @@ pub fn get_bytes(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    let body = resp.bytes().map_err(http_err)?.to_vec();
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+    let body = body_of(resp)?;
+    if status == reqwest::StatusCode::UNAUTHORIZED {
         // Some servers answer bad logins with a 401 and a JSON body; let
         // the caller read the body if there is one.
         if !ctype.contains("json") {
@@ -185,6 +234,17 @@ mod tests {
         assert_eq!(date_secs("2023-11-14T22:13:20.000Z"), Some(1_700_000_000));
         assert_eq!(date_secs("2023-11-14 22:13:20"), Some(1_700_000_000));
         assert_eq!(date_secs("soon"), None);
+    }
+
+    #[test]
+    fn a_login_isnt_sent_on_in_the_clear() {
+        let u = |s: &str| url::Url::parse(s).unwrap();
+        let ok = |a: &str, b: &str, elsewhere| may_follow(&u(a), &u(b), elsewhere).is_ok();
+        assert!(ok("http://nas/rest", "https://nas/rest", true));
+        assert!(ok("http://nas/rest", "http://music.lan/rest", true));
+        assert!(!ok("https://nas/rest", "http://nas/rest", true));
+        assert!(!ok("https://nas/", "https://other/", false));
+        assert!(ok("http://nas/", "http://nas:32400/web", false));
     }
 
     #[test]

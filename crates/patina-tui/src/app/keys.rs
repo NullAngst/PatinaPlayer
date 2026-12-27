@@ -1,6 +1,7 @@
 //! The keyboard: what a key does first, before the part of the screen
 //! that has focus gets it, and the sidebar's keys.
 
+use super::settings_keys::CHOICE_GONE;
 use super::*;
 
 impl App {
@@ -75,7 +76,19 @@ impl App {
         }
         match std::mem::replace(&mut self.modal, Modal::None) {
             Modal::None => {}
-            Modal::Help => return,
+            Modal::Help => {
+                let by = match k.code {
+                    KeyCode::Up | KeyCode::Char('k') => -1,
+                    KeyCode::Down | KeyCode::Char('j') => 1,
+                    KeyCode::PageUp => -10,
+                    KeyCode::PageDown | KeyCode::Char(' ') => 10,
+                    // Any other key closes it.
+                    _ => return,
+                };
+                self.modal = Modal::Help;
+                self.help_top = self.help_top.saturating_add_signed(by);
+                return;
+            }
             Modal::Palette {
                 mut query,
                 mut selected,
@@ -226,7 +239,12 @@ impl App {
                     KeyCode::Enter => {
                         let home = self.home_mut();
                         home.cast_to(None);
-                        return home.change_setting(&SettingKey::Device, Change::Choose(selected));
+                        let picked = options.get(selected);
+                        let pick = picked.and_then(|o| home.choice(&SettingKey::Device, &o.0));
+                        return match pick {
+                            Some(c) => home.change_setting(&SettingKey::Device, c),
+                            None => self.b.note(CHOICE_GONE),
+                        };
                     }
                     KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
                     KeyCode::Down | KeyCode::Char('j') => {
@@ -271,7 +289,13 @@ impl App {
             } => {
                 match k.code {
                     KeyCode::Esc => {}
-                    KeyCode::Enter => self.change_setting(key, Change::Choose(selected)),
+                    KeyCode::Enter => {
+                        let picked = options.get(selected);
+                        match picked.and_then(|o| self.b.choice(&key, &o.0)) {
+                            Some(c) => self.change_setting(key, c),
+                            None => self.b.note(CHOICE_GONE),
+                        }
+                    }
                     KeyCode::Up | KeyCode::Char('k') => {
                         selected = selected.saturating_sub(1);
                         self.modal = Modal::PickChoice {
@@ -310,6 +334,16 @@ impl App {
                 return;
             }
         }
+        // On a setting, l and H change it. Anywhere else they love the song
+        // playing and open what was played.
+        let steps = matches!(k.code, KeyCode::Char('l' | 'H')) && !ctrl;
+        if steps
+            && self.focus == Focus::Content
+            && self.b.section.is_settings_page()
+            && self.settings_key(k)
+        {
+            return;
+        }
         if self.global_key(k) {
             return;
         }
@@ -343,7 +377,10 @@ impl App {
             KeyCode::Char('l') => self.b.toggle_love(),
             KeyCode::Char('Y') => self.pick_rate(None),
             KeyCode::Char('q') => self.queue_panel = !self.queue_panel,
-            KeyCode::Char('?') => self.modal = Modal::Help,
+            KeyCode::Char('?') => {
+                self.help_top = 0;
+                self.modal = Modal::Help;
+            }
             KeyCode::Char(':') => {
                 self.modal = Modal::Palette {
                     query: String::new(),
@@ -433,5 +470,126 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::controlling::tests::{browser, press, row, screen};
+    use super::*;
+
+    fn app() -> App {
+        App::new(browser(false), ArtView::new(crate::art::Mode::Off))
+    }
+
+    /// On the row of a setting, with the list holding the keyboard.
+    fn on_setting(app: &mut App, page: Section, is: impl Fn(&SettingKey) -> bool) {
+        app.b.switch(page);
+        app.focus = Focus::Content;
+        let rows = &app.b.level().unwrap().items;
+        let at = rows
+            .iter()
+            .position(|i| matches!(i, Item::Setting(s) if is(&s.key)));
+        assert!(app.b.select(at.expect("the setting is there")));
+    }
+
+    fn whole(app: &mut App, w: u16, h: u16) -> String {
+        let b = screen(app, w, h);
+        (0..h).map(|y| row(&b, y, w) + "\n").collect()
+    }
+
+    #[test]
+    fn l_and_h_step_a_setting() {
+        let mut app = app();
+        on_setting(&mut app, Section::Eq, |k| *k == SettingKey::EqPreamp);
+        let preamp = |app: &App| app.b.selected_setting().unwrap().control;
+        let was = preamp(&app);
+        press(&mut app, KeyCode::Char('h'));
+        let lower = preamp(&app);
+        assert_ne!(lower, was);
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(preamp(&app), was);
+        // Anywhere else H still opens what was played.
+        app.b.switch(Section::Radio);
+        press(&mut app, KeyCode::Char('H'));
+        assert_eq!(app.b.section, Section::History);
+    }
+
+    #[test]
+    fn h_doesnt_press_a_button() {
+        let mut app = app();
+        // The first says "Pick one".
+        let first = Change::Choose(1);
+        app.b.change_setting(&SettingKey::AmpAdd, first);
+        // Stepping through what can be added would add it.
+        on_setting(&mut app, Section::Amp, |k| *k == SettingKey::AmpAdd);
+        let rows = app.b.level().unwrap().items.len();
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.b.level().unwrap().items.len(), rows);
+        let gone = |k: &SettingKey| matches!(k, SettingKey::AmpRemove(_));
+        on_setting(&mut app, Section::Amp, gone);
+        press(&mut app, KeyCode::Char('h'));
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.b.level().unwrap().items.len(), rows);
+        press(&mut app, KeyCode::Enter);
+        assert!(app.b.level().unwrap().items.len() < rows);
+    }
+
+    #[test]
+    fn the_help_scrolls_to_its_end() {
+        let mut app = app();
+        press(&mut app, KeyCode::Char('?'));
+        assert!(!whole(&mut app, 80, 24).contains("Ctrl+Q"));
+        for _ in 0..20 {
+            press(&mut app, KeyCode::PageDown);
+            whole(&mut app, 80, 24);
+        }
+        assert!(whole(&mut app, 80, 24).contains("Ctrl+Q"));
+        // Up moves at once, however often Down was pressed at the end.
+        press(&mut app, KeyCode::PageUp);
+        assert!(!whole(&mut app, 80, 24).contains("Ctrl+Q"));
+        press(&mut app, KeyCode::Char('x'));
+        assert!(matches!(app.modal, Modal::None));
+    }
+
+    #[test]
+    fn boxes_fit_a_small_terminal() {
+        let mut app = app();
+        let msg = "word ".repeat(40) + "end";
+        let action = ConfirmAction::ClearCache;
+        app.modal = Modal::Confirm { msg, action };
+        let s = whole(&mut app, 80, 24);
+        assert!(s.contains("end") && s.contains(" no"), "{s}");
+
+        app.modal = Modal::Palette {
+            query: String::new(),
+            selected: 20,
+        };
+        let picked = crate::palette::matches("")[20].name;
+        let s = whole(&mut app, 80, 12);
+        assert!(s.contains(picked), "{picked} in {s}");
+    }
+
+    #[test]
+    fn a_click_doesnt_go_through_a_box() {
+        let mut app = app();
+        on_setting(&mut app, Section::Eq, |k| *k == SettingKey::EqPreamp);
+        whole(&mut app, 100, 40);
+        let was = app.b.level().unwrap().selected;
+        press(&mut app, KeyCode::Char('?'));
+        let mouse = |kind| MouseEvent {
+            kind,
+            column: 50,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.mouse(mouse(MouseEventKind::Down(MouseButton::Left)));
+        app.mouse(mouse(MouseEventKind::ScrollDown));
+        assert_eq!(app.b.level().unwrap().selected, was);
+        assert_eq!(app.help_top, 1);
+        app.mouse(mouse(MouseEventKind::Down(MouseButton::Right)));
+        assert!(matches!(app.modal, Modal::None));
+        app.mouse(mouse(MouseEventKind::ScrollDown));
+        assert_ne!(app.b.level().unwrap().selected, was);
     }
 }

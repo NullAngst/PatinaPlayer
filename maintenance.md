@@ -163,7 +163,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.2.0` for `v5.2.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.3.0` for `v5.3.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
@@ -175,6 +175,9 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 2. Leave it from the strip: the window should grow to 360 by 420, the least the rest of the app fits in (`LEAST` in `crates/patina-gui/src/bridge/mini.rs`, and `min-width` and `min-height` in `app.slint`, which have to agree).
 3. Play an album with the Mini Player open. The seek bar should turn into a waveform within a second or two, and the next songs' should be there as they start. `cargo test -p patina-core --test waveforms` checks they're made for the song and the next three, kept, and sent to a controller. If they stop coming, look at `line_up` in `crates/patina-core/src/level/service.rs`.
 4. They're in the `waveforms` table in `library.db`, 256 bytes a song. Emptying that table is safe: they're made again as songs play.
+5. The Minimal look (Settings, Appearance, Mini Player) is `crates/patina-gui/ui/mini_minimal.slint`, and what it shares with the Normal one is in `mini_parts.slint`. Do step 1 with it too, once with a mouse and once on a phone. It goes from the cover on the left to the cover on top, and then to the strip; the sizes are `flat-across` and `flat-least` in `mini_player.slint`.
+6. Its colors are made in `bridge/mini_colors.rs` from one hue of the cover. `cargo test -p patina-gui mini_colors` checks that the text, the icons and the buttons read on every hue, in the dark, black and light themes. If a cover comes out in a color it doesn't have, look at `hue_of` in `bridge/cover_color.rs`.
+7. A right-click menu that opens but does nothing: the row has to open it, since it says first what the menu is about (`menu-opened`). That's why the `ContextMenuArea`s in `list_row.slint`, `album_tile.slint` and `queue.slint` have `enabled: false`. After a Slint update, right-click a song, an album and a song in the queue, and pick Play.
 
 ## 5.19. The three layouts
 

@@ -171,6 +171,8 @@ struct Feeder {
     pending_off: usize,
     stashed: Option<FeedCmd>,
     retry: Option<Retry>,
+    /// When the stream was opened, and which reconnect the next one is.
+    live_since: Option<(Instant, u32)>,
     last_title_poll: Instant,
     last_mark: u64,
     /// The current segment: first ring frame, track position there, rate.
@@ -289,6 +291,20 @@ const MAX_CONSECUTIVE_ERRORS: usize = 25;
 /// run through a whole queue of them (and it's not the songs' fault).
 const MAX_AWAY_IN_A_ROW: usize = 3;
 
+/// A stream that lasts this long is all right again.
+const STEADY: Duration = Duration::from_secs(30);
+
+/// How long this entry is. The library or the server knows best, except
+/// about episodes: the feed doesn't know of the ads put into the file on
+/// its way here, and an episode is heard once you're near its end.
+fn length_of(info: &TrackInfo, src: &Source) -> Option<Duration> {
+    let own = src.info().duration;
+    if info.kind == MediaKind::Podcast && !src.length_guessed() {
+        return own.or(info.duration);
+    }
+    info.duration.or(own)
+}
+
 /// Reconnect backoff: 1, 2, 4, 8, 16, then every 30 s.
 fn backoff(attempt: u32) -> Duration {
     Duration::from_secs((1u64 << attempt.saturating_sub(1).min(5)).min(30))
@@ -326,6 +342,7 @@ impl Feeder {
             pending_off: 0,
             stashed: None,
             retry: None,
+            live_since: None,
             last_title_poll: Instant::now(),
             last_mark: 0,
             seg: (0, Duration::ZERO, 0),
@@ -411,7 +428,7 @@ impl Feeder {
                         }
                         // Without a ring, when the output was stuck, it
                         // takes opening the song to get another.
-                        let on = here && self.ring.is_some();
+                        let on = here && self.ring.is_some() && self.ring_fits();
                         if on && self.source.as_mut().is_some_and(|s| s.seek(pos).is_ok()) {
                             self.announce(pos);
                         } else {
@@ -455,6 +472,11 @@ impl Feeder {
         }
         self.shared.end_of_queue.store(false, Ordering::Release);
         self.shared.drained.store(false, Ordering::Release);
+        if self.ring.as_ref().is_some_and(|r| r.is_abandoned()) {
+            // Its output is closed. The next song gets another anyway.
+            self.ring = None;
+            self.format = None;
+        }
         if self.ring.is_none() {
             return;
         }
@@ -534,7 +556,9 @@ impl Feeder {
             return Source::open_stream(reader, name, self.open_options(info))
                 .map_err(|e| e.to_string());
         }
-        let resolved = crate::radio::resolve(&url).map_err(|e| e.to_string())?;
+        let resolved = crate::radio::resolve_until(&url, &self.shared.abort_io)
+            .ok_or("interrupted")?
+            .map_err(|e| e.to_string())?;
         let mut last = String::new();
         for s in &resolved.streams {
             if self.shared.abort_io.load(Ordering::Relaxed) {
@@ -666,7 +690,10 @@ impl Feeder {
         if pos > Duration::ZERO
             && let Err(e) = src.seek(pos)
         {
-            log::warn!("seek failed in {label}: {e}");
+            // From the start then, and saying so.
+            log::warn!("can't start {label} at {pos:?}: {e}");
+            drop(src);
+            return self.open(entry, Duration::ZERO, attempt, join);
         }
 
         // Local files: the file's own tags are the truth. Streams: keep
@@ -687,12 +714,15 @@ impl Feeder {
                     bits: s.bits,
                     kbps: s.kbps.or(info.kbps),
                     lossless: s.lossless,
-                    duration: info.duration.or(s.duration).filter(|_| !info.is_live()),
+                    duration: length_of(&info, &src).filter(|_| !info.is_live()),
                     album: info.album.clone().or_else(|| s.album.clone()),
                     ..info.clone()
                 }
             }
         };
+        if merged.is_live() {
+            self.live_since = Some((Instant::now(), attempt));
+        }
         self.queue.locked().opened(entry, merged.clone());
 
         let fmt = src.format();
@@ -875,6 +905,16 @@ impl Feeder {
         });
     }
 
+    /// The number of the reconnect a stream that just ended needs. One that
+    /// played for a while starts over; one that ends at once each time is
+    /// asked less and less.
+    fn next_attempt(&self) -> u32 {
+        match self.live_since {
+            Some((at, attempt)) if at.elapsed() < STEADY => attempt,
+            _ => 1,
+        }
+    }
+
     fn reconnect(&mut self, entry: EntryId, attempt: u32) {
         self.retry = None;
         if !self.queue.locked().contains(entry) {
@@ -1048,15 +1088,19 @@ impl Feeder {
             }
         }
         if self.pushable() == 0 {
-            // Keep only what's held back, at the front.
-            self.pending.drain(..self.pending_off);
-            self.pending_off = 0;
+            // Drop what went into the ring. What's held back moves to the
+            // front, but not each time: with a long crossfade it's
+            // megabytes.
+            if self.pending_off * 2 >= self.pending.len() {
+                self.pending.drain(..self.pending_off);
+                self.pending_off = 0;
+            }
             self.dec.clear();
             let res = self.source.as_mut().unwrap().decode_into(&mut self.dec);
             match res {
                 Ok(0) if live => {
                     self.source = None;
-                    self.schedule_retry(self.entry, 1, "stream ended".into());
+                    self.schedule_retry(self.entry, self.next_attempt(), "stream ended".into());
                     return;
                 }
                 Ok(0) => {
@@ -1087,7 +1131,7 @@ impl Feeder {
                 Err(_) if self.shared.abort_io.load(Ordering::Relaxed) => return,
                 Err(e) if live => {
                     self.source = None;
-                    self.schedule_retry(self.entry, 1, e.to_string());
+                    self.schedule_retry(self.entry, self.next_attempt(), e.to_string());
                     return;
                 }
                 // A server song that breaks off in its last couple of
@@ -1202,6 +1246,17 @@ impl Feeder {
         // Announced with nothing pending, so the segment starts at the
         // first of the fresh samples, still in `dec`.
         self.announce(pos);
+    }
+
+    /// Whether the ring takes what this source sends now. A file can change
+    /// format halfway, and be cut short by a seek before the ring did.
+    fn ring_fits(&self) -> bool {
+        let (Some(src), Some(ring)) = (self.source.as_ref().map(|s| s.format()), self.format)
+        else {
+            return false;
+        };
+        let rate = self.rs.as_ref().map_or(ring.rate, |r| r.from);
+        (rate, ring.channels) == (src.rate, src.channels)
     }
 
     /// Frames in `pending`, held back or not.

@@ -208,3 +208,26 @@ fn rate_change_reopens_and_keeps_every_frame() {
     let got = play_captured(vec![a, b]);
     assert_eq!(got.len(), expected);
 }
+
+/// FFmpeg gives up on a seek into the last moments of a FLAC file without
+/// a seek table. The song went on from its start instead.
+#[test]
+fn a_seek_reaches_the_very_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.flac");
+    let st = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+        .args(["-i", "sine=f=440:r=44100:d=30"])
+        .arg(&p)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    for ms in [1000u64, 29_000, 29_700, 29_800, 29_850, 29_900, 29_990] {
+        let mut src = Source::open(&p).unwrap();
+        src.seek(std::time::Duration::from_millis(ms)).unwrap();
+        let mut out = Vec::new();
+        while src.decode_into(&mut out).unwrap() > 0 {}
+        let left = out.len() / src.format().channels as usize;
+        assert_eq!(left as u64, (30_000 - ms) * 441 / 10, "from {ms} ms");
+    }
+}

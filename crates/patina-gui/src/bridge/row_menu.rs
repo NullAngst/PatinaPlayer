@@ -124,7 +124,7 @@ impl State {
                 if let Some(Item::Podcast(p)) = item {
                     self.confirm(
                         ui,
-                        format!("Unsubscribe from \"{}\"? Its episodes and your place in them are forgotten.", p.title),
+                        format!("Unsubscribe from \"{}\"? Its episodes and your place in them are forgotten, and the ones you downloaded are deleted.", p.title),
                         "Unsubscribe",
                         Confirm::Unsubscribe(p.feed_url),
                     );
@@ -231,8 +231,8 @@ impl State {
                 self.b.play_queue_position(i);
                 self.follow = true;
             }
-            "up" => self.queue_sel = self.b.move_queue_position(i, -1),
-            "down" => self.queue_sel = self.b.move_queue_position(i, 1),
+            "up" => self.queue_drag(ui, i, i.saturating_sub(1)),
+            "down" => self.queue_drag(ui, i, i + 1),
             "remove" => self.b.remove_queue_selection(i),
             "playlist" => {
                 let paths = self.b.queue_selection_paths(i);

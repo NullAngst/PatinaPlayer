@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use alsa::mixer::{Mixer, Selem, SelemId};
+use alsa::mixer::{Mixer, Selem, SelemChannelId, SelemId};
 use alsa::pcm::{Access, Format, HwParams, PCM};
 use alsa::{Direction, Round, ValueOr};
 
@@ -84,6 +84,10 @@ fn card_index(device: &str) -> Option<i32> {
 struct HwVolume {
     mixer: Mixer,
     id: SelemId,
+    /// How loud each channel was before this played.
+    before: Vec<(SelemChannelId, i64)>,
+    /// The same, as this last set it.
+    after: Vec<(SelemChannelId, i64)>,
 }
 
 impl HwVolume {
@@ -111,12 +115,53 @@ impl HwVolume {
                 found = Some(SelemId::new(&name, id.get_index()));
             }
         }
-        found.map(|id| Self { mixer, id })
+        found.map(|id| {
+            let mut v = Self {
+                mixer,
+                id,
+                before: Vec::new(),
+                after: Vec::new(),
+            };
+            v.before = v.levels();
+            v.after = v.before.clone();
+            v
+        })
+    }
+
+    fn levels(&self) -> Vec<(SelemChannelId, i64)> {
+        let _ = self.mixer.handle_events();
+        let Some(se) = self.mixer.find_selem(&self.id) else {
+            return Vec::new();
+        };
+        SelemChannelId::all()
+            .iter()
+            .filter(|c| se.has_playback_channel(**c))
+            .filter_map(|c| Some((*c, se.get_playback_volume(*c).ok()?)))
+            .collect()
+    }
+
+    /// Give the card its own volume back: everything else plays at it too.
+    /// Unless somebody has changed it since, who meant it.
+    fn put_back(&self) {
+        if self.after == self.before || self.levels() != self.after {
+            return;
+        }
+        let Some(se) = self.mixer.find_selem(&self.id) else {
+            return;
+        };
+        for (c, v) in &self.before {
+            let _ = se.set_playback_volume(*c, *v);
+        }
     }
 
     /// Slider position 0 to 1. dB where the control knows its dB scale,
     /// following the same cubic curve as the software volume.
-    fn set(&self, slider: f64) {
+    fn set(&mut self, slider: f64) {
+        self.turn(slider);
+        self.after = self.levels();
+    }
+
+    fn turn(&self, slider: f64) {
         let Some(se) = self.mixer.find_selem(&self.id) else {
             return;
         };
@@ -371,6 +416,9 @@ impl Drop for ExclusiveOutput {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+        if let Some(v) = &self.volume {
+            v.locked().put_back();
         }
     }
 }

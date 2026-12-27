@@ -25,6 +25,8 @@ use crate::eq::{
 /// Changes are written this long after the last one, so a drag doesn't
 /// write the file a hundred times.
 const SAVE_AFTER: Duration = Duration::from_millis(600);
+/// The biggest file worth importing. A real one is a few lines of text.
+const EQ_FILE: u64 = 1 << 20;
 
 pub const EQ_BIT_PERFECT: &str =
     "Bit-perfect is on, and it skips the EQ. Set bit-perfect to Off or Auto to use it.";
@@ -385,6 +387,12 @@ impl Browser {
     /// Import an AutoEq or Equalizer APO file as a preset, and use it.
     pub fn eq_import(&mut self, path: &Path) {
         far!(self, EqImport { path: path.into() });
+        // The path can come from a controller, and a device or a pipe read
+        // whole would never end.
+        let fits = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= EQ_FILE);
+        if path.exists() && !fits {
+            return self.error(format!("{} isn't an EQ file", path.display()));
+        }
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => return self.error(format!("can't read {}: {e}", path.display())),
@@ -831,7 +839,7 @@ pub fn eq_rows(st: &EqState, greyed: bool) -> Vec<(Option<&'static str>, Setting
                     "Bands",
                     Key::EqGraphic(i),
                     format!("{} Hz", freq_label(*f)),
-                    "h and l move it half a dB.",
+                    "From -12 to +12 dB, in halves.",
                     Control::Number {
                         value: (g * 10.0).round() as i64,
                         min: -(GRAPHIC_RANGE as i64) * 10,
@@ -849,7 +857,7 @@ pub fn eq_rows(st: &EqState, greyed: bool) -> Vec<(Option<&'static str>, Setting
                     "Bands",
                     Key::EqBand(i),
                     format!("Band {}", i + 1),
-                    "Type it AutoEq style: PK 105 Hz 6.7 dB Q 0.7 (PK, LS, HS, LP, HP, NO). h and l move the gain.",
+                    "Type it AutoEq style: PK 105 Hz 6.7 dB Q 0.7 (PK, LS, HS, LP, HP, NO).",
                     Control::Text {
                         value: band_text(b),
                         empty: "",

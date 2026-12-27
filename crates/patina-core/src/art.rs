@@ -13,7 +13,6 @@ use image::{DynamicImage, ImageFormat, RgbaImage};
 use lofty::config::ParseOptions;
 use lofty::file::{TaggedFile, TaggedFileExt};
 use lofty::picture::PictureType;
-use lofty::probe::Probe;
 
 /// Names checked, in order, when a file has no embedded art.
 const FOLDER_NAMES: &[&str] = &[
@@ -81,7 +80,7 @@ pub fn folder_image(dir: &Path) -> Option<PathBuf> {
 /// rate: finding that out can mean reading a lot more of the file.
 fn read_tags(track: &Path) -> Option<TaggedFile> {
     let opts = ParseOptions::new().read_properties(false);
-    Probe::open(track).ok()?.options(opts).read().ok()
+    crate::tag_file::read(track, opts)
 }
 
 fn embedded_bytes(track: &Path) -> Option<Vec<u8>> {

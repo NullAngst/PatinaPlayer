@@ -37,7 +37,12 @@ impl State {
         } else {
             !look.theme.is_kawaii()
         };
+        // The Minimal Mini Player is one color, over all of the window.
+        let flat = look.mini_player == patina_core::config::MiniLook::Minimal;
+        ui.set_mini_flat(flat);
+        let flat = flat && ui.get_mini_view();
         let own = ui.global::<P>().get_own();
+        let theirs = own.clone();
         let own = if wall { wall_colors::black(&own) } else { own };
         let bg = own.bg;
         // An album open on the wall turns the page its cover's color.
@@ -50,10 +55,11 @@ impl State {
             bg.as_argb_encoded(),
             look.backdrop_strength,
             layout.index(),
+            flat,
         );
         // An open album's page on the wall is in its own cover's color.
         let everywhere =
-            room || look.backdrop == patina_core::config::Backdrop::Everywhere && !open;
+            !flat && (room || look.backdrop == patina_core::config::Backdrop::Everywhere && !open);
         ui.global::<P>()
             .set_wash(everywhere && ui.get_np_has_blur());
         let has = ui.get_np_has_art();
@@ -61,10 +67,20 @@ impl State {
         if key == self.blur_key && flags == self.look_flags && poster == self.poster {
             return;
         }
+        // The next song's cover isn't read yet: the last one's colors stay
+        // until it is, or the whole window would flash the theme's between
+        // every two songs.
+        let loading = !has
+            && self
+                .playing_path()
+                .is_some_and(|p| self.art.loading(&Req::Track(p), LARGE));
+        if loading && self.blur_key.is_some() && flags == self.look_flags && poster == self.poster {
+            return;
+        }
         self.blur_key = key;
         self.look_flags = flags;
         self.poster = poster;
-        let art = has.then(|| ui.get_np_art());
+        let art = self.np_cover.clone().filter(|_| has);
         let img = art.as_ref().filter(|_| want_blur).and_then(blurred);
         let veil = img.as_ref().map_or(0.0, |i| {
             wash_veil(i, f32::from(look.backdrop_strength) / 100.0, bg, own.muted)
@@ -111,6 +127,23 @@ impl State {
             tint.set_on(false);
             ui.global::<P>().set_cover(p);
             ui.global::<P>().set_from_cover(true);
+        }
+        ui.global::<P>().set_one_color(flat);
+        if flat {
+            use mini_colors::Seed;
+            // The pastel themes keep their pink here too.
+            let seed = match &art {
+                _ if theme.is_kawaii() => Seed::Strong(theirs.verdigris),
+                Some(a) => hue_of(a).map_or(Seed::Faint(theirs.verdigris), Seed::Strong),
+                None => Seed::Strong(theirs.verdigris),
+            };
+            let f = mini_colors::flat(&theirs, seed);
+            tint.set_on(false);
+            ui.global::<P>().set_cover(f.palette);
+            ui.global::<P>().set_from_cover(true);
+            let ink = ui.global::<MiniInk>();
+            ink.set_play(f.play);
+            ink.set_on_play(f.on_play);
         }
     }
 

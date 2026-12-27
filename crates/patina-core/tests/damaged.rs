@@ -80,3 +80,18 @@ fn a_file_that_is_all_damage_doesnt_open() {
     std::fs::write(&p, &b).unwrap();
     assert!(Source::open(&p).is_err());
 }
+
+/// Forty-four bytes that say they're a WAV. On repeat it would be opened
+/// over and over.
+#[test]
+fn a_header_without_a_song_doesnt_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.wav");
+    make(&p, &[]);
+    let mut b = std::fs::read(&p).unwrap();
+    let data = b.windows(4).position(|w| w == b"data").unwrap();
+    b.truncate(data + 8);
+    b[data + 4..].fill(0);
+    std::fs::write(&p, &b).unwrap();
+    assert!(Source::open(&p).is_err());
+}

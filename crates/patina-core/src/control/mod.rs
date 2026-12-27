@@ -186,6 +186,10 @@ mod tests {
                 r#"{"cmd":"seek","ms":61000}"#,
                 Command::Seek(Duration::from_secs(61)),
             ),
+            (
+                r#"{"cmd":"seek","ms":61000,"entry":7}"#,
+                Command::SeekIn(7, Duration::from_secs(61)),
+            ),
             (r#"{"cmd":"volume","value":0.5}"#, Command::SetVolume(0.5)),
             (r#"{"cmd":"volume","value":7}"#, Command::SetVolume(1.0)),
             (r#"{"cmd":"mute"}"#, Command::ToggleMute),

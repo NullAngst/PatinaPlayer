@@ -305,6 +305,7 @@ export component WallBar inherits Rectangle {
                     radius: 16px;
                     art: root.song.art;
                     has-art: root.song.has-art;
+                    ground: WallInk.text.with-alpha(0.12);
                     TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: "Open the Mini Player"; clicked => { root.open(); } }
                 }
                 SongName {
@@ -367,6 +368,7 @@ export component WallBar inherits Rectangle {
                     radius: 15px;
                     art: root.song.art;
                     has-art: root.song.has-art;
+                    ground: WallInk.text.with-alpha(0.12);
                     TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: "Open the Mini Player"; clicked => { root.open(); } }
                 }
                 SongName { horizontal-stretch: 1; min-width: 0px; song: root.song; c: root.c; remote-name: root.remote-name; open => { root.open(); } }

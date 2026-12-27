@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 
+use crate::finish_thread;
 use crate::lastfm::{LastFm, LastFmError, Play};
 use crate::library::Library;
 use crate::secrets::Secrets;
@@ -115,10 +116,19 @@ impl ScrobbleService {
             retry_at: None,
             backoff: RETRY_MIN,
         };
-        w.apply(setup);
+        // Till the thread has asked the keyring: it's linked, going by the
+        // settings.
+        w.setup.user = setup.user.clone();
+        w.linked = !setup.user.is_empty();
+        w.publish(None);
         let join = std::thread::Builder::new()
             .name("patina-lastfm".into())
-            .spawn(move || w.run())
+            .spawn(move || {
+                // In here, since a locked keyring asks first and waits for
+                // the answer, and the window shouldn't.
+                w.apply(setup);
+                w.run()
+            })
             .expect("spawn Last.fm thread");
         Ok(Self {
             tx: Some(tx),
@@ -184,7 +194,7 @@ impl Drop for ScrobbleService {
     fn drop(&mut self) {
         self.tx = None;
         if let Some(j) = self.join.take() {
-            let _ = j.join();
+            finish_thread::within(j, finish_thread::NETWORK);
         }
     }
 }

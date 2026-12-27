@@ -171,6 +171,11 @@ impl Analyzer {
             } else {
                 *bar * keep + v * (1.0 - keep)
             };
+            // All the way down, and not ever closer to it: then a paused
+            // one has nothing more to draw.
+            if v == 0.0 && *bar < 0.002 {
+                *bar = 0.0;
+            }
         }
 
         // The wave: the newest stretch, leveled by its recent peak.

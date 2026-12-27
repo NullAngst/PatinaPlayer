@@ -381,6 +381,20 @@ impl Queue {
         }
     }
 
+    /// Songs of a server that has another name now. Without this they'd be
+    /// asked of one that isn't there.
+    pub fn rename_server(&mut self, old: &str, new: &str) {
+        let hit: Vec<(EntryId, TrackInfo)> = self
+            .entries
+            .iter()
+            .filter(|e| e.info.remote.as_ref().is_some_and(|r| r.server == old))
+            .map(|e| (e.id, crate::remote::renamed(&e.info, new)))
+            .collect();
+        for (id, info) in hit {
+            self.set_info(id, info);
+        }
+    }
+
     pub fn mark_failed(&mut self, id: EntryId) {
         if let Some(&i) = self.index.get(&id) {
             self.entries[i].failed = true;
@@ -563,6 +577,24 @@ mod tests {
     fn files(q: &mut Queue, n: usize) -> Vec<EntryId> {
         let paths = (0..n).map(|i| format!("/{i}").into()).collect();
         q.append(paths).into_iter().map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn songs_follow_a_server_to_its_new_name() {
+        let song = |server: &str| TrackInfo {
+            path: format!("server://{server}/A/B/1.flac").into(),
+            remote: Some(crate::remote::RemoteRef {
+                server: server.into(),
+                id: "1".into(),
+                episode: false,
+            }),
+            ..Default::default()
+        };
+        let mut q = Queue::new();
+        let ids = q.append_tracks(vec![song("Home"), song("Home 2")]);
+        q.rename_server("Home", "Haus");
+        assert_eq!(q.get(ids[0]).unwrap().info, song("Haus"));
+        assert_eq!(q.get(ids[1]).unwrap().info, song("Home 2"));
     }
 
     #[test]

@@ -7,7 +7,13 @@ impl State {
     pub(super) fn desktop_tick(&mut self, ui: &AppWindow) {
         let own = &self.home().config.desktop;
         let (tray, close) = (own.tray, own.close_to_tray);
+        let had_tray = self.desktop.has_tray();
         self.desktop.set_tray(tray);
+        // Turned off from another device while the window was hidden there:
+        // nothing would be left to bring it back with.
+        if had_tray && !self.desktop.has_tray() && !ui.window().is_visible() {
+            show_window(ui);
+        }
         self.hide_on_close.set(close && self.desktop.has_tray());
         // Media keys and the tray go with what's heard on this device,
         // whatever the window shows.

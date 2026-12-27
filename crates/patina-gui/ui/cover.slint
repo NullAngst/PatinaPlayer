@@ -10,12 +10,14 @@ export component Cover inherits Rectangle {
     in property <length> radius: 6px;
     // Round, for an artist's picture.
     in property <bool> round;
+    // Behind it while there's no picture.
+    in property <color> ground: P.raised;
     // What shows when there's no picture.
     in property <string> empty-icon: Icons.disc;
     // The picture is still being read.
     in property <bool> waiting;
     border-radius: root.round ? min(self.width, self.height) / 2 : radius * P.round;
-    background: P.raised;
+    background: root.ground;
     border-width: has-art ? 0px : 1px;
     border-color: P.border;
     clip: true;

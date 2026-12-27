@@ -19,12 +19,14 @@ pub mod ampache;
 pub mod dlna;
 pub(crate) mod http;
 pub mod icecast;
+mod pages;
 pub mod plex;
 pub mod plex_tv;
 mod rename;
 pub mod service;
 pub mod subsonic;
 pub mod sync;
+pub mod tell;
 
 use crate::locks::{LockExt, RwLockExt};
 use std::collections::HashMap;
@@ -632,7 +634,6 @@ pub fn is_remote(path: &Path) -> bool {
         .is_some_and(|s| s.starts_with(SCHEME))
 }
 
-/// Which server a server path belongs to.
 /// A picture link worth fetching: http(s), and not Last.fm's grey star,
 /// which servers pass on for artists Last.fm has no picture of.
 pub(crate) fn real_image_url(u: &str) -> bool {
@@ -640,9 +641,24 @@ pub(crate) fn real_image_url(u: &str) -> bool {
         && !u.contains("2a96cbd8b46e442fc41c2b86b821562f")
 }
 
+/// Which server a server path belongs to.
 pub fn server_of(path: &Path) -> Option<&str> {
     let s = path.as_os_str().to_str()?.strip_prefix(SCHEME)?;
     Some(s.split('/').next().unwrap_or(s))
+}
+
+/// A server's song, now that the server is called `new`.
+pub(crate) fn renamed(info: &crate::TrackInfo, new: &str) -> crate::TrackInfo {
+    let mut t = info.clone();
+    if let Some(r) = &mut t.remote {
+        r.server = new.into();
+    }
+    if let Some(old) = server_of(&info.path)
+        && let Ok(rest) = info.path.strip_prefix(root(old))
+    {
+        t.path = root(new).join(rest);
+    }
+    t
 }
 
 /// Points at one song (or podcast episode) on one server.

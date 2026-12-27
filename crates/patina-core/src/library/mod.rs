@@ -18,6 +18,7 @@ mod schema;
 pub mod scope;
 pub mod scrobbles;
 pub mod search;
+pub mod server_waiting;
 pub mod service;
 pub mod smart;
 pub mod smart_io;

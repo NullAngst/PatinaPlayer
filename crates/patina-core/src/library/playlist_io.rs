@@ -53,11 +53,13 @@ pub fn is_playlist_file(p: &Path) -> bool {
 pub fn read_entries(path: &Path) -> std::io::Result<Vec<Entry>> {
     let bytes = std::fs::read(path)?;
     // M3U is supposed to be Latin-1 and M3U8 UTF-8; in practice both are
-    // usually UTF-8. Take UTF-8 when it is, Latin-1 when it isn't.
-    let text = match String::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
-    };
+    // usually UTF-8. A line at a time, since one file with an old name
+    // says nothing about the others.
+    let text: Vec<String> = bytes
+        .split(|&b| b == b'\n')
+        .map(crate::tag_file::text)
+        .collect();
+    let text = text.join("\n");
     let text = text.trim_start_matches('\u{feff}');
     let pls = path
         .extension()
@@ -170,8 +172,24 @@ fn resolve(base: &Path, loc: &str) -> PathBuf {
         return PathBuf::from(loc);
     }
     let loc = unwindows(loc);
-    let p = PathBuf::from(&loc);
-    if p.is_absolute() { p } else { base.join(p) }
+    without_dots(&base.join(loc))
+}
+
+/// "/music/lists/../A/x.flac" is "/music/A/x.flac", which is what the
+/// library calls it.
+fn without_dots(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Write a playlist's songs as M3U8. Returns how many were written.
@@ -213,8 +231,14 @@ pub fn file_name_for(name: &str) -> String {
         .chars()
         .map(|c| if c == '/' || c.is_control() { '_' } else { c })
         .collect();
-    let s = s.trim().trim_start_matches('.').to_string();
-    if s.is_empty() { "playlist".into() } else { s }
+    let s = s.trim().trim_start_matches('.');
+    // A file name can have 255 bytes, and ".m3u8" goes after this.
+    let s = s[..s.floor_char_boundary(200)].trim_end();
+    if s.is_empty() {
+        "playlist".into()
+    } else {
+        s.to_string()
+    }
 }
 
 impl Library {
@@ -337,11 +361,21 @@ mod tests {
     }
 
     #[test]
+    fn one_old_name_doesnt_spoil_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.m3u");
+        std::fs::write(&p, b"Bj\xc3\xb6rk.flac\r\nBj\xf6rn.flac\r\n").unwrap();
+        let e = read_entries(&p).unwrap();
+        let names: Vec<_> = e.iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(names, ["Björk.flac", "Björn.flac"]);
+    }
+
+    #[test]
     fn resolves_locations() {
         let base = Path::new("/music/lists");
         assert_eq!(
             resolve(base, "../A/x.flac"),
-            PathBuf::from("/music/lists/../A/x.flac")
+            PathBuf::from("/music/A/x.flac")
         );
         assert_eq!(resolve(base, "/abs/x.flac"), PathBuf::from("/abs/x.flac"));
         assert_eq!(
@@ -358,5 +392,6 @@ mod tests {
     fn safe_file_names() {
         assert_eq!(file_name_for("AC/DC live"), "AC_DC live");
         assert_eq!(file_name_for(".."), "playlist");
+        assert_eq!(file_name_for(&"あ".repeat(100)).len(), 198);
     }
 }

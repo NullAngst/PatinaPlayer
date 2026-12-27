@@ -27,9 +27,7 @@ impl State {
                     ui.set_toast_undo(false);
                     self.b.undo();
                 }
-                "l" | "L" if ui.get_mini_view() => {
-                    ui.set_mini_tab(if ui.get_mini_tab() == 2 { 1 } else { 2 });
-                }
+                "l" | "L" if ui.get_mini_view() => ui.invoke_mini_key(2),
                 "l" | "L" if !self.classic() => {
                     let open = self.b.lyrics().is_some();
                     self.go_tab(ui, if open { 0 } else { 2 });
@@ -56,11 +54,23 @@ impl State {
             }
             return true;
         }
-        // Now Playing is the page on screen: the rows of the one behind it
-        // aren't there to move through, open or change.
-        if ui.get_np_open() && self.is_for_rows(text) {
+        // Now Playing or the lyrics are the page on screen, or a menu is over
+        // it: the rows behind aren't there to move through, open or change.
+        let (lyrics, menu) = (
+            ui.get_page_lyrics(),
+            ui.get_menu() != 0 || ui.get_sheet_open(),
+        );
+        if (ui.get_np_open() || lyrics || menu) && self.is_for_rows(text) {
             if is(Key::Backspace) {
-                self.back(ui);
+                if menu {
+                    ui.set_adding(false);
+                    ui.set_menu(0);
+                    ui.set_sheet_open(false);
+                } else if lyrics {
+                    self.toggle_lyrics();
+                } else {
+                    self.back(ui);
+                }
             }
             return true;
         }
@@ -187,7 +197,7 @@ impl State {
                 "s" => p.send(Command::ToggleShuffle),
                 "r" => p.send(Command::CycleRepeat),
                 "l" => self.b.toggle_love(),
-                "q" if ui.get_mini_view() => ui.set_mini_tab(1),
+                "q" if ui.get_mini_view() => ui.invoke_mini_key(1),
                 "q" => {
                     if ui.get_queue_panel() && ui.get_side_shown() != 2 {
                         ui.set_side_tab(2);

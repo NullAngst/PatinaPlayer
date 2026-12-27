@@ -43,8 +43,12 @@ pub(super) struct Broadcast {
 }
 
 impl Broadcast {
-    /// Listen on a free port on every address. Gives the port.
-    pub(super) fn start(stop: Arc<AtomicBool>) -> std::io::Result<(Broadcast, u16)> {
+    /// Listen on a free port on every address. Gives the port, and the path
+    /// the stream is at: one nobody can guess, since only the device should
+    /// hear it, and it's told.
+    pub(super) fn start(stop: Arc<AtomicBool>) -> std::io::Result<(Broadcast, u16, String)> {
+        let path = format!("/{}/stream.wav", crate::random::hex::<16>());
+        let p2 = path.clone();
         let listener = TcpListener::bind("0.0.0.0:0")?;
         let port = listener.local_addr()?.port();
         let clients: Listeners = Arc::default();
@@ -61,7 +65,7 @@ impl Broadcast {
                     return;
                 };
                 log::info!("cast: {ip} connected for the stream");
-                serve(sock, &c2, &s2);
+                serve(sock, &p2, &c2, &s2);
             },
         )?;
         let serving = Mutex::new(Some(serving));
@@ -71,7 +75,7 @@ impl Broadcast {
             heard,
             serving,
         };
-        Ok((b, port))
+        Ok((b, port, path))
     }
 
     /// Hand a block to everyone listening. A listener too far behind
@@ -164,12 +168,12 @@ pub(super) fn wav_header() -> [u8; 44] {
     h
 }
 
-fn serve(mut sock: TcpStream, clients: &Mutex<Vec<Sender<Block>>>, stop: &AtomicBool) {
+fn serve(mut sock: TcpStream, path: &str, clients: &Mutex<Vec<Sender<Block>>>, stop: &AtomicBool) {
     let Some(req) = http_server::read_request(&sock, 0) else {
         return;
     };
     let method = req.method.as_str();
-    if !req.path.starts_with("/stream.wav") || !(method == "GET" || method == "HEAD") {
+    if req.path != path || !(method == "GET" || method == "HEAD") {
         let _ = sock
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
@@ -240,7 +244,7 @@ mod tests {
     #[test]
     fn it_knows_when_the_listener_has_gone() {
         let stop = Arc::new(AtomicBool::new(false));
-        let (b, port) = Broadcast::start(stop).unwrap();
+        let (b, port, path) = Broadcast::start(stop).unwrap();
         let wait = |what: &str, done: &dyn Fn() -> bool| {
             let until = Instant::now() + Duration::from_secs(10);
             while !done() {
@@ -253,7 +257,7 @@ mod tests {
         b.send(&[0; 4]);
         assert_eq!(b.unheard_for(), None);
         let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        sock.write_all(b"GET /stream.wav HTTP/1.1\r\n\r\n").unwrap();
+        write!(sock, "GET {path} HTTP/1.1\r\n\r\n").unwrap();
         wait("listened", &|| b.unheard_for().is_some());
         drop(sock);
         let gone = Duration::from_millis(300);
@@ -264,10 +268,9 @@ mod tests {
     #[test]
     fn a_listener_gets_the_header_then_the_blocks() {
         let stop = Arc::new(AtomicBool::new(false));
-        let (b, port) = Broadcast::start(stop.clone()).unwrap();
+        let (b, port, path) = Broadcast::start(stop.clone()).unwrap();
         let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        sock.write_all(b"GET /stream.wav HTTP/1.1\r\nHost: x\r\n\r\n")
-            .unwrap();
+        write!(sock, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
         sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         // Wait for it to sign up, sending as the output would.
         let mut got = Vec::new();
@@ -302,13 +305,16 @@ mod tests {
     #[test]
     fn anything_else_is_not_found() {
         let stop = Arc::new(AtomicBool::new(false));
-        let (b, port) = Broadcast::start(stop).unwrap();
-        let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        sock.write_all(b"GET /etc/passwd HTTP/1.1\r\n\r\n").unwrap();
-        let mut s = String::new();
-        sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let _ = sock.read_to_string(&mut s);
-        assert!(s.starts_with("HTTP/1.1 404"), "{s}");
+        let (b, port, path) = Broadcast::start(stop).unwrap();
+        // Only the device is told where the music is.
+        for other in ["/etc/passwd", "/stream.wav", "/", &format!("{path}x")] {
+            let mut sock = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(sock, "GET {other} HTTP/1.1\r\n\r\n").unwrap();
+            let mut s = String::new();
+            sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let _ = sock.read_to_string(&mut s);
+            assert!(s.starts_with("HTTP/1.1 404"), "{other}: {s}");
+        }
         b.close();
     }
 }

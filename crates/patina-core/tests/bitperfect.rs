@@ -125,6 +125,46 @@ fn sixteen_bit_flac_arrives_bit_for_bit() {
     }
 }
 
+/// Picking another device while it plays moves the music there.
+#[test]
+fn another_device_gets_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (flac, _) = source(dir.path(), "a", 44100, 16);
+    let to = |n: &str| dir.path().join(n);
+    let device = |n: &str| Some(format!("file:'{}',raw", to(n).display()));
+    let player = Player::spawn(PlayerConfig {
+        output: OutputConfig {
+            backend: Backend::Null,
+            bit_perfect: BitPerfect::On,
+            bit_perfect_device: device("one"),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    player.send(Command::SetQueueTracks {
+        tracks: vec![TrackInfo::unprobed(&flac)],
+        start: 0,
+        pos: Duration::ZERO,
+    });
+    let heard = |n: &str| std::fs::metadata(to(n)).is_ok_and(|m| m.len() > 0);
+    let wait = |n: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !heard(n) {
+            assert!(Instant::now() < deadline, "nothing on {n}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait("one");
+    player.send(Command::Pause);
+    player.send(Command::SetBitPerfect {
+        mode: BitPerfect::On,
+        device: device("two"),
+    });
+    player.send(Command::Play);
+    wait("two");
+    player.send(Command::Quit);
+}
+
 #[test]
 fn twenty_four_bit_hires_arrives_bit_for_bit() {
     let dir = tempfile::tempdir().unwrap();

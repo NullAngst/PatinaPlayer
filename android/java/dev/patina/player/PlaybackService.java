@@ -147,6 +147,9 @@ public class PlaybackService extends MediaBrowserService {
     // Another device has a part in it: the music comes from there or goes
     // there, so a pause has to stay in touch too.
     private static boolean linked;
+    // It comes out of this device. Another one's music has nothing to do
+    // with the other apps here, or with the headphones.
+    private static boolean here = true;
     // The car's queue screen: part of the queue around the song playing.
     private static List<MediaSession.QueueItem> queue = new ArrayList<>();
     private static long queueActive = -1;
@@ -174,7 +177,7 @@ public class PlaybackService extends MediaBrowserService {
         @Override
         public void onReceive(Context c, Intent i) {
             // Headphones out: pause instead of playing out loud.
-            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())) {
+            if (here && AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())) {
                 Native.command(Native.PAUSE, 0);
             }
         }
@@ -183,10 +186,10 @@ public class PlaybackService extends MediaBrowserService {
     /** From Native.onState, on the main thread. */
     static void update(Context ctx, String t, String ar, String al, String artFile,
                        long durMs, long posMs, int st, int love, boolean shuf,
-                       boolean link) {
+                       boolean link, boolean outHere) {
         boolean wasStopped = state == Native.STOPPED;
         title = t; artist = ar; album = al; artPath = artFile;
-        loved = love; shuffle = shuf; linked = link;
+        loved = love; shuffle = shuf; linked = link; here = outHere;
         duration = durMs; position = posMs; positionAt = SystemClock.elapsedRealtime();
         state = st;
         NowPlayingWidget.show(ctx, t, ar, artFile, st, durMs, posMs);
@@ -241,6 +244,7 @@ public class PlaybackService extends MediaBrowserService {
     static void stop(Context ctx) {
         state = Native.STOPPED;
         linked = false;
+        here = true;
         NowPlayingWidget.show(ctx, title, artist, artPath, Native.STOPPED, 0, 0);
         if (running != null) {
             running.end();
@@ -422,7 +426,8 @@ public class PlaybackService extends MediaBrowserService {
     }
 
     private void refresh() {
-        if (state == Native.STOPPED && focusHeld) {
+        if (focusHeld && (state == Native.STOPPED || !here)) {
+            resumeOnGain = false;
             audio.abandonAudioFocusRequest(focus);
             focusHeld = false;
         }
@@ -496,7 +501,7 @@ public class PlaybackService extends MediaBrowserService {
         foreground(n);
         // Last: from Android 15 on, only an app in front or with a
         // foreground service gets it.
-        if (!focusHeld) {
+        if (here && !focusHeld) {
             focusHeld = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         }
     }

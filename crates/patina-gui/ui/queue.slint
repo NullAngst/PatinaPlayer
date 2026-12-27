@@ -13,10 +13,16 @@ export component QueueMenu inherits Rectangle {
     // Picking rows and moving them: in the Queue view, not in the Mini
     // Player's lists.
     in property <bool> edits: true;
+    // It can be moved. The song playing can't in Up next.
+    in property <bool> moves: root.edits;
     in property <bool> marked;
     callback act(string);
-    public function open(x: length, y: length) { cma.show({ x: x, y: y }); }
+    callback opened;
+    public function open(x: length, y: length) { root.opened(); cma.show({ x: x, y: y }); }
     cma := ContextMenuArea {
+        // Opened with open() alone. Left on, it would take the right press
+        // for itself before the line sees it.
+        enabled: false;
         Menu {
             if root.title != "": MenuItem { title: root.title; enabled: false; }
             if root.sub != "": MenuItem { title: root.sub; enabled: false; }
@@ -24,8 +30,8 @@ export component QueueMenu inherits Rectangle {
             if root.edits: MenuItem { title: root.marked ? "Unselect" : "Select"; activated => { root.act("select"); } }
             if root.edits: MenuSeparator {}
             MenuItem { title: "Play"; activated => { root.act("play"); } }
-            if root.edits: MenuItem { title: "Move up"; activated => { root.act("up"); } }
-            if root.edits: MenuItem { title: "Move down"; activated => { root.act("down"); } }
+            if root.moves: MenuItem { title: "Move up"; activated => { root.act("up"); } }
+            if root.moves: MenuItem { title: "Move down"; activated => { root.act("down"); } }
             MenuItem { title: "Add to playlist…"; activated => { root.act("playlist"); } }
             MenuSeparator {}
             Menu {
@@ -50,9 +56,17 @@ export component QueueLine inherits Rectangle {
     in property <bool> marking;
     in property <bool> moving;
     in property <bool> lifted;
+    // In Up next: how long it is shows too, and the song playing stays on
+    // top.
+    in property <bool> up-next;
+    property <bool> moves: !root.up-next || !q.playing;
     callback select;
     callback activate;
     callback act(string);
+    // The right-click menu opened on this one, and what was picked in it. By
+    // then the list may have moved.
+    callback menu-opened;
+    callback menu-act(string);
     callback mark(bool);
     // A long press with a finger: the touch menu, which Rust fills.
     callback sheet;
@@ -102,20 +116,24 @@ export component QueueLine inherits Rectangle {
             vertical-alignment: center;
             font-family: P.mono;
             font-size: 12px;
-            color: q.playing ? P.accent-text : (P.kawaii || Ui.airy ? P.muted : P.wave);
+            color: q.playing ? P.accent-text : P.muted;
         }
         Cover { width: 40px; height: 40px; radius: 4px; art: q.art; has-art: q.has-art; waiting: q.wait; }
         VerticalLayout {
+            horizontal-stretch: 1;
             alignment: center;
-            line-title := Text { text: q.title; font-size: Ui.airy ? 15px : 13px; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.wave : P.text)); }
+            line-title := Text { text: q.title; font-size: Ui.airy ? 15px : 13px; overflow: elide; font-weight: q.playing ? 700 : 400; color: q.failed ? P.copper : (q.playing ? P.accent-text : (q.off ? P.muted : P.text)); }
             line-sub := Text { text: q.sub; overflow: elide; font-size: 12px; color: P.muted; }
         }
+        if root.up-next: Text { text: q.time; font-family: P.mono; font-size: 12px; color: P.muted; vertical-alignment: center; }
     }
     qcm := QueueMenu {
         title: line-title.preferred-width > line-title.width + 0.5px ? q.title : "";
         sub: line-sub.preferred-width > line-sub.width + 0.5px ? q.sub : "";
         marked: q.marked;
-        act(a) => { root.act(a); }
+        moves: root.moves;
+        opened => { root.menu-opened(); }
+        act(a) => { root.menu-act(a); }
         hold := Timer {
             interval: LongPress.after;
             running: false;
@@ -169,7 +187,7 @@ export component QueueLine inherits Rectangle {
             }
         }
     }
-    Rectangle {
+    if root.moves: Rectangle {
         x: parent.width - 38px;
         width: 32px;
         height: root.height;

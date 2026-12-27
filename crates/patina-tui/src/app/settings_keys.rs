@@ -2,6 +2,24 @@
 
 use super::*;
 
+/// A picker's row was picked, and what it stood for is gone.
+pub(super) const CHOICE_GONE: &str = "That one isn't there any more";
+
+/// Whether h and l step a setting. The rest are buttons, which take any
+/// change for a press: h on an amp's Remove removed it, and on "Add a
+/// device" it added one.
+fn steps(st: &patina_core::browse::Setting) -> bool {
+    match st.key {
+        SettingKey::AmpAdd => false,
+        // A line of text, whose gain they move.
+        SettingKey::EqBand(_) => true,
+        _ => matches!(
+            st.control,
+            Control::Toggle(_) | Control::Choice { .. } | Control::Number { .. }
+        ),
+    }
+}
+
 impl App {
     /// Settings: Enter flips, cycles or edits; h and l step back and
     /// forward; N adds a library folder; d removes one.
@@ -95,7 +113,7 @@ impl App {
                     self.modal = Modal::PickChoice {
                         title: format!("{}. Enter picks it", st.label),
                         key: st.key.clone(),
-                        options: options.iter().map(|(_, l)| l.clone()).collect(),
+                        options: options.clone(),
                         selected: *index,
                     };
                 }
@@ -203,8 +221,12 @@ impl App {
                     buf: sc.name,
                 };
             }
-            (KeyCode::Char('h'), Some(st)) => self.change_setting(st.key, Change::Step(-1)),
-            (KeyCode::Char('l'), Some(st)) => self.change_setting(st.key, Change::Step(1)),
+            (KeyCode::Char('h'), Some(st)) if steps(&st) => {
+                self.change_setting(st.key, Change::Step(-1));
+            }
+            (KeyCode::Char('l'), Some(st)) if steps(&st) => {
+                self.change_setting(st.key, Change::Step(1));
+            }
             (KeyCode::Char('d') | KeyCode::Delete, Some(st)) => match st.key {
                 SettingKey::Folder(p) => {
                     self.modal = Modal::Confirm {
@@ -240,7 +262,7 @@ impl App {
             self.modal = Modal::PickChoice {
                 title: "Output device. Enter picks it".into(),
                 key: st.key,
-                options: options.into_iter().map(|(_, l)| l).collect(),
+                options,
                 selected: index,
             };
         }
@@ -254,7 +276,7 @@ impl App {
         };
         if let Control::Choice { options, index } = st.control {
             self.modal = Modal::PickOwnDevice {
-                options: options.into_iter().map(|(_, l)| l).collect(),
+                options,
                 selected: index,
             };
         }

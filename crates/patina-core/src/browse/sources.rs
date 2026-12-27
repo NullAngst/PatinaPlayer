@@ -14,7 +14,8 @@ use super::{Browser, Section};
 use crate::cast::snapcast::{self, SnapClient};
 use crate::cast::{Kind, Target};
 use crate::remote::plex_tv::{self, Login, Resource};
-use crate::remote::{ServerConfig, ServerKind, StreamFormat};
+use crate::remote::service::Password;
+use crate::remote::{ServerConfig, ServerKind, ServerState, StreamFormat};
 
 /// How often a PIN is checked while you enter it.
 const PIN_POLL: Duration = Duration::from_secs(2);
@@ -100,7 +101,7 @@ impl Default for SnapState {
 
 impl Browser {
     /// A name for a new server that no other has: "Plex", "Plex 2"…
-    fn unique_server_name(&self, base: &str) -> String {
+    pub(super) fn unique_server_name(&self, base: &str) -> String {
         let base: String = base
             .chars()
             .map(|c| if c == '/' || c == '#' { '-' } else { c })
@@ -224,33 +225,47 @@ impl Browser {
         let Some(r) = servers.iter().find(|r| r.id == id) else {
             return;
         };
-        if self
+        let Some(remote) = &self.remote else { return };
+        let have = self
             .config
             .servers
             .iter()
-            .any(|s| s.kind == ServerKind::Plex && s.udn == r.id)
-        {
+            .find(|s| s.kind == ServerKind::Plex && s.udn == r.id);
+        // One that Plex won't let us in to any more is signed in to again,
+        // and keeps its name, its songs and what's kept offline.
+        let signed_out = |s: &&ServerConfig| {
+            remote
+                .status(&s.name)
+                .is_some_and(|s| matches!(s.state, ServerState::BadLogin | ServerState::NoPassword))
+        };
+        if have.is_some_and(|s| !signed_out(&s)) {
             return self.note(format!("{} is already added", r.name));
         }
-        let Some(remote) = &self.remote else { return };
-        let name = self.unique_server_name(&r.name);
+        let have = have.cloned();
+        let name = match &have {
+            Some(s) => s.name.clone(),
+            None => self.unique_server_name(&r.name),
+        };
         let login = Login {
             server_token: r.token.clone(),
             ..login
         };
+        let base = have.clone().unwrap_or(ServerConfig {
+            kind: ServerKind::Plex,
+            stream: StreamFormat::Raw,
+            bitrate: 192,
+            udn: r.id.clone(),
+            ..Default::default()
+        });
         remote.add(
             ServerConfig {
                 name,
                 url: r.ordered().into_iter().next().unwrap_or_default(),
                 user: account,
-                kind: ServerKind::Plex,
-                stream: StreamFormat::Raw,
-                bitrate: 192,
-                udn: r.id.clone(),
-                extras: false,
+                ..base
             },
-            login.to_secret(),
-            None,
+            Password::Typed(login.to_secret()),
+            have.map(|s| s.name),
         );
         self.note(format!("Connecting to {}…", r.name));
         // The list stays up for more picks, with this one marked.
@@ -296,7 +311,7 @@ impl Browser {
                 bitrate: 192,
                 ..Default::default()
             },
-            token.trim().to_string(),
+            Password::Typed(token.trim().to_string()),
             None,
         );
         self.note(format!("Connecting to {}…", url.trim()));
@@ -338,7 +353,7 @@ impl Browser {
                 kind: ServerKind::Icecast,
                 ..Default::default()
             },
-            String::new(),
+            Password::Typed(String::new()),
             None,
         );
         self.note(format!("Asking {url} for its streams…"));

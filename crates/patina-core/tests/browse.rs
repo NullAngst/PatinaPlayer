@@ -8,10 +8,10 @@ use std::process::Command as Proc;
 use std::time::{Duration, Instant};
 
 use patina_core::browse::{
-    Activated, Browser, Change, Control, Item, Key, Section, SettingsInfo, SideEntry, Source,
-    Startup,
+    Activated, Browser, Change, Control, Item, Key, MINI_PLAYER, Section, SettingsInfo, SideEntry,
+    Source, Startup,
 };
-use patina_core::config::Config;
+use patina_core::config::{Config, MiniLook};
 use patina_core::library::Library;
 use patina_core::{Backend, OutputConfig, Player, PlayerConfig};
 
@@ -439,6 +439,17 @@ fn the_layout_is_picked_in_settings() {
     assert_eq!(why(&b, Key::CoverAccent), None);
     let cfg = Config::load_from(&fx.config).unwrap();
     assert_eq!(cfg.appearance.layout.as_str(), "classic");
+}
+
+#[test]
+fn the_mini_player_is_picked_in_settings() {
+    let fx = fixture();
+    let mut b = browser(&fx);
+    assert_eq!(setting(&mut b, MINI_PLAYER), "Normal");
+    b.change_setting(&MINI_PLAYER, Change::Choose(1));
+    assert_eq!(setting(&mut b, MINI_PLAYER), "Minimal");
+    let cfg = Config::load_from(&fx.config).unwrap();
+    assert_eq!(cfg.appearance.mini_player, MiniLook::Minimal);
 }
 
 #[test]
@@ -875,7 +886,7 @@ fn folders_to_leave_out_are_kept_in_the_config() {
     b.switch(Section::Settings);
     b.change_setting(
         &Key::LeaveOut,
-        Change::Set(" Demos ;; *live*; Demos".into()),
+        Change::Set(" Demos ; ; *live*; Demos".into()),
     );
     assert_eq!(b.config.library.leave_out, ["Demos", "*live*"]);
     b.leave_out(&fx.root.join("Other"));

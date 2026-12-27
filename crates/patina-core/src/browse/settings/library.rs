@@ -43,7 +43,7 @@ pub(super) fn rows(v: &mut Vec<(Option<&'static str>, Setting)>, c: &Ctx) {
                 label: "Folders to leave out".into(),
                 help: "Folders inside those that aren't music you want here, with ; between: Podcasts; *demo*; Classical/Rehearsals; ~/Music/Old. A name counts wherever it is, and * stands for any letters. The files stay where they are, and plays and ratings come back with the folder.",
                 control: Control::Text {
-                    value: cfg.library.leave_out.join("; "),
+                    value: crate::library::left_out::shown(&cfg.library.leave_out),
                     empty: "none",
                 },
             },

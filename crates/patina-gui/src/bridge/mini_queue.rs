@@ -1,4 +1,5 @@
-//! The Mini Player's lists: the queue on either side of the song playing.
+//! The Mini Player's lists, and Up next: the queue on either side of the
+//! song playing.
 
 use std::cell::Cell;
 
@@ -55,8 +56,25 @@ impl QueuePart {
         self.notify.reset();
     }
 
+    /// The same, when the queue is as long as it was and the rows that
+    /// changed were told of: only what's no longer in the list goes, so a
+    /// row that's being dragged or picked is left alone.
+    fn move_on(&self, at: Option<usize>) {
+        let first = |at: Option<usize>| at.map_or(0, |a| a + 1);
+        let (was, now) = (first(self.at.get()), first(at));
+        let n = self.queue.row_count();
+        if self.back || was + self.len.get() != n || !(was..=n).contains(&now) {
+            return self.reset(at);
+        }
+        self.at.set(at);
+        self.len.set(n - now);
+        if now > was {
+            self.notify.row_removed(0, now - was);
+        }
+    }
+
     /// The row at `place` in the queue changed.
-    fn changed(&self, place: usize) {
+    pub(super) fn changed(&self, place: usize) {
         let row = match (self.at.get(), self.back) {
             (Some(a), true) => a.checked_sub(place + 1),
             (Some(a), false) => place.checked_sub(a + 1),
@@ -96,9 +114,17 @@ impl Model for QueuePart {
 }
 
 impl State {
-    /// The queue's rows were set anew.
-    pub(super) fn sync_mini_queue(&self, ui: &AppWindow, current: i32) {
+    /// The queue's rows were set anew, or with `kept`, one by one where
+    /// they changed.
+    pub(super) fn sync_queue_parts(&self, ui: &AppWindow, current: i32, kept: bool) {
         let at = usize::try_from(current).ok();
+        // Up next has the song playing on top.
+        let above = at.and_then(|a| a.checked_sub(1));
+        if kept {
+            self.queue_up_next.move_on(above);
+        } else {
+            self.queue_up_next.reset(above);
+        }
         self.queue_before.reset(at);
         self.queue_after.reset(at);
         let after: Duration = {
@@ -112,6 +138,7 @@ impl State {
             s_(n as i64),
             fmt_length(after)
         )));
+        self.sync_up_next(ui, self.queue.row_count(), current, after);
     }
 
     /// Change one of the queue's rows, wherever it's shown.
@@ -119,6 +146,13 @@ impl State {
         self.queue.set_row_data(i, row);
         self.queue_before.changed(i);
         self.queue_after.changed(i);
+        self.queue_up_next.changed(i);
+    }
+
+    /// The part of the queue in view in Up next.
+    pub(super) fn up_next_range(&self, ui: &AppWindow) -> Option<Range<usize>> {
+        self.queue_up_next
+            .in_view(ui.get_qlist_first(), ui.get_qlist_count(), 10)
     }
 
     /// The part of the queue in view in the Mini Player.
@@ -165,6 +199,20 @@ mod tests {
         assert!(titles(&part(0, None, false)).is_empty());
         // A place the queue doesn't have any more.
         assert!(titles(&part(2, Some(9), false)).is_empty());
+    }
+
+    #[test]
+    fn moving_on_takes_what_played_off_the_top() {
+        // As Up next has it: the song playing is the first one.
+        let p = part(5, None, false);
+        assert_eq!(titles(&p), ["0", "1", "2", "3", "4"]);
+        p.move_on(Some(0));
+        assert_eq!(titles(&p), ["1", "2", "3", "4"]);
+        p.move_on(Some(2));
+        assert_eq!(titles(&p), ["3", "4"]);
+        // Back to the one before.
+        p.move_on(Some(1));
+        assert_eq!(titles(&p), ["2", "3", "4"]);
     }
 
     #[test]

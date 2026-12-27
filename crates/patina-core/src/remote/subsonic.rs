@@ -17,6 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::http::{self, id, list, num, opt_id};
+use super::pages::Pages;
 use super::{
     Client, RemoteAlbum, RemoteEpisode, RemoteError, RemotePlaylist, RemotePodcast, RemoteSong,
     RemoteStation, Result, SavedQueue, ServerInfo, ServerKind, StreamFormat,
@@ -485,13 +486,8 @@ impl Subsonic {
         let mut q = self.auth_params();
         q.extend(params.iter().cloned());
         let body = if self.form_post {
-            self.http
-                .post(self.endpoint(method))
-                .form(&q)
-                .send()
-                .and_then(|r| r.bytes())
-                .map_err(http::http_err)?
-                .to_vec()
+            let r = self.http.post(self.endpoint(method)).form(&q).send();
+            http::checked(r.map_err(http::http_err)?)?.0
         } else {
             http::get_bytes(&self.http, &self.endpoint(method), &q)?.0
         };
@@ -539,6 +535,7 @@ impl Client for Subsonic {
     fn albums(&self) -> Result<Vec<RemoteAlbum>> {
         let mut out = Vec::new();
         let mut offset = 0;
+        let mut pages = Pages::default();
         loop {
             let page: AlbumList = self.call(
                 "getAlbumList2",
@@ -550,6 +547,9 @@ impl Client for Subsonic {
                 "albumList2",
             )?;
             let n = page.album.len();
+            if pages.over(page.album.iter().map(|a| a.id.clone()).collect())? {
+                break;
+            }
             out.extend(page.album.into_iter().map(|a| RemoteAlbum {
                 name: a.name.unwrap_or_default(),
                 artist: a.display_artist.or(a.artist).unwrap_or_default(),

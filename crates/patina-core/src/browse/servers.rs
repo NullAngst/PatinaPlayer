@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-pub(super) use crate::remote::service::Job;
+pub(super) use crate::remote::service::{Job, Password};
 
 use super::{Browser, Section};
 use crate::config;
@@ -248,7 +248,7 @@ impl Browser {
                 udn: f.udn.clone(),
                 ..Default::default()
             },
-            String::new(),
+            Password::Typed(String::new()),
             None,
         );
         self.note(format!("Connecting to {}…", f.name));
@@ -309,7 +309,7 @@ impl Browser {
                 udn: String::new(),
                 extras: false,
             },
-            secret.to_string(),
+            Password::Typed(secret.to_string()),
             None,
         );
         self.note(format!("Logging in to {}…", url.trim()));
@@ -351,7 +351,7 @@ impl Browser {
                     name: name.into(),
                     ..cur.clone()
                 },
-                String::new(),
+                Password::Typed(String::new()),
                 Some(old.to_string()),
             );
             return self.note(format!("Renaming {old}…"));
@@ -365,11 +365,11 @@ impl Browser {
             (url.trim().to_string(), user.trim().to_string())
         };
         let (url, user) = (url.as_str(), user.as_str());
-        let secret = match secret.filter(|s| !s.is_empty()) {
-            Some(s) => s.to_string(),
-            None => match remote.secrets().get(&cur.secret_key(), &cur.user) {
-                Ok(Some(s)) => s,
-                _ => return self.error("Type the password too; there's none saved for it"),
+        let password = match secret.filter(|s| !s.is_empty()) {
+            Some(s) => Password::Typed(s.to_string()),
+            None => Password::Saved {
+                key: cur.secret_key(),
+                user: cur.user.clone(),
             },
         };
         remote.add(
@@ -379,7 +379,7 @@ impl Browser {
                 user: user.trim().into(),
                 ..cur
             },
-            secret,
+            password,
             Some(old.to_string()),
         );
         self.note(format!("Logging in to {}…", url.trim()));
@@ -387,26 +387,63 @@ impl Browser {
 
     fn server_added(
         &mut self,
-        cfg: ServerConfig,
+        mut cfg: ServerConfig,
         product: &str,
         stored: Stored,
-        replaces: Option<String>,
+        mut replaces: Option<String>,
     ) {
         let mut list = self.config.servers.clone();
-        let old = replaces
+        let mut old = replaces
             .as_ref()
             .and_then(|o| list.iter().position(|s| &s.name == o));
+        // The login took a while, and names were checked before it. A
+        // config with one name twice can't tell the two servers apart.
+        if old.is_none() {
+            replaces = None;
+            // By the name that was asked for, or that with the number it got.
+            let named = |s: &ServerConfig| {
+                s.name.strip_prefix(&cfg.name).is_some_and(|n| {
+                    n.is_empty()
+                        || n.strip_prefix(' ')
+                            .is_some_and(|n| n.parse::<u32>().is_ok())
+                })
+            };
+            let same = |s: &ServerConfig| {
+                s.kind == cfg.kind
+                    && if cfg.udn.is_empty() {
+                        (&s.url, &s.user) == (&cfg.url, &cfg.user) && named(s)
+                    } else {
+                        s.udn == cfg.udn
+                    }
+            };
+            match list.iter().position(same) {
+                // Signed in to again, by a new sign-in or token.
+                Some(i) if cfg.kind == ServerKind::Plex => {
+                    cfg = ServerConfig {
+                        url: cfg.url,
+                        user: cfg.user,
+                        ..list[i].clone()
+                    };
+                    replaces = Some(cfg.name.clone());
+                    old = Some(i);
+                }
+                Some(i) => {
+                    let name = list[i].name.clone();
+                    return self.note(format!("{name} is already added"));
+                }
+                None => cfg.name = self.unique_server_name(&cfg.name),
+            }
+        } else if let Err(e) = self.check_server_name(&cfg.name, replaces.as_deref()) {
+            return self.error(e);
+        }
+        // Logged in to again, with what may be a new password.
+        let mut restart = false;
         match old {
             Some(i) => {
-                let prev = list[i].clone();
-                list[i] = cfg.clone();
+                let prev = std::mem::replace(&mut list[i], cfg.clone());
+                restart = prev == cfg && cfg.kind.logs_in();
                 // A password for an address and user nothing uses any more.
-                if prev.kind.logs_in()
-                    && (prev.secret_key(), &prev.user) != (cfg.secret_key(), &cfg.user)
-                    && let Some(r) = &self.remote
-                {
-                    let _ = r.secrets().delete(&prev.secret_key(), &prev.user);
-                }
+                self.forget_password_of(&prev, &list);
             }
             None => list.push(cfg.clone()),
         }
@@ -440,6 +477,9 @@ impl Browser {
         {
             log::warn!("{} is read again from the start: {e}", cfg.name);
         }
+        if let Some(old) = replaces.as_ref().filter(|o| **o != cfg.name) {
+            self.player.queue().rename_server(old, &cfg.name);
+        }
         if let Some(c) = &self.cache {
             // Kept songs and pins follow a renamed server, before the old
             // name is forgotten.
@@ -450,6 +490,9 @@ impl Browser {
         }
         if let Some(r) = &self.remote {
             r.set_servers(self.config.servers.clone());
+            if restart {
+                r.restart(&cfg.name);
+            }
         }
         let product = if product.is_empty() {
             "the server"
@@ -475,6 +518,21 @@ impl Browser {
         }
         self.rebuild_sidebar();
         self.refresh_section(Section::Settings);
+    }
+
+    /// A server left the list, or changed: forget its password, unless
+    /// another one in the list has the same login.
+    fn forget_password_of(&self, gone: &ServerConfig, list: &[ServerConfig]) {
+        let login = (gone.secret_key(), gone.user.clone());
+        let shared = list
+            .iter()
+            .any(|s| s.kind.logs_in() && (s.secret_key(), &s.user) == (login.0.clone(), &login.1));
+        if gone.kind.logs_in()
+            && !shared
+            && let Some(r) = &self.remote
+        {
+            r.forget_password(login.0, login.1);
+        }
     }
 
     /// Forget a server: its songs leave the index, its password the keyring.
@@ -505,18 +563,8 @@ impl Browser {
         }
         if let Some(r) = &self.remote {
             r.set_servers(self.config.servers.clone());
-            let shared = self
-                .config
-                .servers
-                .iter()
-                .any(|s| s.secret_key() == cur.secret_key() && s.user == cur.user);
-            if cur.kind.logs_in()
-                && !shared
-                && let Err(e) = r.secrets().delete(&cur.secret_key(), &cur.user)
-            {
-                self.error(format!("couldn't remove the saved password: {e}"));
-            }
         }
+        self.forget_password_of(&cur, &self.config.servers);
         self.servers.retain(|s| s.name != name);
         if self.config.library.scope == crate::library::scope::Pick::Server(name.to_string()) {
             self.set_scope(crate::library::scope::Pick::All);
@@ -608,17 +656,25 @@ impl Browser {
         true
     }
 
-    /// After a local edit of a server playlist, send its new song list.
-    pub(super) fn push_server_playlist(&mut self, id: i64, uris: &[Vec<u8>]) {
+    /// After a local edit of a server playlist, send its new song list,
+    /// and what it was before.
+    pub(super) fn push_server_playlist(&mut self, id: i64, uris: &[Vec<u8>], was: &[Vec<u8>]) {
         let Some(p) = self.playlist_row(id) else {
             return;
         };
         let (Some(server), Some(rid)) = (p.server, p.remote_id) else {
             return;
         };
-        let songs = ids_in(uris, &server);
+        let (songs, was) = (ids_in(uris, &server), ids_in(was, &server));
         if let Some(r) = &self.remote {
-            r.job(&server, Job::ReplacePlaylist { id: rid, songs });
+            r.job(
+                &server,
+                Job::ReplacePlaylist {
+                    id: rid,
+                    songs,
+                    was,
+                },
+            );
         }
     }
 
@@ -656,6 +712,7 @@ impl Browser {
             .iter()
             .map(|i| crate::library::song_uri(&server, i))
             .collect();
+        self.drop_undo_of(p.id);
         let Some(lib) = self.lib.as_mut() else { return };
         let added = match lib.append_uris(p.id, &uris) {
             Ok(n) => n,

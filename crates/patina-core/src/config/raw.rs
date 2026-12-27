@@ -185,6 +185,7 @@ pub(super) struct RawServer {
 #[serde(deny_unknown_fields)]
 pub(super) struct RawAppearance {
     pub(super) layout: Option<String>,
+    pub(super) mini_player: Option<String>,
     pub(super) theme: Option<String>,
     pub(super) sidebar_landscape: Option<String>,
     pub(super) sidebar_portrait: Option<String>,

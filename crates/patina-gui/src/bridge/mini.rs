@@ -3,6 +3,7 @@
 //! `mini_queue.rs`.
 
 use super::*;
+use patina_core::queue::EntryId;
 
 /// The window's least size away from the Mini Player, which goes on down
 /// from it. The same as `min-width` and `min-height` in `app.slint`.
@@ -15,6 +16,9 @@ pub(super) struct Mini {
     shown: bool,
     /// The lyrics are open for its tab, not for the panel in the window.
     lyrics: bool,
+    /// The song they were last asked for. One that has none, or no song at
+    /// all, isn't asked for again and again.
+    asked: Option<Option<EntryId>>,
     /// The waveform its bars were made from, and how many.
     wave: Option<(std::sync::Arc<Vec<u8>>, usize)>,
     bars: Rc<VecModel<f32>>,
@@ -45,22 +49,33 @@ impl State {
 
     /// What was open beside the list goes on in its tabs.
     fn mini_opened(&mut self, ui: &AppWindow) {
-        ui.set_mini_tab(if ui.get_lyrics_open() { 2 } else { 1 });
+        let lyrics = ui.get_lyrics_open();
+        ui.set_mini_tab(if lyrics { 2 } else { 1 });
+        // The Minimal look has the cover up, unless the lyrics were.
+        ui.set_mini_list(lyrics);
         ui.set_mini_scroll(0.0);
         // The queue's covers were for what was in view before.
         self.last_queue_ver = u64::MAX;
         self.queue_built = None;
+        // Songs picked in Up next don't show here, and its menu is only
+        // about the one it's opened on.
+        self.b.clear_queue_marks();
+        self.queue_marking = false;
     }
 
     /// Lyrics are looked up when they're asked for, and the tab being open
     /// is that. Followed from song to song like the panel's.
     fn mini_lyrics(&mut self, ui: &AppWindow) {
         let tab = ui.get_mini_lyrics();
-        if tab && self.b.lyrics().is_none() {
+        if !tab {
+            self.mini.asked = None;
+            if std::mem::take(&mut self.mini.lyrics) {
+                self.b.lyrics_hide();
+            }
+        } else if self.b.lyrics().is_none() && self.mini.asked != Some(self.snap.current) {
+            self.mini.asked = Some(self.snap.current);
             self.b.lyrics_show();
             self.mini.lyrics = true;
-        } else if !tab && std::mem::take(&mut self.mini.lyrics) {
-            self.b.lyrics_hide();
         }
     }
 
@@ -69,6 +84,7 @@ impl State {
         let (codec, rate) = s.track.as_ref().map(format_parts).unwrap_or_default();
         ui.set_np_codec(ss(codec));
         ui.set_np_rate_text(ss(rate));
+        ui.set_np_facts(ss(s.track.as_ref().map(facts_line).unwrap_or_default()));
         ui.set_np_album_line(ss(s.track.as_ref().map(album_line).unwrap_or_default()));
         ui.set_total(ss(s.duration.map(fmt_duration).unwrap_or_default()));
     }
@@ -107,6 +123,25 @@ fn format_parts(t: &TrackInfo) -> (String, String) {
         Some((codec, rate)) => (codec.into(), format!("{rate} kbps")),
         None => (badge, String::new()),
     }
+}
+
+/// The format on one line, the way the Minimal look has it: the rate, the
+/// depth or the bitrate, and the codec. A station says it's live.
+fn facts_line(t: &TrackInfo) -> String {
+    if t.is_live() {
+        return format!("Live • {}", t.badge())
+            .trim_end_matches([' ', '•'])
+            .into();
+    }
+    let khz = (t.sample_rate > 0).then(|| format!("{} kHz", f64::from(t.sample_rate) / 1000.0));
+    let how = if t.lossless {
+        t.bits.map(|b| format!("{b} bit"))
+    } else {
+        t.kbps.map(|k| format!("{k} kbps"))
+    };
+    let codec = (!t.codec.is_empty()).then(|| t.codec.clone());
+    let parts: Vec<String> = [khz, how, codec].into_iter().flatten().collect();
+    parts.join(" • ")
 }
 
 /// The album and its year. A station's is only its name again.
@@ -157,6 +192,25 @@ mod tests {
         assert_eq!(mp3, pair("MP3", "320 kbps"));
         assert_eq!(of("AAC", false, None, None, 0), pair("AAC", ""));
         assert_eq!(of("", false, None, None, 0), pair("", ""));
+    }
+
+    #[test]
+    fn the_format_on_one_line() {
+        let mut t = TrackInfo {
+            codec: "FLAC".into(),
+            lossless: true,
+            bits: Some(16),
+            sample_rate: 44_100,
+            ..Default::default()
+        };
+        assert_eq!(facts_line(&t), "44.1 kHz • 16 bit • FLAC");
+        t.sample_rate = 96_000;
+        t.bits = Some(24);
+        assert_eq!(facts_line(&t), "96 kHz • 24 bit • FLAC");
+        (t.codec, t.lossless, t.bits, t.kbps) = ("MP3".into(), false, None, Some(320));
+        t.sample_rate = 22_050;
+        assert_eq!(facts_line(&t), "22.05 kHz • 320 kbps • MP3");
+        assert_eq!(facts_line(&TrackInfo::default()), "");
     }
 
     #[test]

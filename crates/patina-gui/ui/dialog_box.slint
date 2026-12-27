@@ -157,37 +157,40 @@ export component DialogBox inherits Rectangle {
                     accepted => { root.dlg-accept(); }
                 }
             }
-            if root.dialog == 6: ed := VerticalLayout {
+            if root.dialog == 6: editor := Flickable {
                 property <bool> narrow: root.scope-width < 640px;
-                spacing: 12px;
-                Field {
-                    label: "Name";
-                    text: root.smart-name;
-                    edited(t) => { root.smart-name-edited(t); }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Text { text: "Match"; color: P.text; font-size: 13px; vertical-alignment: center; }
-                    Pick {
-                        width: 80px;
-                        options: ["all", "any"];
-                        index: root.smart-any ? 1 : 0;
-                        picked(i) => { root.smart-any-set(i == 1); }
+                // All of it scrolls once it's higher than what the title and
+                // the buttons leave, so those are always there.
+                height: min(ed.preferred-height, max(120px, root.kb-top - 170px));
+                content-width: self.width;
+                content-height: ed.preferred-height;
+                ed := VerticalLayout {
+                    width: editor.width;
+                    spacing: 12px;
+                    Field {
+                        label: "Name";
+                        text: root.smart-name;
+                        edited(t) => { root.smart-name-edited(t); }
                     }
-                    Text { text: "of these rules:"; color: P.text; font-size: 13px; vertical-alignment: center; }
-                }
-                Flickable {
-                    height: min(rl.preferred-height, max(120px, root.scope-height * 0.42));
-                    content-height: rl.preferred-height;
-                    rl := VerticalLayout {
-                        width: parent.width;
-                        spacing: ed.narrow ? 14px : 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text { text: "Match"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                        Pick {
+                            width: 80px;
+                            options: ["all", "any"];
+                            index: root.smart-any ? 1 : 0;
+                            picked(i) => { root.smart-any-set(i == 1); }
+                        }
+                        Text { text: "of these rules:"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                    }
+                    VerticalLayout {
+                        spacing: editor.narrow ? 14px : 8px;
                         for r[i] in root.smart-rules: RuleRow {
                             rule: r;
                             fields: root.smart-fields;
                             age-units: root.smart-age-units;
-                            narrow: ed.narrow;
+                            narrow: editor.narrow;
                             field(f) => { root.smart-field(i, f); }
                             op(o) => { root.smart-op(i, o); }
                             value(t) => { root.smart-value(i, t); }
@@ -199,44 +202,44 @@ export component DialogBox inherits Rectangle {
                             group-any(a) => { root.smart-group-any(i, a); }
                         }
                     }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Switch {
-                        y: (parent.height - self.height) / 2;
-                        on: root.smart-limit-on;
-                        toggled => { root.smart-limit-toggle(); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Switch {
+                            y: (parent.height - self.height) / 2;
+                            on: root.smart-limit-on;
+                            toggled => { root.smart-limit-toggle(); }
+                        }
+                        Text { text: "Limit to"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                        SmallField {
+                            width: 70px;
+                            initial: root.smart-limit-n;
+                            edited(t) => { root.smart-limit-n-edited(t); }
+                        }
+                        Pick {
+                            width: 100px;
+                            options: root.smart-limit-units;
+                            index: root.smart-limit-unit;
+                            picked(i) => { root.smart-limit-unit-set(i); }
+                        }
                     }
-                    Text { text: "Limit to"; color: P.text; font-size: 13px; vertical-alignment: center; }
-                    SmallField {
-                        width: 70px;
-                        initial: root.smart-limit-n;
-                        edited(t) => { root.smart-limit-n-edited(t); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text { text: root.smart-limit-on ? "Picked by" : "Sorted by"; color: P.text; font-size: 13px; vertical-alignment: center; }
+                        Pick {
+                            width: 220px;
+                            options: root.smart-orders;
+                            index: root.smart-order;
+                            picked(i) => { root.smart-order-set(i); }
+                        }
                     }
-                    Pick {
-                        width: 100px;
-                        options: root.smart-limit-units;
-                        index: root.smart-limit-unit;
-                        picked(i) => { root.smart-limit-unit-set(i); }
+                    if root.dlg-note != "": Text {
+                        text: root.dlg-note;
+                        wrap: word-wrap;
+                        font-size: 12px;
+                        color: root.dlg-note-warn ? P.copper : P.muted;
                     }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    Text { text: root.smart-limit-on ? "Picked by" : "Sorted by"; color: P.text; font-size: 13px; vertical-alignment: center; }
-                    Pick {
-                        width: 220px;
-                        options: root.smart-orders;
-                        index: root.smart-order;
-                        picked(i) => { root.smart-order-set(i); }
-                    }
-                }
-                if root.dlg-note != "": Text {
-                    text: root.dlg-note;
-                    wrap: word-wrap;
-                    font-size: 12px;
-                    color: root.dlg-note-warn ? P.copper : P.muted;
                 }
             }
 

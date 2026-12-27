@@ -34,6 +34,9 @@ export component SeekWave inherits Rectangle {
         value: root.value;
         enabled: root.enabled;
         show-knob: true;
+        // The next song has no waveform yet, and the bars that were being
+        // dragged went without being let go of.
+        init => { root.dragging = false; }
         changed(v) => { root.changed(v); }
     }
     if root.bars.length > 0: Rectangle {

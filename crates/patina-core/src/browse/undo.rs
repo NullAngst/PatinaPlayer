@@ -71,6 +71,14 @@ impl Browser {
         }
     }
 
+    /// This playlist changes again, and putting it back as it was before
+    /// would undo that too.
+    pub(super) fn drop_undo_of(&mut self, playlist: i64) {
+        if matches!(&self.undo, Some((Undo::PlaylistItems { id, .. }, _)) if *id == playlist) {
+            self.undo = None;
+        }
+    }
+
     /// Put back the last thing done that can be.
     pub fn undo(&mut self) {
         far!(self, Undo {});

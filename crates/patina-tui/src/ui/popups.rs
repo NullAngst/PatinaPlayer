@@ -84,10 +84,11 @@ pub(super) fn draw_pick(
     first_dim: bool,
 ) {
     let t = &app.theme;
-    let h = (names.len() as u16 + 2).min(16);
+    let h = (names.len().min(14) + 2) as u16;
     let r = popup(area, 50, h);
     f.render_widget(Clear, r);
-    let rows_h = h.saturating_sub(2) as usize;
+    // What there's room for: a low terminal cuts the box.
+    let rows_h = r.height.saturating_sub(2) as usize;
     let offset = selected.saturating_sub(rows_h.saturating_sub(1));
     let lines: Vec<Line> = names
         .iter()
@@ -113,9 +114,9 @@ pub(super) fn draw_pick(
 pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect, query: &str, selected: usize) {
     let t = &app.theme;
     let hits = crate::palette::matches(query);
-    let rows_h = 14usize;
-    let r = popup(area, 64, rows_h as u16 + 4);
+    let r = popup(area, 64, 18);
     f.render_widget(Clear, r);
+    let rows_h = r.height.saturating_sub(4) as usize;
     let offset = selected.saturating_sub(rows_h.saturating_sub(1));
     let mut lines = vec![
         Line::from(vec![
@@ -150,16 +151,22 @@ pub(super) fn draw_palette(f: &mut Frame, app: &App, area: Rect, query: &str, se
 
 pub(super) fn draw_confirm(f: &mut Frame, app: &App, area: Rect, msg: &str) {
     let t = &app.theme;
-    let r = popup(area, (msg.len() as u16 + 6).max(30), 4);
+    let w = (msg.chars().count() + 4).clamp(30, 76) as u16;
+    let said = textwrap_lines(msg, w.min(area.width).saturating_sub(4) as usize);
+    let r = popup(area, w, said.len() as u16 + 3);
     f.render_widget(Clear, r);
-    let lines = vec![
-        Line::from(Span::styled(format!(" {msg}"), Style::default().fg(t.text))),
-        Line::from(vec![
-            Span::styled(" y ", Style::default().fg(t.bg).bg(t.copper)),
-            Span::styled(" yes   ", Style::default().fg(t.muted)),
-            Span::styled(" n ", Style::default().fg(t.bg).bg(t.verdigris_dim)),
-            Span::styled(" no", Style::default().fg(t.muted)),
-        ]),
-    ];
+    // The answer stays in view where the question doesn't fit.
+    let room = r.height.saturating_sub(3) as usize;
+    let mut lines: Vec<Line> = said
+        .into_iter()
+        .take(room)
+        .map(|l| Line::from(Span::styled(format!(" {l}"), Style::default().fg(t.text))))
+        .collect();
+    lines.push(Line::from(vec![
+        Span::styled(" y ", Style::default().fg(t.bg).bg(t.copper)),
+        Span::styled(" yes   ", Style::default().fg(t.muted)),
+        Span::styled(" n ", Style::default().fg(t.bg).bg(t.verdigris_dim)),
+        Span::styled(" no", Style::default().fg(t.muted)),
+    ]));
     f.render_widget(Paragraph::new(lines).block(frame_block(app, "Confirm")), r);
 }

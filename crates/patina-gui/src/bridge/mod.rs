@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use patina_core::browse::covers::{CoverKind, CoverTarget};
 use patina_core::browse::info::{InfoTarget, InfoView};
 use patina_core::browse::{
-    Activated, Browser, Change, Control, ExportKind, Item, Key as SettingKey, ListAction, Note,
-    PlexSignIn, Section, SideEntry, Source, fmt_duration, fmt_length,
+    Activated, Browser, Change, Control, ExportKind, Item, Key as SettingKey, ListAction,
+    MINI_PLAYER, Note, PlexSignIn, Section, SideEntry, Source, fmt_duration, fmt_length,
 };
 use patina_core::config::Theme;
 use patina_core::library::PlaylistRow;
@@ -29,13 +29,13 @@ use patina_core::{Command, Event, PlayState, Repeat, Snapshot, TrackInfo};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::art::{ArtCache, LARGE, Req, THUMB};
+use crate::art::{ArtCache, HUGE, LARGE, Req, THUMB};
 use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
-    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, P, Place,
-    QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui, VolumeState,
-    WallInk,
+    AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, MiniInk, P,
+    Place, QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui,
+    VolumeState, WallInk,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -58,7 +58,9 @@ mod info_panel;
 mod install;
 mod keys;
 mod lyrics;
+mod menu_target;
 mod mini;
+mod mini_colors;
 mod mini_queue;
 mod notes;
 mod now_playing;
@@ -84,6 +86,7 @@ mod source_menu;
 mod sources;
 mod tag_form;
 mod tick;
+mod up_next;
 mod view;
 mod visualizer;
 mod volume;
@@ -94,13 +97,13 @@ use controlling::Home;
 use cover_color::*;
 use file_pickers::*;
 pub use install::install;
+use menu_target::*;
 use mini::Mini;
 use mini_queue::QueuePart;
 use places::*;
 use rows::*;
 use scrubber::*;
 use search::*;
-use sheet::*;
 use sidebar::*;
 use smart_edit::*;
 use source_menu::SourceAt;
@@ -109,8 +112,8 @@ use visualizer::*;
 
 enum Dlg {
     None,
-    /// Picking one of a setting's choices.
-    Choose(SettingKey),
+    /// Picking one of a setting's choices, by their values.
+    Choose(SettingKey, Vec<String>),
     /// Typing a setting's value.
     SetValue(SettingKey),
     /// Naming an EQ preset.
@@ -241,7 +244,7 @@ pub struct State {
     /// playing (opened from Now Playing).
     info: Option<(InfoTarget, bool)>,
     /// What the touch menu is open on.
-    sheet_for: Option<SheetFor>,
+    menu_on: Option<MenuOn>,
     /// What each sidebar row stands for, folded groups left out.
     side_map: Vec<SideTarget>,
     /// The rack: a row per unit, and each unit's knobs in a model of its
@@ -266,6 +269,7 @@ pub struct State {
     /// The parts of it either side of the song playing.
     queue_before: Rc<QueuePart>,
     queue_after: Rc<QueuePart>,
+    queue_up_next: Rc<QueuePart>,
     mini: Mini,
     crumbs: Rc<VecModel<SharedString>>,
     columns: Rc<VecModel<SharedString>>,
@@ -329,6 +333,8 @@ pub struct State {
     queue_art: Vec<Option<Req>>,
     /// Row ranges that have art set right now.
     row_shown: Vec<Range<usize>>,
+    /// The size those covers are.
+    row_size: u32,
     /// The song whose cover the album page is waiting for.
     hero_wait: Option<PathBuf>,
     queue_shown: Vec<Range<usize>>,
@@ -412,11 +418,14 @@ pub struct State {
     /// whether its cover had arrived. None: to be made again, whatever is
     /// playing.
     blur_key: Option<(Option<PathBuf>, bool)>,
+    /// The playing song's cover, to take its colors from.
+    np_cover: Option<slint::Image>,
     /// The album open on the Record Wall, and whether its cover is in.
     poster: Option<(String, bool)>,
     /// What the backdrop and the cover accent were made for: whether each
-    /// is on, and the theme's ground color.
-    look_flags: (bool, bool, u32, u8, i32),
+    /// is on, the theme's ground color, and whether the Minimal Mini
+    /// Player was up.
+    look_flags: (bool, bool, u32, u8, i32, bool),
     /// Placeholder rows went up for a section still to be read.
     loading_shown: bool,
     /// The cast and player pickers, as last filled: redrawn when a search
@@ -430,6 +439,9 @@ pub struct State {
     /// Now Playing's visualizer: the analyzer and its bars' model.
     vis: patina_core::visual::Analyzer,
     vis_bars: Rc<VecModel<f32>>,
+    /// The frame that's drawn, and whether the one after was the same.
+    vis_last: patina_core::visual::Frame,
+    vis_still: bool,
 }
 
 /// The cover picker's search, running off the window's thread.
@@ -437,7 +449,12 @@ pub struct State {
 struct CoverPicker {
     target: Option<CoverTarget>,
     found: Vec<patina_core::cover::Found>,
-    rx: Option<crossbeam_channel::Receiver<CoverMsg>>,
+    /// One for as long as the app runs: a cover picked earlier can still be
+    /// downloading when the next search starts.
+    line: Option<(
+        crossbeam_channel::Sender<CoverMsg>,
+        crossbeam_channel::Receiver<CoverMsg>,
+    )>,
     /// Bumped per search, so answers from an earlier one are dropped.
     seq: u64,
 }
@@ -548,7 +565,7 @@ impl State {
             fav_keys: Default::default(),
             lyrics_shown: (Vec::new(), -1),
             info: None,
-            sheet_for: None,
+            menu_on: None,
             side_map: Vec::new(),
             amp_units: Rc::new(VecModel::default()),
             amp_knobs: Vec::new(),
@@ -563,6 +580,7 @@ impl State {
             source_at: Vec::new(),
             queue_before: QueuePart::new(queue.clone(), true),
             queue_after: QueuePart::new(queue.clone(), false),
+            queue_up_next: QueuePart::new(queue.clone(), false),
             queue,
             mini: Mini::default(),
             crumbs: Rc::new(VecModel::default()),
@@ -599,6 +617,7 @@ impl State {
             wall_art: Vec::new(),
             queue_art: Vec::new(),
             row_shown: Vec::new(),
+            row_size: THUMB,
             hero_wait: None,
             queue_shown: Vec::new(),
             folder_pick: None,
@@ -636,9 +655,10 @@ impl State {
             covers: CoverPicker::default(),
             covers_model: Rc::new(VecModel::default()),
             cover_file_pick: None,
+            np_cover: None,
             blur_key: None,
             poster: None,
-            look_flags: (false, false, 0, 0, 0),
+            look_flags: (false, false, 0, 0, 0, false),
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,
@@ -646,6 +666,8 @@ impl State {
             smart_edit: None,
             vis: patina_core::visual::Analyzer::new(VIS_BARS),
             vis_bars: Rc::new(VecModel::default()),
+            vis_last: Default::default(),
+            vis_still: false,
         }
     }
 

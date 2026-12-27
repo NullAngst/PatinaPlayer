@@ -1,0 +1,556 @@
+// The Mini Player's Minimal look: one flat color taken from the cover, the
+// cover large, and a few big buttons. The lists open in the cover's place.
+//
+// On a window that's taller than it's wide it all goes under each other,
+// with the buttons at the bottom, where a thumb is. On a wide one the cover
+// is on the left and the rest beside it. The colors come from Rust, which
+// turns the window's to them while this is up (mini_colors.rs).
+
+import { P, Ui, Tint, MiniInk, Icon, FilledIcon, Icons } from "theme.slint";
+import { NpSong, NpControls, QueueRow, VolumeState } from "types.slint";
+import { Badge, RemoteLine, SleepButton, Tip } from "controls.slint";
+import { Bar, SpeedMenu } from "fields.slint";
+import { MiniList } from "mini_list.slint";
+import { Line, MiniButton, MiniCover, MiniMenu, MiniVolume } from "mini_parts.slint";
+
+// Previous, play and next. The corners tighten under a press.
+component BigButton inherits Rectangle {
+    in property <string> label;
+    in property <color> ground: Tint.accent;
+    callback clicked;
+    horizontal-stretch: 1;
+    border-radius: ta.pressed ? 16px : self.height / 2;
+    animate border-radius { duration: 110ms; easing: ease-out; }
+    background: ta.has-hover || ta.pressed ? root.ground.brighter(0.08) : root.ground;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    @children
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Shuffle, repeat and the heart, joined in one dark pill. The ends are
+// round with it.
+component TrayButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> filled;
+    in property <bool> active;
+    in property <bool> first;
+    in property <bool> last;
+    in property <length> icon-size: 21px;
+    callback clicked;
+    property <length> outer: self.height / 2;
+    property <color> ink: root.active ? Tint.on-accent : P.text;
+    horizontal-stretch: 1;
+    border-top-left-radius: root.first ? root.outer : 8px;
+    border-bottom-left-radius: root.first ? root.outer : 8px;
+    border-top-right-radius: root.last ? root.outer : 8px;
+    border-bottom-right-radius: root.last ? root.outer : 8px;
+    background: root.active ? Tint.accent : (ta.has-hover || ta.pressed ? P.chip-hover : P.raised);
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+    if !root.filled: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        size: root.icon-size;
+        stroke: root.ink;
+    }
+    if root.filled: FilledIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        size: root.icon-size;
+        fill: root.ink;
+    }
+    @children
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.tip != "" && !Ui.touch: Tooltip { Tip { text: root.tip; } }
+}
+
+// The round one beside the title.
+component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> active;
+    callback clicked;
+    border-radius: self.height / 2;
+    background: root.active ? Tint.accent : (ta.has-hover || ta.pressed ? P.chip-hover : P.surface);
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        size: root.height * 0.46;
+        stroke: root.active ? Tint.on-accent : Tint.accent;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if !Ui.touch: Tooltip { Tip { text: root.tip; } }
+}
+
+export component MinimalPlayer inherits Rectangle {
+    in property <NpSong> song;
+    in property <NpControls> c;
+    // "44.1 kHz • 16 bit • FLAC". Empty with Minimal UX.
+    in property <string> facts;
+    in property <float> position;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <VolumeState> volume;
+    in property <VolumeState> own-volume;
+    in property <string> remote-name;
+    in property <bool> minimal;
+    in property <bool> chosen;
+    in property <string> exit-label;
+    in property <int> vis-style;
+    in property <[float]> vis-bars;
+    in property <string> vis-wave;
+    in property <string> vis-ring;
+    // The cover beside the rest, rather than over it.
+    in property <bool> across;
+    // The lists, in the cover's place.
+    in-out property <bool> list-open;
+    in-out property <int> tab: 1;
+    property <bool> lyrics-up: root.list-open && root.tab == 2;
+    in property <[QueueRow]> before;
+    in property <[QueueRow]> after;
+    in property <string> summary;
+    in property <length> row-h;
+    in-out property <length> list-scroll;
+    in property <string> lyrics-note;
+    in property <bool> lyrics-warn;
+    in property <[string]> lyrics-lines;
+    in property <int> lyrics-current: -1;
+    in property <bool> lyrics-synced;
+    in property <bool> lyrics-center;
+    callback act(string);
+    callback do(string);
+    callback seek(float);
+    callback set-volume(float);
+    callback set-own-volume(float);
+    callback toggle-own-mute;
+    callback rate(int);
+    callback sleep(string);
+    callback speed-set(float);
+    callback trim-toggle;
+    callback play-entry(int);
+    callback entry-menu(int);
+    callback menu-act(string);
+    callback entry-sheet(int);
+    callback queue-save;
+    callback queue-clear;
+
+    // ----- What fits -----
+    property <bool> big: root.across ? root.height >= 520px && root.width >= 720px : root.height >= 700px;
+    property <length> pad: root.big ? 24px : 16px;
+    property <length> gap: root.across ? root.pad * 1.75 : 18px;
+    // The controls' width.
+    property <length> cw: root.across ? min((root.width - 2 * root.pad - root.gap) / 2, root.width >= 1500px ? 540px : 460px) : min(root.width - 2 * root.pad, root.height >= 1000px ? 600px : 520px);
+    // The controls' rows, each with the room over it.
+    property <length> remote-h: root.remote-name != "" ? 20px : 0px;
+    property <length> title-h: (root.big ? 62px : 48px) + root.remote-h;
+    property <length> seek-h: root.big ? 36px : 30px;
+    property <length> times-h: Ui.touch ? 28px : 24px;
+    property <length> play-h: root.big ? 76px : 54px;
+    property <length> tray-h: root.big ? 60px : 46px;
+    property <length> icons-h: Ui.touch ? 44px : 38px;
+    property <length> play-gap: root.big ? 22px : 12px;
+    property <length> row-gap: root.big ? 16px : 10px;
+    property <length> least: root.title-h + root.seek-h + root.times-h + root.play-gap + root.play-h + 2 * root.row-gap + root.tray-h + root.icons-h;
+    property <length> free: root.height - 2 * root.pad - root.least;
+    // The volume, where there's room for it and no buttons on the device
+    // for it. Elsewhere it's behind a button of its own.
+    property <length> volume-h: (root.remote-name != "" ? 2 : 1) * 34px + root.row-gap;
+    property <bool> loud: !Ui.touch && root.free - root.volume-h >= (root.across ? 0px : 260px);
+    property <length> rest: root.free - (root.loud ? root.volume-h : 0px);
+    // What the cover leaves goes between the rows as well, up to a point.
+    property <length> side: max(0px, root.across ? min(root.width - 2 * root.pad - root.gap - root.cw, root.height - 2 * root.pad, 860px)
+        : min(root.cw, root.rest - root.gap));
+    property <length> air: clamp((root.rest - (root.across ? 0px : root.side + root.gap)) / 5, 0px, 22px);
+    property <length> block-h: root.least + (root.loud ? root.volume-h : 0px) + 2 * root.air;
+    property <length> block-x: root.across ? (root.width + root.side + root.gap - root.cw) / 2 : (root.width - root.cw) / 2;
+    property <length> block-y: root.across ? (root.height - root.block-h) / 2 : root.height - root.pad - root.block-h;
+    // Where the cover goes, and the lists instead of it.
+    property <length> room-h: root.across ? root.height - 2 * root.pad : root.block-y - root.pad;
+    property <length> list-w: root.across ? min(root.block-x - root.gap - root.pad, 720px) : min(root.width - 24px, 560px);
+    // Seven small buttons at most, on one row however narrow it is.
+    property <length> icon-w: min(Ui.touch ? 44px : 38px, root.cw / 7);
+    // The volume's button was pressed. Out of the way once there's room
+    // for the volume itself.
+    in-out property <bool> volume-open;
+    changed loud => { root.volume-open = false; }
+
+    if !root.list-open: MiniCover {
+        x: root.across ? root.block-x - root.gap - root.side : (root.width - root.side) / 2;
+        y: root.pad + max(0px, (root.room-h - (root.across ? 0px : root.gap) - root.side) / 2);
+        width: root.side;
+        height: root.side;
+        radius: root.side >= 200px ? 22px : 14px;
+        song: root.song;
+        vis-style: root.vis-style;
+        vis-bars: root.vis-bars;
+        vis-wave: root.vis-wave;
+        vis-ring: root.vis-ring;
+        act(a) => { root.act(a); }
+        do(a) => { root.do(a); }
+    }
+    if root.list-open: MiniList {
+        x: root.across ? (root.block-x - root.gap + root.pad - root.list-w) / 2 : (root.width - root.list-w) / 2;
+        y: root.pad / 2;
+        width: root.list-w;
+        height: root.across ? root.height - root.pad : root.block-y - root.pad / 2 - 6px;
+        roomy: self.width >= 460px && self.height >= 420px;
+        row-h: root.row-h;
+        tab <=> root.tab;
+        before: root.before;
+        after: root.after;
+        summary: root.summary;
+        playing: root.song.has-track;
+        lyrics-note: root.lyrics-note;
+        lyrics-warn: root.lyrics-warn;
+        lyrics-lines: root.lyrics-lines;
+        lyrics-current: root.lyrics-current;
+        lyrics-synced: root.lyrics-synced;
+        lyrics-center: root.lyrics-center;
+        dim: 1;
+        scroll <=> root.list-scroll;
+        activate(i) => { root.play-entry(root.tab == 0 ? -1 - i : 1 + i); }
+        menu-opened(i) => { root.entry-menu(root.tab == 0 ? -1 - i : 1 + i); }
+        menu-act(a) => { root.menu-act(a); }
+        sheet(i) => { root.entry-sheet(root.tab == 0 ? -1 - i : 1 + i); }
+        save => { root.queue-save(); }
+        clear => { root.queue-clear(); }
+    }
+
+    VerticalLayout {
+        x: root.block-x;
+        y: root.block-y;
+        width: root.cw;
+        height: root.block-h;
+        HorizontalLayout {
+            height: root.title-h;
+            spacing: 14px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: root.big ? 3px : 1px;
+                if root.remote-name != "": RemoteLine { text: "Playing on " + root.remote-name; }
+                Line {
+                    text: root.song.has-track ? root.song.title : "Nothing playing";
+                    font-size: root.big ? 24px : 19px;
+                    font-weight: P.kawaii ? 900 : 700;
+                    color: root.song.has-track ? P.text : P.muted;
+                }
+                if root.c.status != "" || root.song.artist != "": Line {
+                    text: root.c.status != "" ? root.c.status : root.song.artist;
+                    font-size: root.big ? 16.5px : 14px;
+                    color: root.c.status != "" ? P.copper : P.muted;
+                }
+            }
+            // A station has none to show.
+            if !root.song.live || root.lyrics-up: RoundButton {
+                y: root.remote-h + (parent.height - root.remote-h - self.height) / 2;
+                width: root.big ? 48px : 40px;
+                height: self.width;
+                icon: Icons.lyrics;
+                tip: root.lyrics-up ? "Hide the lyrics" : "Lyrics";
+                active: root.lyrics-up;
+                clicked => {
+                    root.list-open = !root.lyrics-up;
+                    root.tab = 2;
+                }
+            }
+        }
+        Bar {
+            height: root.seek-h;
+            label: "Seek";
+            fill: P.text;
+            rest: P.text.with-alpha(0.22);
+            show-knob: true;
+            knob: root.big ? 17px : 15px;
+            gap: 4px;
+            value: root.position;
+            enabled: root.song.has-track && !root.song.live;
+            changed(v) => { root.seek(v); }
+        }
+        HorizontalLayout {
+            height: root.times-h;
+            spacing: 6px;
+            Text { width: 46px; text: root.elapsed; font-size: 12.5px; font-weight: 600; color: P.text; vertical-alignment: center; }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 6px;
+                if root.facts != "" || root.song.live: Rectangle {
+                    // Beside the speed it's left out sooner than cut short.
+                    property <length> room: root.cw - 104px - (root.c.speed != "" ? 60px : 0px);
+                    property <bool> fits: root.c.speed == "" || said.preferred-width + 22px <= self.room;
+                    visible: self.fits;
+                    width: self.fits ? min(said.preferred-width + 22px, self.room) : 0px;
+                    border-radius: self.height / 2;
+                    background: P.text.with-alpha(0.15);
+                    said := Text {
+                        x: 11px;
+                        width: parent.width - 22px;
+                        height: parent.height;
+                        text: root.facts != "" ? root.facts : "Live";
+                        overflow: elide;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        font-size: 11.5px;
+                        color: P.text;
+                    }
+                }
+                if root.c.speed != "": Rectangle {
+                    width: speed.width;
+                    speed := Badge {
+                        y: (parent.height - self.height) / 2;
+                        text: root.c.speed;
+                        fg: root.c.speed == "1.0x" ? P.muted : P.copper;
+                    }
+                    SpeedMenu {
+                        width: parent.width;
+                        height: parent.height;
+                        tap-opens: true;
+                        tempo: root.c.tempo;
+                        trim: root.c.trim;
+                        set-speed(v) => { root.speed-set(v); }
+                        toggle-trim => { root.trim-toggle(); }
+                    }
+                }
+            }
+            Text { width: 46px; text: root.total; font-size: 12.5px; font-weight: 600; color: P.text; horizontal-alignment: right; vertical-alignment: center; }
+        }
+        Rectangle { height: root.play-gap + root.air; }
+        HorizontalLayout {
+            height: root.play-h;
+            spacing: 8px;
+            BigButton {
+                label: "Back";
+                clicked => { root.do("prev"); }
+                FilledIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.prev;
+                    size: root.play-h * 0.36;
+                    fill: Tint.on-accent;
+                }
+            }
+            BigButton {
+                property <length> size: root.play-h * 0.4;
+                label: root.c.playing ? "Pause" : "Play";
+                ground: MiniInk.play;
+                clicked => { root.do("play"); }
+                // Two bars as rectangles: a two-shape path draws its gap
+                // filled in.
+                for at in root.c.playing ? [-0.36, 0.1] : []: Rectangle {
+                    x: parent.width / 2 + at * parent.size;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.size * 0.26;
+                    height: parent.size * 0.86;
+                    border-radius: 2px;
+                    background: MiniInk.on-play;
+                }
+                if !root.c.playing: FilledIcon {
+                    x: (parent.width - self.width) / 2 + 2px;
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.play;
+                    size: parent.size;
+                    fill: MiniInk.on-play;
+                }
+            }
+            BigButton {
+                label: "Next";
+                clicked => { root.do("next"); }
+                FilledIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    d: Icons.next;
+                    size: root.play-h * 0.36;
+                    fill: Tint.on-accent;
+                }
+            }
+        }
+        Rectangle { height: root.row-gap; }
+        Rectangle {
+            height: root.tray-h;
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: min(parent.width, parent.width * 0.9 + 8px);
+                border-radius: self.height / 2;
+                background: P.surface;
+                HorizontalLayout {
+                    padding: root.big ? 6px : 5px;
+                    spacing: 6px;
+                    TrayButton {
+                        first: true;
+                        icon: Icons.shuffle;
+                        tip: "Shuffle";
+                        active: root.c.shuffle;
+                        clicked => { root.do("shuffle"); }
+                    }
+                    TrayButton {
+                        last: root.song.love == 0;
+                        icon: Icons.repeat;
+                        tip: root.c.repeat == 0 ? "Repeat off" : (root.c.repeat == 1 ? "Repeat all" : "Repeat one");
+                        active: root.c.repeat != 0;
+                        clicked => { root.do("repeat"); }
+                        if root.c.repeat == 2: Text {
+                            x: parent.width / 2 + 9px;
+                            y: parent.height / 2 - 17px;
+                            text: "1";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Tint.on-accent;
+                        }
+                    }
+                    if root.song.love > 0: TrayButton {
+                        last: true;
+                        icon: Icons.heart;
+                        tip: root.song.love == 2 ? "Hearted" : "Heart";
+                        filled: root.song.love == 2;
+                        active: root.song.love == 2;
+                        clicked => { root.do("love"); }
+                    }
+                }
+            }
+        }
+        if root.loud: VerticalLayout {
+            height: root.volume-h;
+            padding-top: root.row-gap;
+            padding-left: root.cw * 0.05;
+            padding-right: root.cw * 0.05;
+            MiniVolume {
+                v: root.volume;
+                icon: root.remote-name != "" ? Icons.remote : Icons.volume;
+                icon-muted: root.remote-name != "" ? Icons.remote-muted : Icons.muted;
+                whose: root.remote-name != "" ? "on " + root.remote-name : "";
+                idle: root.remote-name != "" ? P.remote : P.muted;
+                toggle => { root.do("mute"); }
+                set(v) => { root.set-volume(v); }
+            }
+            if root.remote-name != "": MiniVolume {
+                v: root.own-volume;
+                whose: "on this device";
+                toggle => { root.toggle-own-mute(); }
+                set(v) => { root.set-own-volume(v); }
+            }
+        }
+        Rectangle { height: root.row-gap + root.air; }
+        HorizontalLayout {
+            height: root.icons-h;
+            alignment: space-between;
+            MiniButton {
+                width: root.icon-w;
+                icon: Icons.cast;
+                tip: root.c.cast != "" ? "Playing on " + root.c.cast : "Play on another device";
+                active: root.c.cast != "";
+                clicked => { root.do("cast"); }
+            }
+            MiniButton {
+                width: root.icon-w;
+                icon: Icons.remote;
+                tip: root.remote-name != "" ? "Controlling " + root.remote-name : root.c.guest != "" ? root.c.guest + " plays here" : "Control a device, or play on one";
+                active: root.remote-name != "" || root.c.guest != "";
+                clicked => { root.do("remote"); }
+            }
+            Rectangle {
+                width: root.icon-w;
+                SleepButton {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    active: root.c.sleep != "";
+                    label: root.c.sleep;
+                    live: root.song.live;
+                    act(a) => { root.sleep(a); }
+                }
+            }
+            if !root.loud: MiniButton {
+                width: root.icon-w;
+                icon: root.volume.muted ? Icons.muted : Icons.volume;
+                tip: "Volume";
+                active: root.volume-open || root.volume.muted;
+                clicked => { root.volume-open = !root.volume-open; }
+            }
+            MiniButton {
+                property <bool> up: root.list-open && root.tab != 2;
+                width: root.icon-w;
+                icon: Icons.queue-panel;
+                tip: self.up ? "Hide the queue" : "Up next";
+                active: self.up;
+                clicked => {
+                    root.list-open = !self.up;
+                    root.tab = 1;
+                }
+            }
+            if root.song.has-track && !(root.song.live && root.minimal): MiniMenu {
+                width: root.icon-w;
+                song: root.song;
+                minimal: root.minimal;
+                rates: true;
+                act(a) => { root.act(a); }
+                info => { root.do("info"); }
+                rate(n) => { root.rate(n); }
+            }
+            MiniButton {
+                width: root.icon-w;
+                icon: root.chosen ? Icons.exit : Icons.chevron-down;
+                icon-size: root.chosen ? 18px : 22px;
+                tip: root.exit-label;
+                clicked => { root.do("exit"); }
+            }
+        }
+    }
+
+    // The volume, over the row it's opened from. A press anywhere else
+    // closes it.
+    if root.volume-open && !root.loud: TouchArea {
+        clicked => { root.volume-open = false; }
+    }
+    if root.volume-open && !root.loud: Rectangle {
+        x: root.block-x;
+        y: root.block-y + root.block-h - root.icons-h - self.height - 8px;
+        width: root.cw;
+        height: root.remote-name != "" ? 84px : 58px;
+        border-radius: min(29px, self.height / 2);
+        background: P.surface;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: P.shadow;
+        TouchArea {}
+        VerticalLayout {
+            padding: root.remote-name != "" ? 8px : 12px;
+            padding-left: 14px;
+            padding-right: 22px;
+            MiniVolume {
+                v: root.volume;
+                icon: root.remote-name != "" ? Icons.remote : Icons.volume;
+                icon-muted: root.remote-name != "" ? Icons.remote-muted : Icons.muted;
+                whose: root.remote-name != "" ? "on " + root.remote-name : "";
+                idle: root.remote-name != "" ? P.remote : P.muted;
+                toggle => { root.do("mute"); }
+                set(v) => { root.set-volume(v); }
+            }
+            if root.remote-name != "": MiniVolume {
+                v: root.own-volume;
+                whose: "on this device";
+                toggle => { root.toggle-own-mute(); }
+                set(v) => { root.set-own-volume(v); }
+            }
+        }
+    }
+}

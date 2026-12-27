@@ -35,9 +35,11 @@ use crate::dsp::biquad::Band;
 use crate::eq::Mode;
 use crate::library::podcasts::EpisodeRow;
 use crate::library::{GenreRow, TrackRow, scope::Pick, smart_io};
+use crate::listenbrainz::base_of;
 use crate::player::Command;
 use crate::queue::EntryId;
 use crate::remote::dlna::Found;
+use crate::remote::{ServerKind, normalize_url};
 use crate::sleep::SleepTimer;
 use crate::tag_edit::Change as TagChange;
 
@@ -72,6 +74,36 @@ fn typed_backup(b: &mut Browser, p: WirePath) -> Option<PathBuf> {
         return None;
     }
     Some(path)
+}
+
+/// Whether a controller may have a server's saved password used with this
+/// address and user. Only the ones it was saved for: whoever has the code
+/// could name an address of their own, and be sent the login.
+fn may_use_saved(b: &mut Browser, server: &str, url: &str, user: &str, typed: bool) -> bool {
+    let Some(s) = b.config.servers.iter().find(|s| s.name == server) else {
+        return true;
+    };
+    // Those without a login to type have no address to type either.
+    let has_form = s.kind.logs_in() && s.kind != ServerKind::Plex;
+    let same = normalize_url(url) == normalize_url(&s.url) && user.trim() == s.user;
+    if typed || same || !has_form {
+        return true;
+    }
+    b.error("Type the password too: the saved one only goes to the address it was saved for");
+    false
+}
+
+/// The same for the ListenBrainz token, which is sent to a new address at
+/// once. A controller may be the only way to set that, so it's done, and
+/// the token has to be pasted again.
+fn token_stays(b: &mut Browser, key: &Key, change: &Change) {
+    let (Key::LbUrl, Change::Set(url)) = (key, change) else {
+        return;
+    };
+    if b.has_listenbrainz_token() && base_of(url) != base_of(&b.config.listenbrainz.url) {
+        b.change_setting(&Key::LbToken, Change::Set(String::new()));
+        b.note("The saved token doesn't go to another server. Paste it again to use it there.");
+    }
 }
 
 const PLAYLIST: [&str; 2] = [".m3u8", ".m3u"];
@@ -162,7 +194,8 @@ cmds! {
         Stop() => Command::Stop;
         Next() => Command::Next;
         Prev() => Command::Back;
-        Seek(ms: u64) => Command::Seek(Duration::from_millis(ms));
+        // The song it's meant for isn't said by versions before 5.3.
+        Seek(ms: u64, entry: Option<EntryId>) => seek(entry, Duration::from_millis(ms));
         SeekBy(secs: f64) => Command::SeekBy(secs);
         Volume(value: f64) => Command::SetVolume(value.clamp(0.0, 1.0));
         Mute() => Command::ToggleMute;
@@ -403,7 +436,12 @@ cmds! {
             url: String,
             user: String,
             secret: Option<String>
-        ) => |b| b.edit_server(&old, &name, &url, &user, secret.as_deref());
+        ) => |b| {
+            let typed = secret.as_ref().is_some_and(|s| !s.is_empty());
+            if may_use_saved(b, &old, &url, &user, typed) {
+                b.edit_server(&old, &name, &url, &user, secret.as_deref())
+            }
+        };
         any RemoveServer(name: String) => |b| b.remove_server(&name);
         any SyncServer(name: Option<String>) => |b| b.sync_server(name.as_deref());
         any FindDlna() => |b| b.find_dlna();
@@ -416,7 +454,10 @@ cmds! {
         any AddIcecast(name: String, url: String) => |b| b.add_icecast(&name, &url);
 
         // ----- Settings and the library -----
-        any ChangeSetting(key: Key, change: Change) => |b| b.change_setting(&key, change);
+        any ChangeSetting(key: Key, change: Change) => |b| {
+            token_stays(b, &key, &change);
+            b.change_setting(&key, change)
+        };
         any SettingWarning(key: Key, change: Change) => |b| b.setting_warning(&key, &change);
         any DeviceSetting() => |b| b.device_setting();
         any SetSettingsFilter(q: String) => |b| b.set_settings_filter(&q);
@@ -443,6 +484,13 @@ cmds! {
     }
 }
 
+fn seek(entry: Option<EntryId>, to: Duration) -> Command {
+    match entry {
+        Some(id) => Command::SeekIn(id, to),
+        None => Command::Seek(to),
+    }
+}
+
 impl Cmd {
     /// What a front end sent its player, as a remote control command.
     /// The rest of the player's commands are the app's own doing (a new
@@ -457,6 +505,11 @@ impl Cmd {
             Command::Back => Cmd::Prev {},
             Command::Seek(p) => Cmd::Seek {
                 ms: p.as_millis() as u64,
+                entry: None,
+            },
+            Command::SeekIn(id, p) => Cmd::Seek {
+                ms: p.as_millis() as u64,
+                entry: Some(*id),
             },
             Command::SeekBy(secs) => Cmd::SeekBy { secs: *secs },
             Command::SetVolume(value) => Cmd::Volume { value: *value },

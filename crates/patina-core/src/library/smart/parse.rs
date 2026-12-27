@@ -626,7 +626,7 @@ pub(super) fn date(v: &str) -> Option<i64> {
 
 /// The Unix times that day, month or year starts, and the next one.
 pub(super) fn period(v: &str) -> Option<(i64, i64)> {
-    use chrono::{Days, Local, Months, NaiveDate, TimeZone};
+    use chrono::{Days, Months, NaiveDate};
     let parts: Vec<&str> = v.split('-').collect();
     if parts
         .iter()
@@ -646,10 +646,7 @@ pub(super) fn period(v: &str) -> Option<(i64, i64)> {
         2 => from.checked_add_months(Months::new(1)),
         _ => from.checked_add_days(Days::new(1)),
     }?;
-    let starts = |day: NaiveDate| {
-        let midnight = day.and_hms_opt(0, 0, 0)?;
-        Some(Local.from_local_datetime(&midnight).earliest()?.timestamp())
-    };
+    let starts = crate::library::summary::day_starts;
     Some((starts(from)?, starts(to)?))
 }
 

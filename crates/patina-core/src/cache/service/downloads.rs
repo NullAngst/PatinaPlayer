@@ -43,6 +43,7 @@ impl Worker {
             JobKey::Episode(id) => self.prepare_episode(*id)?,
         };
         let resume = a.original || matches!(key, JobKey::Episode(_));
+        let converted = !resume;
         let (url, dest, progress, stop) = (
             a.url.clone(),
             a.dest.clone(),
@@ -84,6 +85,9 @@ impl Worker {
                         None,
                     ),
                 };
+                if converted {
+                    fetch::drop_half(&dest, &progress, r.as_ref().ok());
+                }
                 if let Err(e) = &r {
                     progress.fail(e);
                 }
@@ -190,7 +194,8 @@ impl Worker {
             .episode(id)
             .map_err(|e| StartError::Local(e.to_string()))?
             .ok_or_else(|| StartError::Local("that episode is gone".into()))?;
-        let dest = crate::podcast::download_path(&self.roots.podcasts, &ep.podcast_title, &ep);
+        let dest = crate::podcast::place_for(&self.lib, &self.roots.podcasts, &ep)
+            .map_err(|e| StartError::Local(e.to_string()))?;
         let url = match crate::remote::parse_episode_uri(&ep.audio_url) {
             Some(r) => {
                 registry()
@@ -232,6 +237,7 @@ impl Worker {
         self.play_open = true;
         let jk = JobKey::Song(key.clone());
         self.failed.remove(&jk);
+        self.trouble.remove(&key.server);
         self.paused.remove(&jk);
         let kept = self.shared.index.read_locked().get(&key).cloned();
         if let Some(s) = kept {
@@ -299,13 +305,17 @@ impl Worker {
                 }
                 self.parts.remove(&key);
                 self.failed.remove(&key);
+                self.disk_hold = None;
+                if let JobKey::Song(s) = &key {
+                    self.trouble.remove(&s.server);
+                }
                 if matches!(&key, JobKey::Song(s) if Some(s) == self.playing.as_ref()) {
                     self.play_open = false;
                 }
                 match &key {
                     JobKey::Song(s) => self.record(s, &a),
                     JobKey::Episode(id) => {
-                        self.episodes.retain(|e| e != id);
+                        self.drop_episode(*id);
                         match self.lib.set_episode_download(*id, Some(&a.dest)) {
                             Ok(()) => self.emit(CacheEvent::EpisodeDone(*id)),
                             Err(e) => self.emit(CacheEvent::Error(e.to_string())),
@@ -332,11 +342,17 @@ impl Worker {
                     }
                 }
             }
+            Err(e) if a.progress.disk_failed() => {
+                // What came so far only keeps the disk full, and the
+                // library needs some room too. Someone reading it still can.
+                let _ = std::fs::remove_file(fetch::part_path(&a.dest));
+                self.hold_for_disk(&e);
+                self.fail(&key, e);
+            }
             Err(e) => {
-                if let JobKey::Song(s) = &key
-                    && !a.progress.disk_failed()
-                {
+                if let JobKey::Song(s) = &key {
                     self.emit(CacheEvent::ServerTrouble(s.server.clone()));
+                    self.count_trouble(&s.server.clone());
                 }
                 let label = a.label.clone();
                 if a.kind != JobKind::Play && a.kind != JobKind::Prefetch {

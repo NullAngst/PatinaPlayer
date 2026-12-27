@@ -27,6 +27,7 @@ impl State {
             self.queue_rows.clear();
             self.queue_decor = decor;
         }
+        self.drop_played_marks();
         // Opening another view gets here too. With the queue as it was,
         // its rows are as they were.
         let ver = self.b.player.queue().version;
@@ -105,16 +106,18 @@ impl State {
             }
         }
         self.queue_shown = shown;
-        if self.queue.row_count() == models.len() {
+        let kept = self.queue.row_count() == models.len();
+        if kept {
             for (i, m) in models.into_iter().enumerate() {
                 if self.queue.row_data(i).as_ref() != Some(&m) {
                     self.queue.set_row_data(i, m);
+                    self.queue_up_next.changed(i);
                 }
             }
         } else {
             self.queue.set_vec(models);
         }
-        self.sync_mini_queue(ui, current);
+        self.sync_queue_parts(ui, current, kept);
         QueueBuilt {
             ver,
             decor,
@@ -133,7 +136,8 @@ impl State {
         if self.follow && current >= 0 {
             self.queue_sel = current as usize;
         }
-        self.queue_sel = self.queue_sel.min(n.saturating_sub(1));
+        let first = self.queue_from();
+        self.queue_sel = self.queue_sel.max(first).min(n.saturating_sub(1));
         ui.set_queue_sel(if n == 0 { -1 } else { self.queue_sel as i32 });
         ui.set_queue_current(current);
         ui.set_queue_marked_count(self.b.queue_marks.len() as i32);
@@ -141,7 +145,7 @@ impl State {
             self.queue_marking = false;
         }
         ui.set_queue_marking(self.queue_marking);
-        if self.queue_lifted.is_some_and(|i| i >= n) {
+        if self.queue_lifted.is_some_and(|i| i >= n || i < first) {
             self.queue_lifted = None;
         }
         ui.set_queue_lifted(self.queue_lifted.map(|i| i as i32).unwrap_or(-1));

@@ -1,7 +1,7 @@
 //! Who gets in: pairing with whoever has the code, and turning away
 //! whoever is guessing it, or was shown out.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -39,6 +39,8 @@ const SESSION: Duration = Duration::from_secs(600);
 /// to get through ([`super::link::LOST`]): when Wi-Fi stops for a while, it
 /// mustn't find that it was given up on, and its sound moved elsewhere.
 const GONE: Duration = Duration::from_secs(15);
+/// How many of those who left are remembered: it only matters for a moment.
+const MAX_LEFT: usize = 8;
 /// How long it has to come back with a new code.
 const RETURNS: Duration = Duration::from_secs(3);
 /// And with none of its connections open. It keeps one, so its app is
@@ -162,6 +164,8 @@ pub struct Door {
     controllers: Mutex<Vec<Controller>>,
     /// The ids of those who were shown out.
     shown_out: Mutex<HashSet<String>>,
+    /// Those who left by themselves last.
+    left: Mutex<VecDeque<String>>,
     /// By controller, and by address.
     lines: Tally<String>,
     strangers: Tally<IpAddr>,
@@ -178,6 +182,7 @@ impl Door {
             sessions: Mutex::default(),
             controllers: Mutex::default(),
             shown_out: Mutex::default(),
+            left: Mutex::default(),
             lines: Tally(Mutex::default()),
             strangers: Tally(Mutex::default()),
             friends: Mutex::default(),
@@ -306,7 +311,16 @@ impl Door {
     pub fn leave(&self, id: &str) {
         if let Some((who, _)) = self.sessions.locked().remove(id).and_then(|s| s.who) {
             self.controllers.locked().retain(|c| c.id != who);
+            let mut left = self.left.locked();
+            left.push_front(who);
+            left.truncate(MAX_LEFT);
         }
+    }
+
+    /// The controller `who` left by itself, a moment ago. It wasn't its
+    /// network.
+    pub fn has_left(&self, who: &str) -> bool {
+        self.left.locked().iter().any(|l| l == who)
     }
 
     /// The controller at the other end of pairing `id` has one more

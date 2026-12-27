@@ -85,6 +85,7 @@ impl Worker {
                 .failed
                 .get(k)
                 .is_some_and(|f| f.retry_at > Instant::now())
+            || matches!(k, JobKey::Song(s) if self.left_alone(&s.server))
     }
 
     /// Everything that should download, most urgent first.
@@ -102,7 +103,7 @@ impl Worker {
         // Explicit episode downloads aren't background: they go on metered
         // connections too. Pausing everything holds them.
         let metered_hold = self.cfg.pause_on_metered && self.metered;
-        if !self.paused_all {
+        if !self.paused_all && self.disk_hold.is_none() {
             if !metered_hold {
                 for s in &self.window {
                     let k = JobKey::Song(s.clone());
@@ -188,9 +189,23 @@ impl Worker {
             {
                 continue;
             }
+            // It has failed enough of the ones before this.
+            if matches!(&k, JobKey::Song(s) if self.left_alone(&s.server)) {
+                continue;
+            }
             match self.start(k.clone(), kind) {
                 Ok(()) => return,
-                Err(e) => self.fail(&k, e.to_string()),
+                // Nor would the next one.
+                Err(StartError::Local(e)) => {
+                    self.hold_for_disk(&e);
+                    return self.fail(&k, e);
+                }
+                Err(StartError::Server(e)) => {
+                    if let JobKey::Song(s) = &k {
+                        self.count_trouble(&s.server.clone());
+                    }
+                    self.fail(&k, e);
+                }
             }
         }
     }

@@ -114,6 +114,12 @@ impl Browser {
                     w(config::set_value(&path, "appearance", "layout", v.as_str()))?;
                     self.config.appearance.layout = v.parse().unwrap_or_default();
                 }
+                (k, Control::Choice { options, index }) if *k == MINI_PLAYER => {
+                    let v = &options[*index].0;
+                    let v = v.as_str();
+                    w(config::set_value(&path, "appearance", "mini_player", v))?;
+                    self.config.appearance.mini_player = v.parse().unwrap_or_default();
+                }
                 (Key::CoverAccent, Control::Toggle(on)) => {
                     w(config::set_value(&path, "appearance", "cover_accent", *on))?;
                     self.config.appearance.cover_accent = *on;

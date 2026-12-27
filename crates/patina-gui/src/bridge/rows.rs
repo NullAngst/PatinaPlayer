@@ -375,6 +375,17 @@ pub(super) struct RowsCache {
     pub(super) height: f32,
 }
 
+/// How high a row of the list is, `plain` for most. The same as
+/// ListRow's `height`.
+pub(super) fn row_height(kind: i32, plain: f32) -> f32 {
+    match kind {
+        9 => 34.0,
+        12 => 54.0,
+        19 => 50.0,
+        _ => plain,
+    }
+}
+
 pub(super) fn sub_line(t: &TrackInfo) -> String {
     let parts: Vec<&str> = [t.artist.as_deref(), t.album.as_deref()]
         .into_iter()

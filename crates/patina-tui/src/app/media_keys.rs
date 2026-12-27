@@ -63,7 +63,10 @@ impl App {
                 KeyCode::Char('D') => {
                     if let Some(Item::Podcast(p)) = item {
                         self.modal = Modal::Confirm {
-                            msg: format!("Unsubscribe from \"{}\"?", p.title),
+                            msg: format!(
+                                "Unsubscribe from \"{}\" and delete its downloads?",
+                                p.title
+                            ),
                             action: ConfirmAction::RemoveFeed(p.feed_url),
                         }
                     }

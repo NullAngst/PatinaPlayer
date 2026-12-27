@@ -26,8 +26,13 @@ impl Worker {
         // Half downloads of cached songs from last time: nothing wants them
         // yet, and the cache folder is no place to collect them.
         remove_parts(&self.roots.cache);
+        self.load_episodes();
         self.resolve_pins();
-        self.publish();
+        if self.episodes.is_empty() {
+            self.publish();
+        } else {
+            self.plan();
+        }
     }
 
     pub(super) fn run(mut self, rx: Receiver<Cmd>) {
@@ -100,9 +105,11 @@ impl Worker {
                 self.resolve_pins();
                 self.plan();
             }
+            Cmd::Replaced(songs) => self.replaced(&songs),
             Cmd::Resync => {
                 // Songs that failed because a server was away get another go.
                 self.failed.retain(|_, f| f.tries > 1);
+                self.trouble.values_mut().for_each(|t| t.1 = None);
                 self.resolve_pins();
                 self.plan();
             }
@@ -110,13 +117,11 @@ impl Worker {
                 let k = JobKey::Episode(id);
                 self.failed.remove(&k);
                 self.paused.remove(&k);
-                if !self.episodes.contains(&id) {
-                    self.episodes.push_back(id);
-                }
+                self.want_episode(id);
                 self.plan();
             }
             Cmd::CancelEpisode(id) => {
-                self.episodes.retain(|&e| e != id);
+                self.drop_episode(id);
                 let k = JobKey::Episode(id);
                 self.paused.remove(&k);
                 self.failed.remove(&k);
@@ -127,6 +132,8 @@ impl Worker {
                 if !p {
                     self.paused.clear();
                     self.failed.clear();
+                    self.trouble.clear();
+                    self.disk_hold = None;
                 }
                 self.plan();
             }
@@ -141,10 +148,7 @@ impl Worker {
             }
             Cmd::Cancel(k) => {
                 match &k {
-                    JobKey::Episode(id) => {
-                        let id = *id;
-                        self.episodes.retain(|&e| e != id);
-                    }
+                    JobKey::Episode(id) => self.drop_episode(*id),
                     // A song coming up stays skipped until the queue moves;
                     // a pinned one stays pinned (unpin it to stop it).
                     JobKey::Song(s) => {
@@ -187,6 +191,7 @@ impl Worker {
                 due = true;
             }
         }
+        due |= self.holds_over();
         if due {
             self.plan();
         }

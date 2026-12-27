@@ -47,9 +47,69 @@ pub fn fetch_feed(url: &str) -> Result<FeedData, PodcastError> {
     parse_feed(&bytes)
 }
 
+/// Real feeds nest five or six elements. The parser calls itself for each
+/// one that isn't RSS's own, and enough of them would take the app down with
+/// it, at every start.
+const MAX_NESTING: usize = 200;
+
+/// How deep the elements of an XML document go.
+fn depth(xml: &[u8]) -> usize {
+    let after = |from: usize, end: &[u8]| {
+        let rest = &xml[from.min(xml.len())..];
+        rest.windows(end.len())
+            .position(|w| w == end)
+            .map_or(xml.len(), |p| from + p + end.len())
+    };
+    let (mut at, mut now, mut most) = (0, 0usize, 0);
+    while let Some(p) = xml[at..].iter().position(|b| *b == b'<') {
+        at += p;
+        let tag = &xml[at..];
+        at = if tag.starts_with(b"<!--") {
+            after(at + 4, b"-->")
+        } else if tag.starts_with(b"<![CDATA[") {
+            after(at + 9, b"]]>")
+        } else if tag.starts_with(b"<?") {
+            after(at + 2, b"?>")
+        } else if tag.starts_with(b"<!") {
+            after(at + 2, b">")
+        } else {
+            // Its end is the first ">" that isn't in an attribute's quotes.
+            let mut quote = None;
+            let end = tag.iter().position(|&b| match quote {
+                Some(q) => {
+                    if b == q {
+                        quote = None;
+                    }
+                    false
+                }
+                None => {
+                    if b == b'"' || b == b'\'' {
+                        quote = Some(b);
+                    }
+                    b == b'>'
+                }
+            });
+            let Some(end) = end else { return most };
+            if tag.starts_with(b"</") {
+                now = now.saturating_sub(1);
+            } else if tag[end - 1] != b'/' {
+                now += 1;
+                most = most.max(now);
+            }
+            at + end + 1
+        };
+    }
+    most
+}
+
 /// Parse RSS bytes. Items without an audio enclosure are skipped, since
 /// there's nothing to play.
 pub fn parse_feed(bytes: &[u8]) -> Result<FeedData, PodcastError> {
+    if depth(bytes) > MAX_NESTING {
+        return Err(PodcastError::Feed(
+            "its elements are nested too deep".into(),
+        ));
+    }
     let ch = rss::Channel::read_from(bytes).map_err(|e| PodcastError::Feed(e.to_string()))?;
     let it = ch.itunes_ext();
     let mut episodes = Vec::new();
@@ -175,6 +235,10 @@ pub fn strip_html(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// How long a file name's piece may be, in bytes: 255 is what file systems
+/// take, and a date, an id, an ending and ".part" go around it.
+const MAX_NAME: usize = 180;
+
 /// Safe file name piece: letters, digits, spaces and a few marks.
 fn slug(s: &str) -> String {
     let t: String = s
@@ -188,7 +252,9 @@ fn slug(s: &str) -> String {
         })
         .collect();
     let t = t.trim().trim_matches('.').to_string();
-    let t: String = t.chars().take(80).collect();
+    // A file system counts bytes, and a Chinese or Thai letter is three.
+    let end = t.floor_char_boundary(MAX_NAME);
+    let t: String = t[..end].chars().take(80).collect();
     if t.is_empty() { "episode".into() } else { t }
 }
 
@@ -240,6 +306,30 @@ pub fn download_path(
         slug(&ep.title),
         extension(&ep.audio_url, ep.mime.as_deref())
     ))
+}
+
+/// Where to keep this episode. Two of one day can come to the same name,
+/// and then its number goes in as well, or one would write over the other.
+pub fn place_for(
+    lib: &Library,
+    root: &Path,
+    ep: &crate::library::podcasts::EpisodeRow,
+) -> Result<PathBuf, PodcastError> {
+    let path = download_path(root, &ep.podcast_title, ep);
+    let taken = lib
+        .episodes_out_with(ep)?
+        .iter()
+        .any(|o| download_path(root, &o.podcast_title, o) == path);
+    if !taken {
+        return Ok(path);
+    }
+    let name = |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().into_owned();
+    Ok(path.with_file_name(format!(
+        "{} [{}].{}",
+        name(path.file_stem()),
+        ep.id,
+        name(path.extension())
+    )))
 }
 
 #[derive(Debug, Clone)]
@@ -376,6 +466,22 @@ pub fn delete_download(lib: &Library, id: i64) -> Result<(), PodcastError> {
     Ok(())
 }
 
+/// The downloads of a podcast that's leaving: nothing would list them any
+/// more. How many there were.
+pub fn delete_downloads_of(lib: &Library, feed: &str) -> Result<usize, PodcastError> {
+    let Some(p) = lib.podcasts()?.into_iter().find(|p| p.feed_url == feed) else {
+        return Ok(0);
+    };
+    let mut n = 0;
+    for ep in lib.episodes(p.id)? {
+        if ep.download.is_some() {
+            delete_download(lib, ep.id)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,6 +509,26 @@ mod tests {
   <item><title>Text post, no audio</title></item>
 </channel>
 </rss>"#;
+
+    #[test]
+    fn a_feed_nested_without_end_is_refused() {
+        let deep = format!("<rss><channel><a:b>{}", "<c>".repeat(200_000));
+        assert!(parse_feed(deep.as_bytes()).is_err());
+        // Depth, not length.
+        let long = format!("<rss><channel>{}</channel></rss>", "<c></c>".repeat(5000));
+        assert_eq!(depth(long.as_bytes()), 3);
+        for (xml, want) in [
+            ("<?xml version='1.0'?><a><b x='>'/><!-- <c><c> --></a>", 1),
+            ("<a><![CDATA[<b><b><b>]]><b/></a>", 1),
+            ("<a><b><c></c></b><b></b></a><a", 3),
+            ("", 0),
+            ("<", 0),
+            ("<>", 1),
+            ("<!--", 0),
+        ] {
+            assert_eq!(depth(xml.as_bytes()), want, "{xml}");
+        }
+    }
 
     #[test]
     fn a_download_deleted_by_hand_can_still_be_forgotten() {
@@ -452,5 +578,6 @@ mod tests {
         assert_eq!(extension("https://x/a.M4A?y", None), "m4a");
         assert_eq!(extension("https://x/stream", Some("audio/ogg")), "ogg");
         assert_eq!(slug("a/b: c?"), "a_b_ c_");
+        assert!(slug(&"ข่าว".repeat(60)).len() <= MAX_NAME);
     }
 }

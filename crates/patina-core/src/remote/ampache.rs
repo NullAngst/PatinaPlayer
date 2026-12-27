@@ -16,6 +16,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::http::{self, id, list, num, opt_id};
+use super::pages::Pages;
 use super::{
     Client, RemoteAlbum, RemoteEpisode, RemoteError, RemotePlaylist, RemotePodcast, RemoteSong,
     RemoteStation, Result, SavedQueue, ServerInfo, ServerKind, StreamFormat,
@@ -316,7 +317,9 @@ impl Ampache {
             None => Ok(v),
             // "Not found" on a list just means an empty one.
             Some((4704, _)) => Ok(Value::Null),
-            Some((4701 | 4703 | 4742, _)) => Err(RemoteError::Auth),
+            // The session again, right after a login that worked. 4703 and
+            // 4742 are about what this account may do, not about who it is.
+            Some((4701, _)) => Err(RemoteError::Auth),
             Some((code, message)) => Err(RemoteError::Server { code, message }),
         }
     }
@@ -347,11 +350,16 @@ impl Ampache {
     ) -> Result<Vec<T>> {
         let mut out = Vec::new();
         let mut offset = 0;
+        let mut pages = Pages::default();
         loop {
             let mut q = params.to_vec();
             q.push(("offset", offset.to_string()));
             q.push(("limit", PAGE.to_string()));
-            let page: Vec<T> = self.items(self.get(action, &q)?, key)?;
+            let v = self.get(action, &q)?;
+            if pages.over(super::pages::ids(v.get(key).unwrap_or(&v), "id"))? {
+                break;
+            }
+            let page: Vec<T> = self.items(v, key)?;
             let n = page.len();
             out.extend(page);
             if n < PAGE {

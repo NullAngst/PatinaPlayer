@@ -270,7 +270,8 @@ pub(crate) struct Media {
     track: Option<(u64, String, String, String)>,
     state: i32,
     /// The car's heart and shuffle buttons, as last shown.
-    marks: (i32, bool),
+    /// And whether the sound comes out of this device.
+    marks: (i32, bool, bool),
     pos_s: u64,
     /// The cover for which track, found on a thread of its own since a
     /// server cover may have to be fetched.
@@ -298,7 +299,7 @@ impl Media {
         Self {
             track: None,
             state: -1,
-            marks: (-1, false),
+            marks: (-1, false, true),
             pos_s: 0,
             art_for: None,
             guest_art: None,
@@ -407,6 +408,7 @@ impl Media {
                 Some(true) => 2,
             },
             snap.shuffle,
+            heard.sounds_here(),
         );
         let changed = track != self.track || state != self.state || art_new || marks != self.marks;
         self.marks = marks;
@@ -430,6 +432,7 @@ impl Media {
             marks.0,
             marks.1,
             heard.is_elsewhere() || snap.cast.is_some(),
+            marks.2,
         );
     }
 
@@ -475,7 +478,7 @@ impl Media {
         self.state = state;
         self.pos_s = pos_s;
         // No hearts and no shuffle of its own to show.
-        self.marks = (0, false);
+        self.marks = (0, false, true);
         jni_glue::on_state(
             title,
             &s.artist,
@@ -486,6 +489,7 @@ impl Media {
             state,
             0,
             false,
+            true,
             true,
         );
     }

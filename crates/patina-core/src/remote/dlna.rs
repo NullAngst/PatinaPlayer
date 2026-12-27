@@ -26,6 +26,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::http;
+use super::pages::Pages;
 use super::{
     Client, RemoteAlbum, RemoteError, RemotePlaylist, RemotePodcast, RemoteSong, RemoteStation,
     Result, SavedQueue, ServerInfo, ServerKind, StreamFormat,
@@ -315,7 +316,9 @@ fn parse_didl(xml: &str) -> Result<Vec<Entry>> {
                     let proto = c.attribute("protocolInfo").unwrap_or("");
                     let mime = proto.split(':').nth(2).unwrap_or("").to_string();
                     let num = |a: &str| c.attribute(a).and_then(|v| v.trim().parse::<f64>().ok());
-                    if let Some(url) = t() {
+                    // Only what's fetched from the server itself: FFmpeg
+                    // would open a file of ours or a pipe just as well.
+                    if let Some(url) = t().filter(|u| crate::net::is_http(u)) {
                         all_res.push(Res {
                             url,
                             mime,
@@ -400,7 +403,16 @@ impl Dlna {
     /// Connect by device description URL. If that's gone (the server's
     /// address or port changed), look for the server by its id.
     pub fn connect(location: &str, udn: &str) -> Result<Self> {
-        let dev = match describe(location) {
+        let at_home = describe(location).and_then(|d| {
+            // Two boxes can swap addresses, and taking one for the other
+            // would swap their songs.
+            if udn.is_empty() || d.udn.is_empty() || d.udn == udn {
+                Ok(d)
+            } else {
+                Err(RemoteError::Http("another server is at its address".into()))
+            }
+        });
+        let dev = match at_home {
             Ok(d) => d,
             Err(e) if !udn.is_empty() => discover(Duration::from_secs(3))
                 .into_iter()
@@ -562,8 +574,12 @@ impl Dlna {
     /// Every entry, all pages.
     fn all(&self, search: Option<&str>, id: &str) -> Result<Vec<Entry>> {
         let mut out = Vec::new();
+        let mut pages = Pages::default();
         loop {
             let (page, total) = self.page(search, id, out.len())?;
+            if pages.over(page.iter().map(|e| e.id.clone()).collect())? {
+                break;
+            }
             let n = page.len();
             if n == 0 && out.is_empty() && total > 0 {
                 // Taken for an empty folder, that would take its songs away.

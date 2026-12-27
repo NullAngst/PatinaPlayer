@@ -18,12 +18,15 @@ use patina_core::config::{Config, LibraryConfig};
 use patina_core::control::link::connect;
 use patina_core::level::LevelService;
 use patina_core::library::Library;
+use patina_core::listenbrainz::{ListenBrainz, SECRET_NAME};
 use patina_core::player::{DeviceVolume, Hooks};
 use patina_core::scrobble::{LastFmSetup, ScrobbleService};
 use patina_core::secrets::Secrets;
 use patina_core::{Backend, Command, OutputConfig, PlayState, Player, PlayerConfig};
 
 pub const CODE: &str = "24682468";
+/// Saved for ListenBrainz, when its address is set.
+pub const LB_TOKEN: &str = "listenbrainz-hush-3";
 
 /// A tone for `secs` seconds.
 pub fn make(path: &Path, secs: u32, tags: &[(&str, &str)]) {
@@ -129,6 +132,13 @@ impl Host {
             config.remote.port = 0;
             config.remote.code = CODE.into();
             change(&mut config);
+            // With an address set, it's in use.
+            let url = config.listenbrainz.url.clone();
+            let listenbrainz = (!url.is_empty()).then(|| {
+                let secrets = Arc::new(Secrets::with(None, file.with_file_name("lb.toml")));
+                secrets.set(SECRET_NAME, "token", LB_TOKEN).unwrap();
+                ListenBrainz::start(&db, &url, "user", secrets).unwrap()
+            });
             let mut b = Browser::new(Startup {
                 player: Player::spawn_with(
                     PlayerConfig {
@@ -149,7 +159,7 @@ impl Host {
                 mixes: None,
                 level: listens.then(|| LevelService::start(&db).unwrap()),
                 scrobble,
-                listenbrainz: None,
+                listenbrainz,
                 config,
                 settings_info: SettingsInfo {
                     config_path: file,

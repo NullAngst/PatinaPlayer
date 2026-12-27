@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::{Kind, Target};
+use crate::control::name::tidy;
 use crate::net;
 use crate::remote::dlna::{ssdp_group, ssdp_search};
 use crate::remote::http;
@@ -72,7 +73,10 @@ fn parse_description(body: &str, location: &str) -> Result<(String, String), Str
     let base = text(root, "URLBase").filter(|b| !b.is_empty());
     let base = url::Url::parse(base.as_deref().unwrap_or(location)).map_err(|e| e.to_string())?;
     let control = base.join(&control).map_err(|e| e.to_string())?.to_string();
-    let name = text(device, "friendlyName").unwrap_or_else(|| "DLNA renderer".into());
+    let name = text(device, "friendlyName")
+        .map(|n| tidy(&n))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "DLNA renderer".into());
     Ok((name, control))
 }
 
@@ -100,7 +104,8 @@ fn didl(url: &str, title: &str) -> String {
     )
 }
 
-fn soap(control: &str, action: &str, args: &str) -> Result<(), String> {
+/// Ask for `action`. What it answered, as XML.
+fn soap(control: &str, action: &str, args: &str) -> Result<String, String> {
     let body = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
          <s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" \
@@ -117,21 +122,29 @@ fn soap(control: &str, action: &str, args: &str) -> Result<(), String> {
         .body(body)
         .send()
         .map_err(|e| e.to_string())?;
-    if r.status().is_success() {
-        return Ok(());
-    }
     let status = r.status();
-    let text = r.text().unwrap_or_default();
-    let detail = roxmltree::Document::parse(&text).ok().and_then(|d| {
-        d.descendants()
-            .find(|n| n.tag_name().name() == "errorDescription")
-            .and_then(|n| n.text())
-            .map(str::to_string)
-    });
-    Err(format!(
-        "{action} failed: {}",
-        detail.unwrap_or_else(|| status.to_string())
-    ))
+    let text = net::read_body(r, net::BODY_JSON).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text).into_owned();
+    if status.is_success() {
+        return Ok(text);
+    }
+    let detail = said(&text, "errorDescription").unwrap_or_else(|| status.to_string());
+    Err(format!("{action} failed: {detail}"))
+}
+
+/// What's in the element `name` of an answer.
+fn said(xml: &str, name: &str) -> Option<String> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let node = doc.descendants().find(|n| n.tag_name().name() == name)?;
+    node.text().map(|t| t.trim().to_string())
+}
+
+/// Whether somebody else's music is on the renderer by now, and not the
+/// stream at `url`. One that doesn't say has ours.
+fn taken_over(control: &str, url: &str) -> bool {
+    let on = soap(control, "GetMediaInfo", "").ok();
+    on.and_then(|xml| said(&xml, "CurrentURI"))
+        .is_some_and(|on| !on.is_empty() && on != url)
 }
 
 /// Point the renderer at the stream and start it, then wait for `stop`
@@ -154,7 +167,9 @@ pub(super) fn run(t: &Target, url: &str, title: &str, stop: &AtomicBool) -> Resu
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(200));
     }
-    let _ = soap(&control, "Stop", "");
+    if !taken_over(&control, url) {
+        let _ = soap(&control, "Stop", "");
+    }
     Ok(())
 }
 

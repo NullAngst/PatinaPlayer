@@ -112,15 +112,25 @@ fn fits(pattern: &str, name: &str) -> bool {
 }
 
 /// The lines typed in Settings, with ; between them. A comma can be part
-/// of a folder's name.
+/// of a folder's name, and so can a ;, which is written twice then.
 pub fn parse(text: &str) -> Vec<String> {
+    // No name has this one in it.
+    const ITS_OWN: &str = "\0";
     let mut lines: Vec<String> = Vec::new();
-    for l in text.split(';').map(|l| l.trim().trim_end_matches('/')) {
+    for l in text.replace(";;", ITS_OWN).split(';') {
+        let l = l.replace(ITS_OWN, ";");
+        let l = l.trim().trim_end_matches('/');
         if !l.is_empty() && !lines.iter().any(|x| x == l) {
             lines.push(l.to_string());
         }
     }
     lines
+}
+
+/// The lines as Settings shows them, for [`parse`] to read back.
+pub fn shown(lines: &[String]) -> String {
+    let lines: Vec<String> = lines.iter().map(|l| l.replace(';', ";;")).collect();
+    lines.join("; ")
 }
 
 /// The line for one folder, by its whole path. A * or ? in its name would
@@ -135,6 +145,12 @@ mod tests {
 
     fn out(lines: &str) -> LeftOut {
         LeftOut::new(&parse(lines))
+    }
+
+    #[test]
+    fn a_name_with_a_semicolon_stays_whole() {
+        let lines = ["~/Music/Stop; Go", "a;", "Podcasts"].map(String::from);
+        assert_eq!(parse(&shown(&lines)), lines);
     }
 
     #[test]

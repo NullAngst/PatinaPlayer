@@ -155,6 +155,10 @@ center = true
 # stand or a wall) or classic (the sidebar and the bottom bar, as before
 # version 5). Settings switches between them too.
 layout = "library"
+# How the Mini Player looks: normal, or minimal (one flat color from the
+# cover and a few big buttons). It's Now Playing in a small window and on a
+# phone too. Window only, not the TUI.
+mini_player = "normal"
 # How the app looks: runout (dark verdigris and copper), light or dark
 # (plain grey with a blue accent), oled (true black, for OLED screens),
 # kawaii-light (pastel pink and cream) or kawaii-dark (pastel on lavender).

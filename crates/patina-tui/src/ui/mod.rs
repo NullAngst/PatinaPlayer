@@ -239,7 +239,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             options,
             selected,
             ..
-        } => draw_pick(f, app, area, title, options, *selected, false),
+        } => draw_pick(f, app, area, title, &labels(options), *selected, false),
         Modal::PickCast { rows, selected, .. } => {
             let on = app.b.casting();
             let here = match app.b.link() {
@@ -273,7 +273,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
         Modal::PickOwnDevice { options, selected } => {
             let title = "This device's own sound. Enter picks";
-            draw_pick(f, app, area, title, options, *selected, false);
+            draw_pick(f, app, area, title, &labels(options), *selected, false);
         }
         Modal::PickPlayer { rows, selected, .. } => {
             let names: Vec<String> = rows
@@ -306,6 +306,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Modal::Confirm { msg, .. } => draw_confirm(f, app, area, msg),
         _ => {}
     }
+}
+
+/// What a setting's choices are called.
+fn labels(options: &[(String, String)]) -> Vec<String> {
+    options.iter().map(|(_, l)| l.clone()).collect()
 }
 
 /// Over the open view while controlling another player: what it does and on

@@ -43,6 +43,7 @@ pub fn install(
         ui.set_queue(ModelRc::from(s.queue.clone()));
         ui.set_queue_before(ModelRc::from(s.queue_before.clone()));
         ui.set_queue_after(ModelRc::from(s.queue_after.clone()));
+        ui.set_queue_up_next(ModelRc::from(s.queue_up_next.clone()));
         ui.set_wave_bars(s.mini.bars());
         ui.set_crumbs(ModelRc::from(s.crumbs.clone()));
         ui.set_columns(ModelRc::from(s.columns.clone()));
@@ -105,6 +106,7 @@ pub fn install(
             }
         });
     }
+    on!(on_mini_moved, |s, u| s.sync_backdrop(&u));
     on!(on_back, |s, u| s.back(&u));
     on!(on_forward, |s, u| {
         s.b.go_forward();
@@ -121,7 +123,11 @@ pub fn install(
     on!(on_eq_point, |s, _u, i, x, g| s
         .eq_point(i as usize, x as f64, g as f64));
     on!(on_eq_chip, |s, u| s.go_to(&u, Section::Eq));
-    on!(on_np_rate, |s, _u, n| s.b.rate_playing(n.clamp(0, 5) as u8));
+    on!(on_np_rate, |s, u, n| {
+        s.b.rate_playing(n.clamp(0, 5) as u8);
+        // It can come from a menu inside a menu.
+        menu_target::keys_back(&u);
+    });
     on!(on_hero_rate, |s, _u, n| s.b.rate_level(n.clamp(0, 5) as u8));
     on!(on_hero_fav, |s, _u| s.b.toggle_favorite_level());
     on!(on_lyrics_clicked, |s, _u| s.toggle_lyrics());
@@ -163,6 +169,7 @@ pub fn install(
         if let Some(t) = s.covers.target.clone() {
             s.dlg = Dlg::None;
             u.set_dialog(0);
+            u.invoke_focus_root();
             s.pick_cover_file(t);
         }
     });
@@ -207,7 +214,10 @@ pub fn install(
         platform::haptic(platform::Haptic::LongPress);
         s.open_queue_sheet(&u, i.max(0) as usize)
     });
-    on!(on_sheet_pick, |s, u, a| s.sheet_pick(&u, a.as_str()));
+    on!(on_sheet_pick, |s, u, a| s.menu_act(&u, a.as_str()));
+    on!(on_row_menu, |s, _u, i| s.menu_on_row(i.max(0) as usize));
+    on!(on_queue_menu, |s, _u, i| s.menu_on_queue(i.max(0) as usize));
+    on!(on_menu_act, |s, u, a| s.menu_act(&u, a.as_str()));
     on!(on_view_action, |s, u, a| s.view_action(&u, a.as_str()));
     on!(on_row_mark, |s, u, i, range| {
         platform::haptic(platform::Haptic::Tick);
