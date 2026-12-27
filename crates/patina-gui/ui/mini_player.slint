@@ -44,6 +44,8 @@ export component MiniPlayer inherits Rectangle {
     // format ("44.1 kHz • 16 bit • FLAC").
     in property <bool> flat;
     in-out property <bool> flat-list;
+    in-out property <bool> flat-volume;
+    changed beside => { root.flat-volume = false; }
     in property <string> facts;
     // It's here for the button, not for a small window.
     in property <bool> chosen;
@@ -188,6 +190,7 @@ export component MiniPlayer inherits Rectangle {
             vis-wave: root.vis-wave;
             vis-ring: root.vis-ring;
             list-open <=> root.flat-list;
+            volume-open <=> root.flat-volume;
             tab <=> root.tab;
             before: root.before;
             after: root.after;

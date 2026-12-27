@@ -12,7 +12,7 @@ pub mod null;
 #[cfg(feature = "pipewire")]
 pub mod pipewire;
 pub mod reserve;
-#[cfg(any(feature = "alsa", feature = "pipewire", test))]
+#[cfg(any(feature = "alsa", feature = "pipewire", target_os = "android", test))]
 mod tail;
 
 use super::render::Renderer;

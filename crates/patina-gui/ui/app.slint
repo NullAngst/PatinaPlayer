@@ -488,10 +488,15 @@ export component AppWindow inherits Window {
     changed np-open => { if !self.np-open { self.mini = false; } }
     // Its colors come on with it, not a moment later.
     callback mini-moved;
-    changed mini-view => { root.mini-moved(); }
-    // Its Minimal look, and whether the list in that is open.
+    changed mini-view => {
+        root.mini-volume = false;
+        root.mini-moved();
+    }
+    // Its Minimal look, and whether the list and the volume in that are
+    // open.
     in property <bool> mini-flat;
     in-out property <bool> mini-list;
+    property <bool> mini-volume;
     public function mini-open() {
         root.np-open = true;
         root.mini = true;
@@ -945,6 +950,10 @@ export component AppWindow inherits Window {
             }
             if e.text == Key.Back && root.drawer-open {
                 root.drawer-open = false;
+                return accept;
+            }
+            if (e.text == Key.Escape || e.text == Key.Back) && root.mini-volume {
+                root.mini-volume = false;
                 return accept;
             }
             if (e.text == Key.Escape || e.text == Key.Back) && root.mini-listing && root.mini-flat {
@@ -2440,6 +2449,7 @@ export component AppWindow inherits Window {
             minimal: root.minimal;
             flat: root.mini-flat;
             flat-list <=> root.mini-list;
+            flat-volume <=> root.mini-volume;
             facts: root.np-facts;
             chosen: root.mini;
             vis-style: root.vis-style;

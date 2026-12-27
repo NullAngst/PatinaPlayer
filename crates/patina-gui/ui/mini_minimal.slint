@@ -187,8 +187,10 @@ export component MinimalPlayer inherits Rectangle {
     property <length> list-w: root.across ? min(root.block-x - root.gap - root.pad, 720px) : min(root.width - 24px, 560px);
     // Seven small buttons at most, on one row however narrow it is.
     property <length> icon-w: min(Ui.touch ? 44px : 38px, root.cw / 7);
-    // The volume's button was pressed.
-    property <bool> volume-open;
+    // The volume's button was pressed. Out of the way once there's room
+    // for the volume itself.
+    in-out property <bool> volume-open;
+    changed loud => { root.volume-open = false; }
 
     if !root.list-open: MiniCover {
         x: root.across ? root.block-x - root.gap - root.side : (root.width - root.side) / 2;
