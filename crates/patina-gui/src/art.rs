@@ -44,6 +44,7 @@ impl Req {
     /// Whether a cover saved for the album in `dir` is what this shows.
     fn under(&self, dir: &Path) -> bool {
         match self {
+            Req::Track(p) if patina_core::station_art::is_station(p) => p == dir,
             Req::Track(p) => p.parent().is_some_and(|d| {
                 d.starts_with(dir) || patina_core::library::tags::album_dir(d) == dir
             }),

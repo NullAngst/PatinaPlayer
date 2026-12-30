@@ -392,6 +392,8 @@ impl Way {
 #[derive(Default)]
 struct Cover {
     of: Option<PathBuf>,
+    /// As of when: it can be given another one while it plays.
+    changes: u64,
     /// What the thread came back with, once it has. It may be none.
     found: Arc<Mutex<Option<Option<Picture>>>>,
     /// The one to show. The last song's stays while this one's is looked
@@ -407,12 +409,14 @@ type Picture = (String, Vec<u8>);
 impl Cover {
     /// Tells the cover of what `player` plays from others. Empty for none.
     fn key(&mut self, player: &Player) -> String {
-        let track = player.snapshot().track.map(|t| t.path);
-        if track != self.of {
+        let track = player.snapshot().track.and_then(|t| t.art_path());
+        let changes = crate::cover::changes();
+        if track != self.of || changes != self.changes {
+            self.changes = changes;
             self.found = Arc::default();
             self.since = Some(Instant::now());
             self.of.clone_from(&track);
-            match track.filter(|t| !t.as_os_str().is_empty()) {
+            match track {
                 Some(track) => {
                     let found = self.found.clone();
                     let _ = spawn("patina-play-cover", move || {

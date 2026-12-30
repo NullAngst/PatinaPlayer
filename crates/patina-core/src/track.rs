@@ -159,6 +159,15 @@ impl TrackInfo {
         self.kind == MediaKind::Radio
     }
 
+    /// What to ask [`crate::art`] for its cover with: its file, or for a
+    /// station what the picture you gave it goes by.
+    pub fn art_path(&self) -> Option<PathBuf> {
+        if let (true, Some(url)) = (self.is_live(), &self.url) {
+            return Some(crate::station_art::path(url));
+        }
+        (!self.path.as_os_str().is_empty()).then(|| self.path.clone())
+    }
+
     /// Where it's played from: the local file if there is one, else the
     /// URL. Server songs have none here: theirs is asked for at open time.
     pub fn location(&self) -> Option<Location<'_>> {

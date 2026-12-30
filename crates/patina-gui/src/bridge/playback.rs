@@ -51,14 +51,13 @@ impl State {
                 } else {
                     sub_line(t)
                 }));
-                let art = (!t.path.as_os_str().is_empty())
-                    .then(|| self.art.get(Req::Track(t.path.clone()), LARGE))
-                    .flatten();
+                let cover = t.art_path().map(Req::Track);
+                let art = cover.clone().and_then(|c| self.art.get(c, LARGE));
                 // Its colors and the backdrop are made from the small one,
                 // which goes on showing until the big one is here.
                 let fine = ui.window().scale_factor() > 1.2;
                 let big = (art.is_some() && fine)
-                    .then(|| self.art.get(Req::Track(t.path.clone()), HUGE))
+                    .then(|| self.art.get(cover?, HUGE))
                     .flatten();
                 ui.set_np_has_art(art.is_some());
                 ui.set_np_art(big.or_else(|| art.clone()).unwrap_or_default());

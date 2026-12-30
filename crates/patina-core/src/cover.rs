@@ -10,6 +10,7 @@
 
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 /// The stem of a cover file this app writes into an album's folder.
@@ -50,6 +51,22 @@ impl Saved {
     }
 }
 
+/// Counts up with every cover that's saved or taken away.
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// Another number than before means that what's playing may have another
+/// cover now. A station can play all day, so waiting for the next song to
+/// look again won't do.
+pub fn changes() -> u64 {
+    CHANGES.load(Ordering::Relaxed)
+}
+
+fn changed() {
+    CHANGES.fetch_add(1, Ordering::Relaxed);
+    // The car's copies are made again, with the new one.
+    let _ = std::fs::remove_dir_all(crate::browse::auto::car_art_dir());
+}
+
 /// The app's own covers.
 fn store_dir() -> PathBuf {
     crate::config::data_dir().join("covers")
@@ -82,9 +99,46 @@ pub fn folder_moved(old: &Path, new: &Path) {
     }
 }
 
+/// The app's own cover kept under `stem`.
+fn stored(stem: &Path) -> Option<PathBuf> {
+    let mut all = EXTS.iter().map(|ext| with_ext(stem, ext));
+    all.find(|p| p.is_file())
+}
+
+/// The picture of the station that's now at `new`, which was at `old`.
+/// One that's there already stays.
+pub(crate) fn station_moved(old: &Path, new: &Path, both: bool) {
+    let (old, new) = (store_stem(old), store_stem(new));
+    let (Some(from), None) = (stored(&old), stored(&new)) else {
+        return;
+    };
+    let ext = from.extension().unwrap_or_default().to_string_lossy();
+    let to = with_ext(&new, &ext);
+    let done = match both {
+        true => std::fs::copy(&from, &to).map(|_| ()),
+        false => std::fs::rename(&from, &to),
+    };
+    if let Err(e) = done {
+        log::warn!("a station's picture stays behind: {e}");
+    }
+    changed();
+}
+
+/// Take a station's picture away. False if it had none.
+pub(crate) fn forget_station(station: &Path) -> bool {
+    let stem = store_stem(station);
+    let had = stored(&stem).is_some();
+    clear_others(|e| with_ext(&stem, e), "");
+    changed();
+    had
+}
+
 /// The cover chosen for a folder, if one was: `album_art.*` in it, or
 /// the app's own copy. Disc folders (CD1) look at their album's folder.
 pub fn chosen(dir: &Path) -> Option<PathBuf> {
+    if crate::station_art::is_station(dir) {
+        return stored(&store_stem(dir));
+    }
     let album = crate::library::tags::album_dir(dir);
     for d in [dir, album] {
         if !crate::remote::is_remote(d) {
@@ -95,12 +149,8 @@ pub fn chosen(dir: &Path) -> Option<PathBuf> {
                 }
             }
         }
-        let stem = store_stem(d);
-        for ext in EXTS {
-            let p = with_ext(&stem, ext);
-            if p.is_file() {
-                return Some(p);
-            }
+        if let Some(p) = stored(&store_stem(d)) {
+            return Some(p);
         }
         if album == dir {
             break;
@@ -149,15 +199,21 @@ fn clear_others(stem_of: impl Fn(&str) -> PathBuf, keep: &str) {
 /// Save `bytes` as the cover of the album in `dir`.
 pub fn save(dir: &Path, bytes: &[u8]) -> Result<Saved, String> {
     let saved = save_now(dir, bytes)?;
-    // The car's copies are made again, with the new one.
-    let _ = std::fs::remove_dir_all(crate::browse::auto::car_art_dir());
+    changed();
     Ok(saved)
 }
 
 fn save_now(dir: &Path, bytes: &[u8]) -> Result<Saved, String> {
-    let (data, ext) = prepare(bytes)?;
-    let dir = crate::library::tags::album_dir(dir);
-    if !crate::remote::is_remote(dir) && dir.is_dir() {
+    let (mut data, mut ext) = prepare(bytes)?;
+    let station = crate::station_art::is_station(dir);
+    if station && let Some(png) = crate::station_art::squared(&data) {
+        (data, ext) = (png, "png");
+    }
+    let dir = match station {
+        true => dir,
+        false => crate::library::tags::album_dir(dir),
+    };
+    if !station && !crate::remote::is_remote(dir) && dir.is_dir() {
         let path = dir.join(format!("{STEM}.{ext}"));
         match crate::atomic_write::write(&path, &data) {
             Ok(()) => {

@@ -44,6 +44,7 @@ pub mod session;
 pub mod sleep;
 pub mod snapclient;
 pub mod stand_in;
+pub mod station_art;
 pub mod tag_edit;
 pub(crate) mod tag_file;
 pub mod track;

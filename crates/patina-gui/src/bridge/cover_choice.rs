@@ -1,5 +1,5 @@
 //! Choosing a cover: Find cover art, Cover from an image file, and
-//! artist pictures the same way.
+//! artist pictures the same way. A radio station's is from a file.
 
 use super::*;
 
@@ -12,6 +12,9 @@ impl State {
                 .note("That has no album or artist to find a picture for");
         };
         match a {
+            "cover-clear" => self.b.clear_station_picture(&t),
+            // Nobody has a list of those to look in.
+            "cover-find" if t.is_station() => self.pick_cover_file(t),
             "cover-find" => self.open_cover_find(ui, t),
             "cover-file" => self.pick_cover_file(t),
             _ => {}

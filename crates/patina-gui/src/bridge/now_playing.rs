@@ -6,7 +6,7 @@ impl State {
     /// Now Playing's own menu.
     pub(super) fn np_act(&mut self, ui: &AppWindow, a: &str) {
         match a {
-            "cover-find" | "cover-file" => {
+            "cover-find" | "cover-file" | "cover-clear" => {
                 let t = self.b.playing_cover_target();
                 self.cover_action(ui, a, t);
             }

@@ -78,8 +78,9 @@ impl State {
                 row.marked = self.b.queue_marks.contains(&id);
                 models.push(row);
                 rows_art.push(
-                    (e.info.kind == MediaKind::File && !e.info.path.as_os_str().is_empty())
-                        .then(|| Req::Track(e.info.path.clone())),
+                    (e.info.kind != MediaKind::Podcast)
+                        .then(|| e.info.art_path().map(Req::Track))
+                        .flatten(),
                 );
                 ids.push(id);
             }

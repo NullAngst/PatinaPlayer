@@ -25,7 +25,7 @@ impl State {
             return self.b.rate_selected(n);
         }
         match a {
-            "cover-find" | "cover-file" => {
+            "cover-find" | "cover-file" | "cover-clear" => {
                 let t = self.b.selected_cover_target();
                 self.cover_action(ui, a, t);
             }

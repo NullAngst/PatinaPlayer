@@ -1,6 +1,7 @@
 //! Cover art: for local files the picture embedded in the file if there
 //! is one, otherwise a cover image in its folder; for server songs, the
-//! server's cover. Scaled copies are cached
+//! server's cover; for a radio station, the picture you gave it
+//! ([`crate::station_art`]). Scaled copies are cached
 //! on disk at the sizes the frontends draw, so a big library doesn't
 //! decode a 3000-pixel JPEG every time a row scrolls into view.
 
@@ -192,6 +193,9 @@ pub fn square(img: DynamicImage, size: u32) -> RgbaImage {
 /// Art for a track at `size` pixels square, from the cache when possible.
 /// Server songs get their cover from the server.
 pub fn load(track: &Path, size: u32) -> Option<RgbaImage> {
+    if crate::station_art::is_station(track) {
+        return load_origin(&Origin::File(crate::cover::chosen(track)?), size);
+    }
     if crate::remote::is_remote(track) {
         if let Some(p) = track.parent().and_then(crate::cover::chosen) {
             return load_origin(&Origin::File(p), size);
@@ -250,9 +254,13 @@ fn load_remote(path: &Path, size: u32) -> Option<RgbaImage> {
 /// Fills the cache entry first if it isn't there yet. Can be slow: it may
 /// decode the art, or fetch it from a server.
 pub fn cached_file(track: &Path, size: u32) -> Option<PathBuf> {
-    let chosen = crate::remote::is_remote(track)
-        .then(|| track.parent().and_then(crate::cover::chosen))
-        .flatten();
+    let station = crate::station_art::is_station(track);
+    let chosen = match station {
+        true => Some(crate::cover::chosen(track)?),
+        false => crate::remote::is_remote(track)
+            .then(|| track.parent().and_then(crate::cover::chosen))
+            .flatten(),
+    };
     let path = if let Some(c) = chosen {
         cache_path(&Origin::File(c), size)
     } else if crate::remote::is_remote(track) {
