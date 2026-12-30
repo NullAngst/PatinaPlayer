@@ -110,18 +110,22 @@ struct ServerCtx {
 impl ServerCtx {
     /// What it says of itself to anyone who asks.
     fn hello(&self) -> Hello {
+        let play = self.play.locked().is_some();
         Hello {
-            play: self.play.locked().is_some(),
+            play,
+            in_step: play,
             ..Hello::from(&self.name.locked(), "")
         }
     }
 
     /// What it announces on the network, to list it as what it is.
-    fn traits(&self) -> [(&'static str, &'static str); 2] {
+    fn traits(&self) -> [(&'static str, &'static str); 3] {
         let said = |yes| if yes { "1" } else { "0" };
+        let play = self.play.locked().is_some();
         [
             ("control", said(self.control.is_some())),
-            ("play", said(self.play.locked().is_some())),
+            ("play", said(play)),
+            ("step", said(play)),
         ]
     }
 }
@@ -290,7 +294,7 @@ fn announce(
     id: &str,
     name: &str,
     port: u16,
-    [control, play]: [(&str, &str); 2],
+    [control, play, step]: [(&str, &str); 3],
 ) {
     let host = format!("{id}.local.");
     let said = mdns_sd::ServiceInfo::new(
@@ -299,7 +303,7 @@ fn announce(
         &host,
         "",
         port,
-        &[("name", name), control, play][..],
+        &[("name", name), control, play, step][..],
     )
     .and_then(|info| daemon.register(info.enable_addr_auto()));
     if let Err(e) = said {

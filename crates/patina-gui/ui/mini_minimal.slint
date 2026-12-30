@@ -6,6 +6,7 @@
 // is on the left and the rest beside it. The colors come from Rust, which
 // turns the window's to them while this is up (mini_colors.rs).
 
+import { Rooms } from "output_on.slint";
 import { P, Ui, Tint, MiniInk, Icon, FilledIcon, Icons } from "theme.slint";
 import { NpSong, NpControls, QueueRow, VolumeState } from "types.slint";
 import { Badge, RemoteLine, SleepButton, Tip } from "controls.slint";
@@ -460,6 +461,13 @@ export component MinimalPlayer inherits Rectangle {
                 tip: root.c.cast != "" ? "Playing on " + root.c.cast : "Play on another device";
                 active: root.c.cast != "";
                 clicked => { root.do("cast"); }
+            }
+            MiniButton {
+                width: root.icon-w;
+                icon: Icons.rooms;
+                tip: Rooms.tip;
+                active: Rooms.on;
+                clicked => { root.do("rooms"); }
             }
             MiniButton {
                 width: root.icon-w;

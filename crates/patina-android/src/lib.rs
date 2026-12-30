@@ -431,7 +431,7 @@ impl Media {
             state,
             marks.0,
             marks.1,
-            heard.is_elsewhere() || snap.cast.is_some(),
+            heard.is_elsewhere() || !heard.sounds_here(),
             marks.2,
         );
     }

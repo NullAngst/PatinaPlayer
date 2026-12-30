@@ -38,6 +38,7 @@ use serde_json::Value;
 use super::marks::LyricsView;
 use super::mixes::MixRun;
 use super::offline::Availability;
+use super::output_on::OutputOnState;
 use super::sources::PlexSignIn;
 use super::{Browser, Item, Note, Section, SideEntry, Source, ViewPrefs};
 use crate::amp::AmpSettings;
@@ -300,6 +301,13 @@ pub struct CastState {
     pub players: Vec<Target>,
     /// Who plays on the controlled device from another one.
     pub guest: Option<String>,
+    /// All it has played on before, by address. One from before 5.4
+    /// doesn't say.
+    #[serde(default)]
+    pub known: Vec<String>,
+    /// Its rooms.
+    #[serde(default)]
+    pub output_on: OutputOnState,
 }
 
 /// The EQ or the amp: what plays, the preset it's from, whose it is.

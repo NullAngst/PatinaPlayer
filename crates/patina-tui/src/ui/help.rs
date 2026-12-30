@@ -77,6 +77,10 @@ pub(super) fn draw_help(f: &mut Frame, app: &mut App, area: Rect) {
             "Play on a device: another PatinaPlayer, a TV, a Chromecast, DLNA or Snapcast",
         ),
         (
+            "Ctrl+G",
+            "Output On: play on several devices at once, in step",
+        ),
+        (
             "Ctrl+R / Ctrl+X",
             "Control a device: its app takes over this screen / exit remote control",
         ),

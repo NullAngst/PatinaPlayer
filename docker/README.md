@@ -14,7 +14,7 @@ It does one of three things, set by `CONTROL_PLAY`:
 
 - A Linux server with a sound card, and speakers in it. Docker Desktop on Windows and Macs can't reach the sound card, so it won't work there.
 - Docker, and Portainer, Fleetling or `docker compose`, whichever you use.
-- PatinaPlayer 5.1 or newer on your PC or phone, on the same network.
+- PatinaPlayer 5.1 or newer on your PC or phone, on the same network. To play on the server and other devices at once with **Output On**, it takes 5.4 or newer on both ends.
 
 ## Setting it up
 
@@ -35,6 +35,8 @@ It does one of three things, set by `CONTROL_PLAY`:
 7. In PatinaPlayer, press the remote button under the volume bar (in Classic and the Record Wall, open Settings, Remote control), and pick **Play on a device** or **Control a device**. Pick the server from the list, or type its address, like `192.168.1.20:7373`. Then type the key. The app remembers it from then on.
 
 Now the server is playing your music. It starts again by itself when the server does.
+
+To have it play together with your PC and the other rooms, leave `CONTROL_PLAY` at `play` or `both`, press **Output On** in PatinaPlayer and check the server there. Nothing has to be set for that here.
 
 ## When there's no sound
 

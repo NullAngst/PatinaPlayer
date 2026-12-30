@@ -22,6 +22,7 @@ use pw::spa;
 use pw::spa::pod::Pod;
 use pw::spa::sys as spa_sys;
 
+use super::heard;
 use super::tail::Tail;
 use super::{Output, OutputConfig, OutputError, to_f32};
 use crate::audio::StreamFormat;
@@ -219,6 +220,7 @@ fn run(
     let ch = fmt.channels as usize;
     let stride = std::mem::size_of::<f32>() * ch;
     let slot_rt = slot.clone();
+    let in_step = cfg.in_step;
     let error_cb = error.clone();
     let tail = Arc::new(Tail::new());
     let tail_rt = tail.clone();
@@ -246,19 +248,27 @@ fn run(
             if closing_rt.load(Ordering::Acquire) {
                 return;
             }
+            // Before this block goes in the queue: when its first frame is
+            // heard.
+            let when = in_step.then(|| comes_out(stream, fmt.rate)).flatten();
             let Some(mut buffer) = stream.dequeue_buffer() else {
                 return;
             };
+            let asked = buffer.requested() as usize;
             let datas = buffer.datas_mut();
             let data = &mut datas[0];
             let mut written = 0usize;
             if let Some(slice) = data.data() {
                 let cap = slice.len() / stride;
-                // pw_buffer.requested needs PipeWire 0.3.49, newer than the
-                // oldest build target, so fill up to our latency target.
-                // If the graph quantum is smaller, the stream queues the
-                // rest, which costs latency, not samples.
-                let want = cap.min(latency_frames as usize);
+                // Fill up to our latency target. If the graph quantum is
+                // smaller, the stream queues the rest, which costs latency,
+                // not samples. In step, that's only as much as this cycle
+                // takes: what's queued starts anywhere in a cycle, and
+                // nothing says where.
+                let want = match asked {
+                    1.. if in_step => cap.min(asked),
+                    _ => cap.min(latency_frames as usize),
+                };
                 // Never waits: only a failed start takes the lock, and by
                 // then nothing calls this.
                 let mut guard = slot_rt.try_locked();
@@ -273,6 +283,9 @@ fn run(
                         }
                         written += block.len() / ch;
                         tail_rt.sent(r);
+                    }
+                    if let Some(when) = when {
+                        r.heard(when + heard::ns(written as f64, fmt.rate));
                     }
                 }
             }
@@ -337,6 +350,19 @@ fn run(
         }
     }
     let _ = stream.disconnect();
+}
+
+/// When the first frame of a buffer queued now is heard: what's on its way
+/// already comes first, then the way through the graph to the device.
+fn comes_out(stream: &pw::stream::Stream, rate: u32) -> Option<i64> {
+    let t = stream.time().ok()?;
+    let tick = t.rate();
+    if t.now() == 0 || tick.denom == 0 {
+        // It hasn't run yet.
+        return None;
+    }
+    let graph = t.delay() as f64 * f64::from(tick.num) * 1e9 / f64::from(tick.denom);
+    Some(heard::from_monotonic(t.now()) + graph as i64 + heard::ns(t.buffered() as f64, rate))
 }
 
 /// The sink name out of a metadata value like `{ "name": "alsa_output..." }`.

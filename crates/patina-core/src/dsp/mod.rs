@@ -4,6 +4,7 @@
 //! allocates after construction, locks, or waits.
 
 pub mod amp;
+pub mod bend;
 pub mod biquad;
 pub mod channel;
 pub mod limiter;

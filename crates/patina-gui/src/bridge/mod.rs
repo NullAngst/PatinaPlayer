@@ -34,8 +34,8 @@ use crate::desktop::Action;
 use crate::platform::{self, Picked, Prompt, PromptEvent, PromptField};
 use crate::{
     AmpKnob, AmpUnit, AppWindow, ChainRow, CoverPick, EqBand, Hero, Icons, InfoRow, MiniInk, P,
-    Place, QueueRow, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField, Tint, Ui,
-    VolumeState, WallInk,
+    Place, QueueRow, RoomLine, Rooms, Row, SheetItem, SideItem, SmartRule, SourceRow, TagField,
+    Tint, Ui, VolumeState, WallInk,
 };
 use patina_core::dsp::amp::Kind as AmpKind;
 use patina_core::eq::Mode as EqMode;
@@ -65,6 +65,7 @@ mod mini_queue;
 mod notes;
 mod now_playing;
 mod other_devices;
+mod output_on;
 mod places;
 mod playback;
 mod playlist_files;
@@ -190,6 +191,12 @@ enum Dlg {
     PlayCode(patina_core::cast::Target, bool),
     /// Typing the address and code of one.
     PlayAddr,
+    /// Output On's panel (dialog 9).
+    Rooms,
+    /// The code of a device to check there, and typing the address and
+    /// code of one.
+    RoomCode(patina_core::cast::Target),
+    RoomAddr,
 }
 
 /// A row of the Play on picker.
@@ -432,6 +439,10 @@ pub struct State {
     /// finishes while they're open.
     cast_shown: u64,
     players_shown: u64,
+    /// Output On: its rows, and what they were filled from.
+    rooms: Rc<VecModel<RoomLine>>,
+    rooms_at: Vec<Option<String>>,
+    rooms_shown: u64,
     /// Remote control starts with the app, once the other player answers.
     starting: bool,
     /// The smart playlist editor, while it's open as rows.
@@ -662,6 +673,9 @@ impl State {
             loading_shown: false,
             cast_shown: u64::MAX,
             players_shown: u64::MAX,
+            rooms: Rc::new(VecModel::default()),
+            rooms_at: Vec::new(),
+            rooms_shown: u64::MAX,
             starting: false,
             smart_edit: None,
             vis: patina_core::visual::Analyzer::new(VIS_BARS),

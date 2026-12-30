@@ -83,12 +83,27 @@ target = "alac"
 # Chromecasts, DLNA renderers and snapservers that announce themselves are
 # found on their own; this is for one that doesn't.
 snapcast = ""
-# The PatinaPlayers this one has played on, the last one first, to pick
-# again without their code. The app keeps this list.
+# The devices this one has played on, the last one first, to pick again
+# without their code. Play on and Output On share it. The app keeps this
+# list: the x beside a device takes it out.
 # [[cast.player]]
 # name = "Living room TV"
 # addr = "192.168.1.6:7373"
 # code = "12345678"
+# kind = "patina"      # patina, chromecast, dlna or snapcast
+# checked = true       # one of the rooms of Output On
+# volume = 100         # how loud it is there, next to the others
+# delay_ms = 0         # above 0 it plays later than them, below 0 sooner
+
+[output_on]
+# Playing on several devices at once, in sync. The most at once, 2 to 10,
+# this one included.
+max_devices = 5
+# This device plays too, that loud next to the others, and that much later
+# (or sooner, below 0).
+here = true
+here_volume = 100
+here_delay_ms = 0
 
 [remote]
 # Let PatinaPlayer on a phone or another computer on this network control

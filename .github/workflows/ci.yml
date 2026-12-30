@@ -81,6 +81,9 @@ jobs:
           sleep 1
           cargo test -p patina-core --test eq pipewire -- --ignored
           cargo test -p patina-core --test output_controls pipewire -- --ignored
+          # Two rooms of Output On, recorded: how far apart they really are.
+          pw-cli destroy headphones
+          cargo test -p patina-core --test output_on pipewire -- --ignored --nocapture
 
       - name: Build TUI and GUI
         run: cargo build --release -p patina-tui -p patina-gui

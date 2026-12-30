@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use rtrb::Producer;
 
+use super::in_step::InStep;
 use crate::audio::output::{self, Output, OutputConfig, OutputError};
 use crate::audio::render::Renderer;
 use crate::audio::scope::Scope;
@@ -51,7 +52,7 @@ const DROP: Duration = Duration::from_millis(150);
 /// The ramp at either end, so nothing clicks.
 const FADE_MS: u32 = 20;
 
-pub(super) struct Speaker {
+pub(crate) struct Speaker {
     cfg: OutputConfig,
     scope: Arc<Scope>,
     volume: Arc<AtomicF64>,
@@ -74,6 +75,9 @@ pub(super) struct Speaker {
     gain: f64,
     /// Why the output doesn't open, so the log says it once.
     broken: Option<String>,
+    /// Whoever sends this says when each frame is to be heard. That one
+    /// does all of the above then, in its own way.
+    step: Option<InStep>,
 }
 
 struct Open {
@@ -104,6 +108,7 @@ impl Speaker {
             quiet: None,
             gain: 1.0,
             broken: None,
+            step: None,
         }
     }
 
@@ -115,20 +120,40 @@ impl Speaker {
 
     /// The frame to ask for next.
     pub fn next(&self) -> u64 {
+        if let Some(s) = &self.step {
+            return s.next();
+        }
         self.let_go.unwrap_or(self.next)
     }
 
     /// Whoever sends this sends marks too.
     pub fn marks(&self) -> bool {
-        self.marks
+        self.marks || self.step.is_some()
     }
 
     pub fn is_paused(&self) -> bool {
+        if let Some(s) = &self.step {
+            return s.is_paused();
+        }
         self.paused.is_some()
+    }
+
+    /// How far it is from being heard when it's meant to, in microseconds:
+    /// late, or early below 0. None unless that's known.
+    pub fn off_us(&self) -> Option<i32> {
+        self.step.as_ref().and_then(InStep::off_us)
+    }
+
+    /// It's to play in step, and its output can't say when it's heard.
+    pub fn is_guessed(&self) -> bool {
+        self.step.as_ref().is_some_and(InStep::is_guessed)
     }
 
     /// How much there still is to play.
     pub fn left(&self) -> Duration {
+        if let Some(s) = &self.step {
+            return Duration::from_secs_f64(s.left_frames() as f64 / f64::from(RATE));
+        }
         // One that went away plays nothing more: the next piece opens another.
         let plays = self.open.as_ref().filter(|o| o.out.error().is_none());
         plays.map_or(Duration::ZERO, Open::left)
@@ -143,7 +168,8 @@ impl Speaker {
     /// again.
     pub fn room(&self) -> Result<usize, Duration> {
         let left = self.left();
-        let short = self.ahead.saturating_sub(left);
+        let ahead = self.step.as_ref().map_or(self.ahead, InStep::ahead);
+        let short = ahead.saturating_sub(left);
         if self.is_paused() {
             // Always worth asking: the answer waits until there's news.
             return Ok(frames(short.clamp(STEP, MOST)));
@@ -159,6 +185,9 @@ impl Speaker {
 
     /// Use another output from here on.
     pub fn set_output(&mut self, cfg: OutputConfig) {
+        if let Some(s) = &self.step {
+            s.set_output(cfg.clone());
+        }
         let now = &self.cfg;
         let same = (now.backend, &now.device, now.buffer_ms, now.resampler)
             == (cfg.backend, &cfg.device, cfg.buffer_ms, cfg.resampler);
@@ -171,13 +200,24 @@ impl Speaker {
     /// [`Self::play`], unless it came before: its sender didn't hear that
     /// it had.
     pub fn play_once(&mut self, p: &Piece) -> Result<(), String> {
-        if !p.pcm.is_empty() && p.end() <= self.next {
+        let next = self.step.as_ref().map_or(self.next, InStep::next);
+        if !p.pcm.is_empty() && next != u64::MAX && p.end() <= next {
             return Ok(());
         }
         self.play(p)
     }
 
     pub fn play(&mut self, p: &Piece) -> Result<(), String> {
+        if p.stamp.is_some() {
+            if self.step.is_none() {
+                self.close();
+                let (cfg, scope) = (self.cfg.clone(), self.scope.clone());
+                self.step = Some(InStep::new(cfg, scope, self.volume.clone()));
+            }
+            let step = self.step.as_ref().expect("made just now");
+            return step.play(p);
+        }
+        self.step = None;
         // Unplugged, perhaps. The next one opens whatever there is now.
         if let Some(e) = self.open.as_ref().and_then(|o| o.out.error()) {
             log::info!("remote control: the output went away: {e}");

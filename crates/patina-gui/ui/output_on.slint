@@ -1,0 +1,294 @@
+// Output On: the devices that play together, in the dialog box. Each has a
+// checkbox, how it's doing, how loud it is next to the others and, behind
+// the three dots, how much later it plays.
+
+import { Chip, Switch, Tip } from "controls.slint";
+import { Bar } from "fields.slint";
+import { Icon, Icons, P, Ui } from "theme.slint";
+
+export struct RoomLine {
+    name: string,
+    // How it's doing, in a word, and at length.
+    says: string,
+    explains: string,
+    // 0 nothing to say, 1 fine, 2 busy, 3 as good as it gets, 4 trouble.
+    light: int,
+    known: bool,
+    checked: bool,
+    can-check: bool,
+    volume: float,
+    delay: int,
+    delay-most: int,
+    delay-says: string,
+}
+
+// What the panel shows, and the buttons that open it: they're in every
+// layout, so they ask here rather than being told from the window down.
+export global Rooms {
+    // The player in the window can do this. One from before 5.4, controlled
+    // from here, can't.
+    in property <bool> can: true;
+    in property <bool> on;
+    in property <bool> clicks;
+    in property <bool> looking;
+    in property <string> count;
+    // "Playing on 4 devices", for the button.
+    in property <string> tip;
+    in property <[RoomLine]> lines;
+    callback open();
+    callback toggle();
+    callback check(int);
+    callback set-volume(int, float);
+    callback set-delay(int, int);
+    callback forget(int);
+    callback toggle-clicks();
+    callback look();
+    callback by-address();
+}
+
+component Check inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled;
+    width: Ui.touch ? 44px : 32px;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(); } }
+    Rectangle {
+        x: 0;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px * P.round;
+        border-width: root.on ? 0px : 1.5px;
+        border-color: ta.has-hover ? P.verdigris : P.muted;
+        background: root.on ? P.verdigris : transparent;
+        opacity: root.enabled ? 1 : 0.35;
+        if root.on: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            d: "M5 12.5l4.5 4.5L19 7.5";
+            size: 18px;
+            stroke: P.on-accent;
+            stroke-width: 3px;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// A small square button at the end of a row.
+component Small inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> active;
+    in property <color> hot: P.verdigris;
+    callback clicked;
+    width: Ui.touch ? 40px : 30px;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: Ui.touch ? 30px : 24px;
+        height: self.width;
+        border-radius: 5px * P.round;
+        border-width: 1px;
+        border-color: ta.has-hover || root.active ? root.hot : P.border;
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            d: root.icon;
+            size: 13px;
+            stroke: ta.has-hover || root.active ? root.hot : P.muted;
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if !Ui.touch: Tooltip { Tip { text: root.tip; } }
+}
+
+component RoomRow inherits VerticalLayout {
+    in property <RoomLine> room;
+    in property <int> at;
+    property <bool> open;
+    // While it's dragged, the slider goes by itself.
+    property <float> delay-at: root.room.delay-most > 0 ? 0.5 + root.room.delay / (2 * root.room.delay-most) : 0.5;
+    padding-bottom: root.open ? 10px : 0px;
+    HorizontalLayout {
+        height: Ui.touch ? 54px : 46px;
+        spacing: 6px;
+        Check {
+            on: root.room.checked;
+            enabled: root.room.checked || root.room.can-check;
+            label: root.room.name;
+            toggled => { Rooms.check(root.at); }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                Text {
+                    text: root.room.name;
+                    overflow: elide;
+                    font-size: 14px;
+                    font-weight: root.room.checked ? 600 : 400;
+                    color: root.room.checked || root.room.can-check ? P.text : P.muted;
+                }
+                if root.room.says != "": HorizontalLayout {
+                    spacing: 6px;
+                    if root.room.light > 0: Rectangle {
+                        width: 7px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: root.room.light == 1 ? P.mint : root.room.light == 2 ? P.butter : root.room.light == 4 ? P.copper : P.muted;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.room.says;
+                        overflow: elide;
+                        font-size: 11.5px;
+                        color: root.room.light == 4 ? P.copper : P.muted;
+                    }
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                enabled: root.room.checked || root.room.can-check;
+                clicked => { Rooms.check(root.at); }
+            }
+            if !Ui.touch && root.room.explains != "": Tooltip { Tip { text: root.room.explains; } }
+        }
+        if root.room.checked: Rectangle {
+            width: Ui.touch ? 92px : 104px;
+            Bar {
+                y: (parent.height - self.height) / 2;
+                label: "Volume of " + root.room.name;
+                value: root.room.volume;
+                live: true;
+                show-knob: Ui.touch;
+                changed(v) => { Rooms.set-volume(root.at, v); }
+            }
+        }
+        if root.room.checked || (root.room.known && root.room.delay != 0): Small {
+            icon: Icons.more;
+            tip: "Delay";
+            active: root.open || root.room.delay != 0;
+            clicked => { root.open = !root.open; }
+        }
+        if root.room.known: Small {
+            icon: Icons.close;
+            tip: "Forget this device";
+            hot: P.copper;
+            clicked => { Rooms.forget(root.at); }
+        }
+        // This device has no x: its slider lines up with the others.
+        if !root.room.known && root.room.checked: Rectangle { width: Ui.touch ? 40px : 30px; }
+    }
+    if root.open: VerticalLayout {
+        padding-left: Ui.touch ? 50px : 38px;
+        spacing: 6px;
+        Text {
+            text: root.room.delay-says;
+            font-size: 12.5px;
+            color: P.text;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Chip { h: 28px; text: "-10"; clicked => { Rooms.set-delay(root.at, root.room.delay - 10); } }
+            Chip { h: 28px; text: "-1"; clicked => { Rooms.set-delay(root.at, root.room.delay - 1); } }
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 50px;
+                Bar {
+                    y: (parent.height - self.height) / 2;
+                    label: "Delay of " + root.room.name;
+                    value: root.delay-at;
+                    live: true;
+                    wheel: false;
+                    show-knob: true;
+                    fill: P.wave;
+                    changed(v) => { Rooms.set-delay(root.at, round((v - 0.5) * 2 * root.room.delay-most)); }
+                }
+            }
+            Chip { h: 28px; text: "+1"; clicked => { Rooms.set-delay(root.at, root.room.delay + 1); } }
+            Chip { h: 28px; text: "+10"; clicked => { Rooms.set-delay(root.at, root.room.delay + 10); } }
+        }
+        Text {
+            text: "You hear this one after the others: go below 0, to play it sooner. Before them: above 0, to play it later.";
+            wrap: word-wrap;
+            font-size: 11.5px;
+            color: P.muted;
+        }
+    }
+}
+
+export component OutputOnPanel inherits VerticalLayout {
+    // What the window leaves for the list.
+    in property <length> room;
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 10px;
+        Switch {
+            y: (parent.height - self.height) / 2;
+            on: Rooms.on;
+            toggled => { Rooms.toggle(); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: Rooms.on ? "Playing on all that are checked" : "Off";
+            overflow: elide;
+            font-size: 13.5px;
+            color: P.text;
+            vertical-alignment: center;
+        }
+        Text {
+            text: Rooms.count;
+            font-size: 13px;
+            color: P.muted;
+            vertical-alignment: center;
+        }
+    }
+    list := Flickable {
+        height: min(rows.preferred-height, max(110px, root.room));
+        content-width: self.width;
+        content-height: rows.preferred-height;
+        rows := VerticalLayout {
+            width: list.width;
+            alignment: start;
+            for r[i] in Rooms.lines: RoomRow { room: r; at: i; }
+            if Rooms.looking: Text {
+                height: 34px;
+                text: "Looking for devices…";
+                font-size: 12.5px;
+                color: P.muted;
+                vertical-alignment: center;
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        Chip {
+            text: "Test clicks";
+            active: Rooms.clicks;
+            clicked => { Rooms.toggle-clicks(); }
+        }
+        Chip { text: "Add by address…"; clicked => { Rooms.by-address(); } }
+        if !Rooms.looking: Chip { text: "Look again"; clicked => { Rooms.look(); } }
+    }
+    if Rooms.clicks: Text {
+        text: "One click a second in every room, and the music waits. Stand between two rooms and move the delay of one until you hear a single click.";
+        wrap: word-wrap;
+        font-size: 12px;
+        color: P.muted;
+    }
+}

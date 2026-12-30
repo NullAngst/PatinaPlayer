@@ -31,6 +31,7 @@ pub mod menu_entry;
 pub mod mix;
 pub mod mpris;
 pub mod net;
+pub mod output_on;
 pub mod player;
 pub mod podcast;
 pub mod queue;

@@ -12,6 +12,8 @@
 //!
 //! - `POST /api/play/start`: play here from now on.
 //! - `POST /api/play`: a [`Piece`] of sound. The answer is a [`Took`].
+//! - `POST /api/play/clock`: what time it is here, for playing in step with
+//!   other devices. The answer is a [`Told`](clock::Told).
 //! - `POST /api/play/song`: a [`Song`]. The answer is a [`Told`].
 //! - `POST /api/play/cover?key=`: its cover, as a picture file.
 //! - `POST /api/play/end`: done.
@@ -24,11 +26,12 @@ use serde::{Deserialize, Serialize};
 
 use super::speaker::Speaker;
 use crate::audio::AtomicF64;
-use crate::audio::output::OutputConfig;
+use crate::audio::output::{OutputConfig, heard};
 use crate::audio::scope::Scope;
 use crate::cast::controller::Piece;
 use crate::http_server::Request;
 use crate::locks::LockExt;
+use crate::output_on::clock;
 
 /// Nothing from whoever plays for this long, and it's gone. It says what
 /// it plays more often than that, paused or not.
@@ -44,7 +47,7 @@ const KEY_MAX: usize = 64;
 /// longer than all it ever keeps.
 const STUCK: Duration = Duration::from_secs(8);
 /// What whoever played here hears once they don't any more.
-pub(super) const ENDED: &str = "it was ended there, or somebody else plays there now";
+pub(crate) const ENDED: &str = "it was ended there, or somebody else plays there now";
 /// Button presses kept for whoever plays, which asks twice a second.
 const PRESSES_MAX: usize = 16;
 
@@ -97,6 +100,12 @@ pub struct Took {
     /// song, so a pause gets there sooner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presses: Vec<Press>,
+    /// Playing in step: how late it is, in microseconds, or early below 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_us: Option<i32>,
+    /// Its output can't say when it's heard, so nobody knows how late.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guessed: bool,
 }
 
 /// The answer to a [`Song`].
@@ -323,6 +332,8 @@ impl Receiver {
                     next: Some(s.next()),
                     left: s.left_frames(),
                     presses: Vec::new(),
+                    off_us: s.off_us(),
+                    guessed: s.is_guessed(),
                 })
             };
             match self.speaker(id, how)? {
@@ -406,6 +417,7 @@ impl Receiver {
         (id, name): (&str, &str),
         stop: &AtomicBool,
     ) -> Result<serde_json::Value, (&'static str, String)> {
+        let came = heard::now();
         let bad = |why: &str| ("400 Bad Request", why.to_string());
         let r = match req.path.as_str() {
             "/api/play/start" => {
@@ -416,6 +428,7 @@ impl Receiver {
                 let piece = Piece::from_bytes(&req.body).ok_or_else(|| bad("that isn't sound"))?;
                 self.sound(id, &piece, stop).map(|t| serde_json::json!(t))
             }
+            "/api/play/clock" => Ok(serde_json::json!(clock::Told::now(came))),
             "/api/play/song" => {
                 let song =
                     serde_json::from_slice::<Song>(&req.body).map_err(|e| bad(&e.to_string()))?;

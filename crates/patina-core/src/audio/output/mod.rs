@@ -8,6 +8,7 @@ pub mod alsa;
 pub mod exclusive;
 #[cfg(feature = "alsa")]
 mod exclusive_alsa;
+pub mod heard;
 pub mod null;
 #[cfg(feature = "pipewire")]
 pub mod pipewire;
@@ -208,6 +209,9 @@ pub struct OutputConfig {
     /// a snapserver, a player controlling this one). Not saved: each launch
     /// starts on this one.
     pub cast: Option<crate::cast::Target>,
+    /// Playing in step with other devices, so when the sound comes out has
+    /// to be known to the millisecond.
+    pub in_step: bool,
 }
 
 impl Default for OutputConfig {
@@ -224,6 +228,7 @@ impl Default for OutputConfig {
             dither: true,
             crossfade_ms: 0,
             cast: None,
+            in_step: false,
         }
     }
 }

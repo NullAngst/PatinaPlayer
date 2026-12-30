@@ -148,12 +148,13 @@ impl State {
         ui.set_muted(s.muted);
         ui.set_output_label(ss(s.output.clone().unwrap_or_default()));
         ui.set_guest_name(ss(self.home().guest_name().unwrap_or_default()));
-        ui.set_casting(s.cast.is_some());
-        ui.set_cast_name(ss(s
+        // Several at once have a button of their own.
+        let one = s
             .cast
             .as_ref()
-            .map(|t| self.b.cast_name(t))
-            .unwrap_or_default()));
+            .filter(|t| !patina_core::output_on::is_group(t));
+        ui.set_casting(one.is_some());
+        ui.set_cast_name(ss(one.map(|t| self.b.cast_name(t)).unwrap_or_default()));
         ui.set_resample_label(ss(s
             .resample
             .map(patina_core::browse::settings::resample_badge)

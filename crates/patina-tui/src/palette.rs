@@ -99,6 +99,7 @@ pub const COMMANDS: &[Cmd] = &[
     ctrl("Lyrics", "Ctrl+L", 'l'),
     ctrl("Now Playing", "Ctrl+N", 'n'),
     ctrl("Play on a device", "Ctrl+T", 't'),
+    ctrl("Output On: play on several devices", "Ctrl+G", 'g'),
     ctrl("Control a device", "Ctrl+R", 'r'),
     ctrl("Exit remote control", "Ctrl+X", 'x'),
     ctrl("Undo", "Ctrl+Z", 'z'),

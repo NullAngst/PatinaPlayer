@@ -42,6 +42,7 @@
 mod client;
 mod door;
 mod envelope;
+mod in_step;
 pub mod link;
 pub mod name;
 mod pace;
@@ -50,7 +51,7 @@ pub mod play_here;
 pub mod play_there;
 mod sealed;
 mod server;
-mod speaker;
+pub(crate) mod speaker;
 pub mod wire;
 
 use std::path::PathBuf;
@@ -114,6 +115,10 @@ pub struct Hello {
     /// Said by the player: others may do that.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub play: bool,
+    /// Others can have it play in step with more devices
+    /// ([`crate::output_on`]). One from before 5.4 doesn't say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_step: bool,
 }
 
 impl Hello {
@@ -125,6 +130,7 @@ impl Hello {
             api: API,
             id: id.into(),
             play: false,
+            in_step: false,
         }
     }
 }

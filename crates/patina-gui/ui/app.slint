@@ -39,6 +39,7 @@ import { AmpPanel } from "amp_panel.slint";
 import { EqPanel } from "eq_panel.slint";
 import { BottomBar } from "bottom_bar.slint";
 import { DialogBox } from "dialog_box.slint";
+import { Rooms } from "output_on.slint";
 import { TouchSheet } from "touch_sheet.slint";
 import { Sidebar } from "sidebar.slint";
 import { Crossing } from "crossing.slint";
@@ -46,6 +47,7 @@ import { VolumePopup } from "volume.slint";
 import { LyricsLines } from "lyrics.slint";
 
 export { Palette, P, Ui, Tint, WallInk, MiniInk, Icons } from "theme.slint";
+export { Rooms, RoomLine } from "output_on.slint";
 export { Place, SourceRow, SoundFacts, SideItem, Row, SmartRule, TagField, SheetItem, InfoRow, CoverPick, QueueRow, EqBand, AmpKnob, AmpUnit, ChainRow, Hero, VolumeState } from "types.slint";
 
 export component AppWindow inherits Window {
@@ -518,6 +520,7 @@ export component AppWindow inherits Window {
         else if a == "mute" { root.toggle-mute(); }
         else if a == "love" { root.love-clicked(); }
         else if a == "cast" { root.cast-clicked(); }
+        else if a == "rooms" { Rooms.open(); }
         else if a == "remote" { root.remote-clicked(); }
         else if a == "info" { root.info-button(); }
         else if a == "vis" { root.vis-next(); }
@@ -787,6 +790,7 @@ export component AppWindow inherits Window {
     in property <[string]> dlg-items;
     // How many of them, from the top, have an x that takes them off.
     in property <int> dlg-known;
+    in property <int> dlg-known-from;
     callback dlg-forget(int);
     // The pick list starts with "New playlist…", drawn in the accent.
     in property <bool> dlg-new-first;
@@ -2875,6 +2879,7 @@ export component AppWindow inherits Window {
             dlg-four-fields: root.dlg-four-fields;
             dlg-items: root.dlg-items;
             dlg-known: root.dlg-known;
+            dlg-known-from: root.dlg-known-from;
             dlg-forget(a0) => { root.dlg-forget(a0); }
             dlg-label1: root.dlg-label1;
             dlg-label2: root.dlg-label2;

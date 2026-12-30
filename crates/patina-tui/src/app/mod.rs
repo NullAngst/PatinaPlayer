@@ -32,12 +32,14 @@ mod keys;
 mod marks;
 mod media_keys;
 mod mouse;
+mod output_on;
 mod pick;
 mod rating;
 mod settings_keys;
 mod tag_form;
 
 pub use controlling::{Crossing, PlayerRow};
+pub use output_on::RoomsRow;
 pub use tag_form::TagEdit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +150,12 @@ pub enum InputPurpose {
         addr: String,
         name: String,
     },
+    /// The same for one of Output On's devices.
+    RoomAddr,
+    RoomCode {
+        addr: String,
+        name: String,
+    },
     /// The sleep timer: a length, a time, or "end".
     Sleep,
 }
@@ -217,6 +225,12 @@ pub enum Modal {
     /// the search's generation the rows were made from.
     PickCast {
         rows: Vec<CastRow>,
+        selected: usize,
+        shown: u64,
+    },
+    /// The devices that play together.
+    Rooms {
+        rows: Vec<RoomsRow>,
         selected: usize,
         shown: u64,
     },
@@ -392,6 +406,7 @@ impl App {
             self.take_notes();
             self.plex_tick();
             self.cast_tick();
+            self.rooms_tick();
             if matches!(self.modal, Modal::None)
                 && let Some(found) = self.b.take_dlna_found()
             {

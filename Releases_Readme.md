@@ -87,6 +87,8 @@ packaging/          AppImage, Flatpak, APK and FreeBSD builds, FFmpeg for each, 
 
 Each feature has a file of its own, named for what it does: the bridge between the window and the core is `patina-gui/src/bridge/` (the rows, the sidebar, the EQ panel, choosing a cover, the keyboard...), the window's Slint is split the same way in `patina-gui/ui/` (the three layouts share the pages, and `room_bar.slint`, `wall.slint`, `places_menu.slint` and `source_menu.slint` are what Library and Record Wall add), and Settings' rows are one file per group in `patina-core/src/browse/settings/`. To check or change a feature, read its file.
 
+Output On is the folder `patina-core/src/output_on/`: a file each for the group, the clock the devices agree on, when each bit of sound is due, and one for each kind of device. `control/in_step.rs` is the other end, which keeps its own sound card to that. All the numbers are in `output_on/limits.rs`.
+
 Play on a device is three files in the core: `control/play_there.rs` sends the sound, `control/play_here.rs` receives it, and `browse/play_here.rs` lets it have the sound card when this device was playing something itself. It uses the remote control's server, port and encryption, with a permission of its own.
 
 The core owns all the state, and every view and what each action does lives in `patina-core/src/browse`, so both frontends only draw and take input. The library runs on its own thread with SQLite in WAL mode, so views read while a scan writes. The queue refers to entries by id, never by position, which is what lets you reorder while the decoder is already reading the next song.

@@ -15,7 +15,9 @@ use crate::remote::{ServerConfig, ServerKind, StreamFormat};
 mod appearance;
 mod codes;
 mod edit;
+mod known_devices;
 mod load;
+mod output_on;
 mod paths;
 mod raw;
 mod scrobbling;
@@ -25,6 +27,8 @@ mod template;
 pub use appearance::*;
 pub use codes::close_to_others;
 pub use edit::*;
+pub use known_devices::{KnownDevice, delay_most, set_known_devices};
+pub use output_on::{OutputOnConfig, set_output_on};
 pub use paths::*;
 use raw::*;
 pub use scrobbling::*;
@@ -61,6 +65,7 @@ pub struct Config {
     pub desktop: DesktopConfig,
     pub ipod: IpodConfig,
     pub cast: CastConfig,
+    pub output_on: OutputOnConfig,
     pub remote: RemoteConfig,
     pub network: NetworkConfig,
 }
@@ -122,30 +127,6 @@ mod tests {
         assert_eq!(mode(), 0o644, "no codes");
         close_to_others(&path, &known).unwrap();
         assert_eq!(mode(), 0o600);
-    }
-
-    /// The devices played on, and their codes, are kept like those.
-    #[test]
-    fn devices_to_play_on_are_kept() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, "[cast]\nsnapcast = \"den\" # mine\n").unwrap();
-        let tv = KnownPlayer {
-            name: "TV".into(),
-            addr: "10.0.0.7:7373".into(),
-            code: "12345678".into(),
-        };
-        set_play_devices(&path, std::slice::from_ref(&tv)).unwrap();
-        let cast = Config::load_from(&path).unwrap().cast;
-        assert_eq!(
-            (cast.players, cast.snapcast.as_deref()),
-            (vec![tv], Some("den"))
-        );
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        set_play_devices(&path, &[]).unwrap();
-        assert!(Config::load_from(&path).unwrap().cast.players.is_empty());
     }
 
     /// From when it was only the last player controlled.

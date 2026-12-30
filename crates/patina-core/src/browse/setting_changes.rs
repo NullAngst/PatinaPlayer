@@ -120,6 +120,9 @@ impl Browser {
                     w(config::set_value(&path, "appearance", "mini_player", v))?;
                     self.config.appearance.mini_player = v.parse().unwrap_or_default();
                 }
+                (k, Control::Number { value, .. }) if *k == MOST_ROOMS => {
+                    w(self.set_most_rooms(*value as usize))?;
+                }
                 (Key::CoverAccent, Control::Toggle(on)) => {
                     w(config::set_value(&path, "appearance", "cover_accent", *on))?;
                     self.config.appearance.cover_accent = *on;

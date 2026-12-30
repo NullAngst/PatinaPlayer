@@ -24,6 +24,7 @@ mod limiter;
 mod lyrics;
 mod mixes;
 mod output;
+mod output_on;
 mod playback;
 mod podcasts;
 mod remote_control;
@@ -32,6 +33,10 @@ mod remote_control;
 /// own: a player from before 5.3 that controls this one couldn't read
 /// that, and Settings wouldn't open there.
 pub const MINI_PLAYER: Key = Key::Info("mini-player");
+
+/// The most devices Output On plays on at once. By a name for the same
+/// reason.
+pub const MOST_ROOMS: Key = Key::Info("output-on-most");
 
 /// Which option a row is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -589,6 +594,7 @@ pub fn rows(
     library::rows(&mut v, &c);
     mixes::rows(&mut v, &c);
     appearance::rows(&mut v, &c);
+    output_on::rows(&mut v, &c);
     remote_control::rows(&mut v, &c);
     desktop::rows(&mut v, &c);
     connections::rows(&mut v, &c);

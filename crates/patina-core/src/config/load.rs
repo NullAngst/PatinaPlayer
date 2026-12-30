@@ -39,6 +39,7 @@ impl Default for Config {
             desktop: DesktopConfig::default(),
             ipod: IpodConfig::default(),
             cast: CastConfig::default(),
+            output_on: OutputOnConfig::default(),
             remote: RemoteConfig::default(),
             network: NetworkConfig::default(),
         }
@@ -401,6 +402,7 @@ impl Config {
                     .unwrap_or(d.output.crossfade_ms)
                     .min(12_000),
                 cast: None,
+                in_step: false,
             },
             playback: PlaybackConfig {
                 volume: pb.volume.unwrap_or(d.playback.volume).min(100),
@@ -474,9 +476,10 @@ impl Config {
                         .snapcast
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty()),
-                    players: known_players(c.player),
+                    players: known_devices::known_devices(c.player),
                 }
             },
+            output_on: raw.output_on.unwrap_or_default().checked(),
             remote: {
                 use crate::control::name::tidy;
                 let r = raw.remote.unwrap_or_default();

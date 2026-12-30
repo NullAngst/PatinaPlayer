@@ -1,6 +1,8 @@
 //! Other devices: playing on one (Play on), and picking another
 //! PatinaPlayer to control.
 
+use patina_core::cast::Kind;
+
 use super::controlling::EXIT_FIRST;
 use super::*;
 
@@ -30,7 +32,17 @@ impl State {
         self.cast_shown = self.b.cast_generation;
         let on = self.b.casting();
         let mut rows = vec![CastRow::Here];
-        rows.extend(self.b.cast_targets().into_iter().map(CastRow::To));
+        // Players controlling this one, then what it has played on, then
+        // the rest: those in the middle can be forgotten.
+        let known = self.b.known_addrs();
+        let place = |t: &patina_core::cast::Target| match known.iter().position(|a| *a == t.addr) {
+            _ if t.kind == Kind::Controller => 0,
+            Some(i) => 1 + i,
+            None => usize::MAX,
+        };
+        let mut all = self.b.cast_targets();
+        all.sort_by_key(place);
+        rows.extend(all.into_iter().map(CastRow::To));
         let looking = self.b.cast_looking();
         if looking || rows.len() == 1 {
             rows.push(CastRow::Looking);
@@ -172,12 +184,21 @@ impl State {
         }
     }
 
-    /// The x on a row of the player picker: it isn't remembered any more.
+    /// The x on a row of either picker: it isn't remembered any more.
     pub(super) fn player_forget(&mut self, i: usize) {
-        if let Dlg::Players(rows) = &self.dlg
-            && let Some(PlayerRow::Found(f)) = rows.get(i)
-        {
-            self.b.forget_player(&f.addr);
+        match &self.dlg {
+            Dlg::Players(rows) => {
+                if let Some(PlayerRow::Found(f)) = rows.get(i) {
+                    self.b.forget_player(&f.addr);
+                }
+            }
+            Dlg::Cast(rows) => {
+                if let Some(CastRow::To(t)) = rows.get(i) {
+                    let addr = t.addr.clone();
+                    self.b.forget_play_device(&addr);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -187,9 +208,18 @@ impl State {
         self.fill_own_sound();
         self.fill_players();
         let known = |r: &&PlayerRow| matches!(r, PlayerRow::Found(f) if f.known);
-        ui.set_dlg_known(match &self.dlg {
-            Dlg::Players(rows) => rows.iter().take_while(known).count() as i32,
-            _ => 0,
-        });
+        let (from, n) = match &self.dlg {
+            Dlg::Players(rows) => (0, rows.iter().take_while(known).count()),
+            Dlg::Cast(rows) => {
+                let all = self.b.known_addrs();
+                let known = |r: &CastRow| matches!(r, CastRow::To(t) if all.contains(&t.addr));
+                let from = rows.iter().position(known).unwrap_or(0);
+                (from, rows.iter().filter(|r| known(r)).count())
+            }
+            _ => (0, 0),
+        };
+        ui.set_dlg_known_from(from as i32);
+        ui.set_dlg_known(n as i32);
+        self.sync_rooms(ui);
     }
 }

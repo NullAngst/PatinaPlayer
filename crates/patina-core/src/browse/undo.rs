@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::{Browser, Section};
 use crate::Command;
-use crate::config::Station;
+use crate::config::{KnownDevice, Station};
 use crate::track::TrackInfo;
 
 /// How long the offer stands.
@@ -49,6 +49,11 @@ pub(super) enum Undo {
     /// Songs taken out of the queue, or what was coming up when it was
     /// cleared: they go back at the end, in their order.
     Queue(Vec<TrackInfo>),
+    /// A device to play on, and its place in the list.
+    Device {
+        at: usize,
+        device: KnownDevice,
+    },
 }
 
 impl Browser {
@@ -144,6 +149,7 @@ impl Browser {
                 self.refresh_section(Section::Radio);
                 self.note(format!("Put back the station \"{name}\""));
             }
+            Undo::Device { at, device } => self.put_device_back(at, device),
             Undo::Queue(tracks) => {
                 let n = tracks.len();
                 self.player.send(Command::AppendTracks(tracks));

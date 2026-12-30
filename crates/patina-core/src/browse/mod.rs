@@ -16,6 +16,7 @@ mod downloads;
 pub mod eq;
 pub mod info;
 pub mod ipod;
+pub mod known_devices;
 pub mod lastfm;
 mod leveling;
 pub mod marks;
@@ -52,7 +53,7 @@ use crate::{Command, Event, Player, TrackInfo};
 
 pub use model::*;
 pub use select::{ExportFile, ExportKind, NowPlaying, SmartCheck};
-pub use settings::{Change, Control, Key, MINI_PLAYER, Setting, SettingsInfo};
+pub use settings::{Change, Control, Key, MINI_PLAYER, MOST_ROOMS, Setting, SettingsInfo};
 pub use sources::{PlexChoice, PlexSignIn};
 
 mod current_row;
@@ -60,6 +61,7 @@ mod folders;
 mod go_to;
 mod levels;
 mod library_admin;
+pub mod output_on;
 mod outputs;
 mod play_here;
 mod play_there;
@@ -256,7 +258,7 @@ pub struct Browser {
     stale: HashSet<Section>,
     /// Devices found to play on, and the search for them.
     cast_found: Vec<crate::cast::Target>,
-    cast_job: Option<Receiver<Vec<crate::cast::Target>>>,
+    cast_job: Option<Receiver<cast::Search>>,
     /// A snapserver just picked, being checked and set up.
     cast_check: Option<Receiver<Result<String, String>>>,
     /// Who's controlling this player, to play on, and the one that has the
@@ -269,6 +271,8 @@ pub struct Browser {
     /// plays on.
     there_call: Option<play_there::Calling>,
     there: Option<play_there::There>,
+    /// Or several devices at once.
+    together: output_on::OutputOn,
     /// Addresses of devices that didn't take the code of the one that has
     /// their name.
     other_code: std::collections::HashSet<String>,
@@ -461,6 +465,7 @@ impl Browser {
             lapsed: None,
             there_call: None,
             there: None,
+            together: output_on::OutputOn::default(),
             other_code: Default::default(),
             receiver: None,
             guest: None,
@@ -596,6 +601,7 @@ impl Browser {
         self.poll_cast();
         self.poll_play_there();
         self.poll_play_here();
+        self.poll_output_on();
         self.move_others();
         self.poll_players();
         self.answer_controllers();

@@ -17,12 +17,18 @@ use crate::player::{Command, PlayState, Player};
 pub struct Heard {
     pub player: Player,
     link: Option<Arc<Link>>,
+    /// It plays in several rooms, and this device is one of them.
+    room_here: bool,
 }
 
 /// One on this device.
 impl From<Player> for Heard {
     fn from(player: Player) -> Self {
-        Self { player, link: None }
+        Self {
+            player,
+            link: None,
+            room_here: false,
+        }
     }
 }
 
@@ -37,7 +43,7 @@ impl Heard {
     pub fn sounds_here(&self) -> bool {
         match &self.link {
             Some(l) => l.is_sounding(),
-            None => self.player.snapshot().cast.is_none(),
+            None => self.room_here || self.player.snapshot().cast.is_none(),
         }
     }
 
@@ -57,6 +63,7 @@ impl Browser {
         Heard {
             player: self.player.clone(),
             link: self.link(),
+            room_here: self.is_room_here(),
         }
     }
 

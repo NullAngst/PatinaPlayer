@@ -6,7 +6,7 @@ use crossbeam_channel::{Receiver, bounded};
 
 use super::Browser;
 use crate::cast::{Kind, Target};
-use crate::config::{self, KnownPlayer};
+use crate::config::{KnownDevice, KnownPlayer};
 use crate::control::name::tidy;
 use crate::control::{Client, Found, PlayThere, WRONG_CODE, play_there};
 use crate::player::Command;
@@ -57,13 +57,8 @@ impl Browser {
             return all;
         }
         let known = self.config.cast.players.iter();
-        let mut all: Vec<Target> = known
-            .map(|p| Target {
-                kind: Kind::Patina,
-                name: p.name.clone(),
-                addr: p.addr.clone(),
-            })
-            .collect();
+        let known = known.filter(|d| d.kind == Kind::Patina);
+        let mut all: Vec<Target> = known.map(KnownDevice::target).collect();
         for t in self.cast_found.iter().filter(|t| t.kind == Kind::Patina) {
             // One that isn't where it was has another address by now.
             if all.iter().any(|k| k.addr == t.addr) {
@@ -71,6 +66,9 @@ impl Browser {
             }
             let gone = |k: &Target| !self.cast_found.iter().any(|f| f.addr == k.addr);
             match all.iter_mut().find(|k| k.name == t.name && gone(k)) {
+                // It answers at two, or was typed by its name: it plays
+                // now, so the one from before is good.
+                Some(same) if self.plays_at(&same.addr) => {}
                 Some(moved) => moved.addr.clone_from(&t.addr),
                 None => all.push(t.clone()),
             }
@@ -79,12 +77,12 @@ impl Browser {
     }
 
     /// The code of the device at `t`, if it was played on before.
-    fn play_code(&self, t: &Target) -> Option<String> {
+    pub(super) fn play_code(&self, t: &Target) -> Option<String> {
         let known = &self.config.cast.players;
         let at = known.iter().find(|p| p.addr == t.addr);
         // One that has moved is known by its name. But two can have the
         // same, and then it's not this one's code.
-        let named = |p: &&KnownPlayer| p.name == t.name && !self.other_code.contains(&t.addr);
+        let named = |p: &&KnownDevice| p.name == t.name && !self.other_code.contains(&t.addr);
         let p = at.or_else(|| known.iter().find(named))?;
         (!p.code.is_empty()).then(|| p.code.clone())
     }
@@ -146,6 +144,17 @@ impl Browser {
         }
     }
 
+    /// This player's sound goes to the device at `addr` now.
+    fn plays_at(&self, addr: &str) -> bool {
+        let there = self.there.as_ref();
+        there.is_some_and(|t| t.way.target().addr == addr) || self.is_room(addr)
+    }
+
+    /// The one at `addr` is being called on, to play there alone.
+    pub(super) fn is_calling(&self, addr: &str) -> bool {
+        self.there_call.as_ref().is_some_and(|c| c.to.addr == addr)
+    }
+
     /// Playing on another PatinaPlayer is over, or never began.
     pub(super) fn leave_there(&mut self) {
         self.there_call = None;
@@ -194,11 +203,11 @@ impl Browser {
             name: to.name.clone(),
             addr: client.addr().into(),
         };
-        self.remember_device(KnownPlayer {
-            addr: t.addr.clone(),
-            ..to
-        });
+        self.remember_device(&t, &to.code, false);
         self.lent = None;
+        // Now, not when the player gets round to it: a room that leaves
+        // until then would have it turn back to the others.
+        self.end_output_on();
         self.there = Some(There {
             way: PlayThere::new(client, &self.player, t.clone()),
             begun: false,
@@ -213,43 +222,11 @@ impl Browser {
         if why == WRONG_CODE {
             // Asked for again when it's picked again. A slip in one that was
             // typed doesn't cost the one that's kept.
-            let kept = &self.config.cast.players;
-            if kept.iter().any(|p| p.addr == to.addr && p.code == to.code) {
-                self.forget_play_device(&to.addr);
-            }
+            self.forget_code(&to.addr, &to.code);
             self.other_code.insert(to.addr.clone());
             self.cast_generation += 1;
             return self.error(format!("{} says that's the wrong code", to.name));
         }
         self.error(format!("Can't play on {}: {why}", to.name));
-    }
-
-    // ----- The ones it knows -----
-
-    fn remember_device(&mut self, p: KnownPlayer) {
-        let all = &mut self.config.cast.players;
-        all.retain(|q| q.addr != p.addr && !(q.code == p.code && q.name == p.name));
-        all.insert(0, p);
-        self.save_devices();
-    }
-
-    /// Forget the device at `addr`, and its code.
-    pub fn forget_play_device(&mut self, addr: &str) {
-        far!(
-            self,
-            ForgetPlayDevice {
-                addr: addr.to_string()
-            }
-        );
-        self.config.cast.players.retain(|p| p.addr != addr);
-        self.save_devices();
-    }
-
-    fn save_devices(&mut self) {
-        let saved = config::set_play_devices(&self.config_path, &self.config.cast.players);
-        if let Err(e) = saved {
-            self.error(format!("couldn't save to the config: {e}"));
-        }
-        self.cast_generation += 1;
     }
 }

@@ -2,6 +2,19 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.30 - v5.4.0 - Output On, the same music in several rooms - Release [here](https://github.com/NullAngst/PatinaPlayer/releases/tag/v5.4.0)
+
+* Added Output On, a button of its own beside Play on. Check as many devices as you want and they all play the same music, with this device still one of them. It works from the desktop app, on Android, in the terminal app (Ctrl+G) and from another device by remote control. Every PatinaPlayer in it has to be on 5.4.0 or newer, the TV app and the Docker version included.
+* Added keeping those devices in sync. Each one times its own sound card and corrects itself, and its row says how it's doing.
+* Added a volume and a delay for each device, and Test clicks, for speakers that are late by themselves.
+* Added a limit on how many play at once, in Settings under Output. It's 5, and goes from 2 to 10.
+* Added Chromecasts, DLNA speakers and Snapcast to Output On. They say Approximate, since they don't tell when their sound comes out, so they can echo in the same room.
+* Added an x beside each device in Play on and Output On that forgets it, with Undo. Both show one list, so it's gone from both.
+* Changed Play on to list what you've played on before first, and to remember Chromecasts, DLNA speakers and Snapcast servers too.
+* Fixed a PatinaPlayer that answers at two addresses showing up twice in Play on while you played on it.
+
+Why: Play on moves the music to one device, and there was no way to have it in every room at once.
+
 ## 2026.12.27 - Changelog matches the current Better Changelogs rules
 
 * Added a link to the release in the header of every version that's still on GitHub.

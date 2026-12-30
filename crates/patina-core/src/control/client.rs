@@ -36,6 +36,8 @@ pub struct Found {
     pub controls: bool,
     /// It lets others play on it.
     pub plays: bool,
+    /// It can do that in step with other devices.
+    pub in_step: bool,
 }
 
 impl Found {
@@ -93,6 +95,7 @@ pub fn discover(wait: Duration, me: Option<&str>) -> Vec<Found> {
                     // One from before 5.1 doesn't say.
                     controls: s.get_property_val_str("control") != Some("0"),
                     plays: s.get_property_val_str("play") == Some("1"),
+                    in_step: s.get_property_val_str("step") == Some("1"),
                 });
             }
             Ok(_) => {}

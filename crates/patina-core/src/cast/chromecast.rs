@@ -11,15 +11,20 @@ use rust_cast::{CastDevice, ChannelMessage};
 
 use super::Target;
 
-const RECEIVER: &str = "receiver-0";
+pub(super) const RECEIVER: &str = "receiver-0";
+
+/// Where `t` is: host and port.
+pub(super) fn address(t: &Target) -> (String, u16) {
+    match t.addr.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.parse().unwrap_or(8009)),
+        None => (t.addr.clone(), 8009),
+    }
+}
 
 /// Connect, start the receiver on the stream, and keep the connection
 /// alive until `stop`. Then close the receiver app.
 pub(super) fn run(t: &Target, url: &str, title: &str, stop: &AtomicBool) -> Result<(), String> {
-    let (host, port) = match t.addr.rsplit_once(':') {
-        Some((h, p)) => (h.to_string(), p.parse().unwrap_or(8009)),
-        None => (t.addr.clone(), 8009),
-    };
+    let (host, port) = address(t);
     let e = |e: rust_cast::errors::Error| e.to_string();
     // Chromecasts present a certificate of Google's own, which no system
     // store trusts.
