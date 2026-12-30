@@ -438,7 +438,7 @@ Now they all play the same thing, and each row says how that device is doing. Yo
 - **The volume** beside each device is how loud it is next to the others. The player's own volume moves all of them.
 - **Pause, skip and seek** work from every room, for every room.
 - **Chromecasts, DLNA speakers and Snapcast** can join, but they say Approximate. They don't tell anybody exactly when their sound comes out, so they're fine in another room and will echo in the same one. Set their delay by ear with Test clicks.
-- **Up to five devices** at once, this one included. Settings, under Output, takes it from 2 to 10. Each room costs this device some CPU and about 1.5 Mbit/s of network, so use a cable or good Wi-Fi if you go high.
+- **Up to five devices** at once, this one included. Settings, under Output, takes it from 2 to 10. It costs little processor: with ten devices, the one sending used 8% of one 2.1 GHz core, and each of the others under 2%. It's the network that counts, at about 1.5 Mbit/s for each device, so use a cable or good Wi-Fi if you go high.
 - **The x** takes a device off the list, here and in Play on. It asks for its code again if you add it back.
 - One EQ, amp stack and leveling goes for all of them, and the sound is 16-bit 48 kHz stereo, so it isn't bit-perfect while Output On is on.
 
