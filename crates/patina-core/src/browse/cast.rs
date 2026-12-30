@@ -8,10 +8,15 @@ use super::play_there;
 use super::settings::Control;
 use crate::cast::{Kind, Target};
 use crate::config;
+use crate::output_on::is_group;
 use crate::player::{Command, PlayState};
 
 /// How long a search of the network takes.
 pub(super) const LOOK: Duration = Duration::from_secs(3);
+
+/// What a search finds: devices, and the addresses of the PatinaPlayers
+/// among them that can't play in step.
+pub(super) type Search = (Vec<Target>, Vec<String>);
 
 /// The sound went to a controller, and comes back when that's gone.
 pub(super) struct Lent {
@@ -61,8 +66,10 @@ impl Browser {
             let players = std::thread::spawn(move || crate::control::discover(LOOK, me.as_deref()));
             let mut all = crate::cast::discover(LOOK);
             let players = players.join().unwrap_or_default();
+            let old = players.iter().filter(|p| p.plays && !p.in_step);
+            let old = old.map(|p| p.addr.clone()).collect();
             all.extend(players.iter().filter(|p| p.plays).map(play_there::target));
-            let _ = tx.send(all);
+            let _ = tx.send((all, old));
         });
         self.cast_job = Some(rx);
         self.cast_generation += 1;
@@ -81,13 +88,15 @@ impl Browser {
         v.extend(self.play_devices());
         let found = self.cast_found.iter();
         v.extend(found.filter(|t| t.kind != Kind::Patina).cloned());
+        let known: Vec<Target> = self.known_others().collect();
         let typed = self
             .config
             .cast
             .snapcast
             .as_deref()
             .and_then(Target::snapcast);
-        for t in typed.into_iter().chain(self.casting()) {
+        let now = self.casting().filter(|t| !is_group(t));
+        for t in known.into_iter().chain(typed).chain(now) {
             if !v.iter().any(|f| f.kind == t.kind && f.addr == t.addr) {
                 v.push(t);
             }
@@ -142,6 +151,10 @@ impl Browser {
             return self.error(format!("{} isn't controlling this player now", t.name));
         }
         self.leave_there();
+        self.end_output_on();
+        if let Some(t) = t.as_ref().filter(|t| t.kind != Kind::Controller) {
+            self.remember_device(t, "", false);
+        }
         self.lapsed = None;
         let was = self.lent.take();
         match &t {
@@ -291,10 +304,11 @@ impl Browser {
             }
         }
         if let Some(rx) = &self.cast_job
-            && let Ok(found) = rx.try_recv()
+            && let Ok((found, old)) = rx.try_recv()
         {
             self.cast_job = None;
             self.cast_found = found;
+            self.together.too_old = old;
             self.cast_generation += 1;
         }
     }

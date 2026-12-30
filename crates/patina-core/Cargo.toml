@@ -19,7 +19,8 @@ static-ffmpeg = ["ffmpeg-next/static"]
 [dependencies]
 # Only decoding, demuxing and filters: no devices, no scaling.
 ffmpeg-next = { version = "9", default-features = false, features = ["codec", "format", "filter"] }
-pipewire = { version = "0.10", optional = true }
+# 0.3.50 has what says how long sound takes to come out.
+pipewire = { version = "0.10", optional = true, features = ["v0_3_50"] }
 alsa = { version = "0.12", optional = true }
 # Device reservation over D-Bus, for the bit-perfect output.
 zbus = "5"
@@ -65,7 +66,7 @@ rust_cast = "0.21"
 mdns-sd = "0.21"
 # The hostname on any system, and waiting for a connection without looking
 # for one over and over. Already here through zbus.
-rustix = { version = "1", features = ["event", "system"] }
+rustix = { version = "1", features = ["event", "system", "time"] }
 # Long lists sent to a remote control. Already here through reqwest.
 flate2 = "1"
 # The visualizer's spectrum. Already here through rubato.

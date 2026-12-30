@@ -75,6 +75,9 @@ impl Browser {
         if let (Some(r), Some(cfg)) = (&self.receiver, &self.moved_to) {
             r.set_output(cfg.clone());
         }
+        if let Some(cfg) = self.moved_to.clone() {
+            self.move_room_here(&cfg);
+        }
     }
 
     /// Look up the devices the output can play to again, for Settings and

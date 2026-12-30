@@ -28,6 +28,7 @@ pub(super) struct RawConfig {
     pub(super) desktop: Option<RawDesktop>,
     pub(super) ipod: Option<RawIpod>,
     pub(super) cast: Option<RawCast>,
+    pub(super) output_on: Option<output_on::RawOutputOn>,
     pub(super) remote: Option<RawRemote>,
     pub(super) network: Option<RawNetwork>,
 }
@@ -44,7 +45,7 @@ pub(super) struct RawNetwork {
 pub(super) struct RawCast {
     pub(super) snapcast: Option<String>,
     #[serde(default)]
-    pub(super) player: Vec<RawPlayer>,
+    pub(super) player: Vec<known_devices::RawDevice>,
 }
 
 #[derive(Deserialize, Default)]

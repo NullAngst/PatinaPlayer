@@ -225,14 +225,6 @@ pub fn set_players(path: &Path, remote: &RemoteConfig) -> Result<bool, ConfigErr
     })
 }
 
-/// Replace the players this one has played on.
-pub fn set_play_devices(path: &Path, players: &[KnownPlayer]) -> Result<bool, ConfigError> {
-    edit(path, |doc| {
-        put_players(table(doc, "cast")?, players);
-        Ok(true)
-    })
-}
-
 fn put_players(t: &mut toml_edit::Table, players: &[KnownPlayer]) {
     let mut arr = toml_edit::ArrayOfTables::new();
     for p in players {

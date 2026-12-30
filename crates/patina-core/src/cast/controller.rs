@@ -21,9 +21,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::{BLOCK, Pcm, RATE, Target, output_device};
-use crate::audio::output::{Output, OutputError};
+use crate::audio::output::{Output, OutputError, heard};
 use crate::audio::render::Renderer;
 use crate::locks::LockExt;
+use crate::output_on::limits;
+use crate::output_on::timeline::{Stamp, Timeline};
 
 /// Bytes in a frame: two channels of 16 bits.
 const FRAME: usize = 4;
@@ -45,6 +47,10 @@ const DECODE: Duration = Duration::from_millis(5);
 const BEHIND: Duration = Duration::from_millis(300);
 /// How often a waiting answer looks whether the server has stopped.
 const STOP_EVERY: Duration = Duration::from_millis(250);
+
+/// Whose the outlet is while it's for several devices at once
+/// ([`crate::output_on`]).
+pub const GROUP: &str = "output-on";
 
 /// Where the sound leaves for a controller. The player's output fills it
 /// and the remote control server empties it.
@@ -77,6 +83,15 @@ struct Now {
     /// it itself.
     gain: f32,
     heard: Option<Heard>,
+    /// It's for several devices, each with a place of its own in it: which
+    /// frame is heard when.
+    group: Option<Timeline>,
+    /// Devices that are still connecting, and how long the first sound
+    /// waits for them.
+    gathering: Option<(usize, Instant)>,
+    /// Something else than the player's music goes out: see
+    /// [`Outlet::borrow_out`].
+    borrowed: bool,
 }
 
 /// How far the controller had played, and how much it had still to play.
@@ -149,6 +164,9 @@ mod mark {
     pub const PAUSED: u8 = 4;
     /// Four bytes with the gain come before the sound.
     pub const GAIN: u8 = 8;
+    /// A [`Stamp`](super::Stamp) comes before the sound. Only for a device
+    /// that said it knows: any other takes it for sound.
+    pub const STAMP: u8 = 0x10;
     /// Whoever sends this knows about marks.
     pub const KNOWN: u8 = 0x80;
 }
@@ -168,6 +186,8 @@ pub struct Piece {
     pub paused: bool,
     /// How loud to play it, and all there is from before.
     pub gain: Option<f32>,
+    /// When it's to be heard, for playing in step with other devices.
+    pub stamp: Option<Stamp>,
     pub pcm: Vec<u8>,
 }
 
@@ -185,10 +205,14 @@ impl Piece {
             (self.cut, mark::CUT),
             (self.paused, mark::PAUSED),
             (self.gain.is_some(), mark::GAIN),
+            (self.stamp.is_some(), mark::STAMP),
             (self.marked, mark::KNOWN),
         ];
         out.push(marks.iter().filter(|m| m.0).fold(0, |all, m| all | m.1));
         out.extend(self.gain.iter().flat_map(|g| g.to_le_bytes()));
+        if let Some(s) = self.stamp {
+            out.extend_from_slice(&s.to_bytes());
+        }
         out.extend_from_slice(&self.pcm);
         out
     }
@@ -209,6 +233,12 @@ impl Piece {
             });
             pcm = rest;
         }
+        let mut stamp = None;
+        if has(mark::STAMP) {
+            let (s, rest) = pcm.split_first_chunk::<{ Stamp::BYTES }>()?;
+            stamp = Some(Stamp::from_bytes(s));
+            pcm = rest;
+        }
         (pcm.len() % FRAME == 0).then(|| Piece {
             start: u64::from_le_bytes(*start),
             rested: has(mark::RESTED),
@@ -216,6 +246,7 @@ impl Piece {
             cut: has(mark::CUT),
             paused: has(mark::PAUSED),
             gain,
+            stamp,
             pcm: pcm.to_vec(),
         })
     }
@@ -226,8 +257,12 @@ impl Outlet {
     pub fn give(&self, to: Option<String>) {
         let mut n = self.now.locked();
         if n.to != to {
+            let group = to.as_deref() == Some(GROUP);
             *n = Now {
                 to,
+                group: group.then(Timeline::default),
+                marks: group,
+                gathering: n.gathering.filter(|_| group),
                 made: n.made,
                 wanted: n.made,
                 rested: n.made,
@@ -262,10 +297,16 @@ impl Outlet {
         let mut start = if (oldest..=n.made).contains(&from) {
             from
         } else {
-            n.made
+            // The others are ahead of what's heard, by a few seconds.
+            let join = heard::now() + limits::JOIN.as_nanos() as i64;
+            let at = n.group.as_ref().and_then(|g| g.frame_at(join));
+            at.map_or(n.made, |at| at.clamp(oldest, n.made))
         };
-        n.marks = ask.marks;
-        if ask.marks {
+        let group = n.group.is_some();
+        if !group {
+            n.marks = ask.marks;
+        }
+        if ask.marks && !group {
             n.heard = Some(Heard {
                 at: start.saturating_sub(ask.left),
                 left: ask.left.min(KEPT as u64),
@@ -307,6 +348,7 @@ impl Outlet {
             cut,
             paused: ask.marks && n.paused,
             gain: ask.marks.then_some(n.gain),
+            stamp: n.group.as_ref().map(Timeline::stamp),
             pcm: n.kept.range(back(start)..back(end)).copied().collect(),
         })
     }
@@ -322,6 +364,10 @@ impl Outlet {
     /// unless whoever plays it says so.
     pub fn behind(&self) -> Duration {
         let n = self.now.locked();
+        if let Some(g) = &n.group {
+            let at = g.frame_at(heard::now()).unwrap_or(n.made);
+            return Duration::from_secs_f64(n.made.saturating_sub(at) as f64 / f64::from(RATE));
+        }
         let Some(h) = n.heard else {
             return Duration::ZERO;
         };
@@ -338,22 +384,40 @@ impl Outlet {
     /// What was made up to now isn't worth playing any more.
     pub(crate) fn cut(&self) {
         let mut n = self.now.locked();
-        if !n.marks {
+        if !n.marks || n.borrowed {
             return;
         }
+        Self::cut_now(&mut n);
+        self.turn.notify_all();
+    }
+
+    fn cut_now(n: &mut Now) {
         // One frame that never was, so that whoever has everything up to
         // here finds out too.
         n.made += 1;
         n.cut = n.made;
         n.kept.clear();
-        self.turn.notify_all();
+        if let Some(g) = &mut n.group {
+            g.cut();
+        }
     }
 
     /// How it is with this player now.
     fn say(&self, paused: bool, gain: f64) {
         let mut n = self.now.locked();
         n.gain = gain as f32;
+        if n.borrowed {
+            return;
+        }
         if n.paused != paused {
+            let made = n.made;
+            if let Some(g) = &mut n.group {
+                if paused {
+                    g.pause(made, heard::now());
+                } else {
+                    g.resume(heard::now());
+                }
+            }
             if paused {
                 // The clock stops for what's heard, too.
                 n.heard = n.heard.map(|h| {
@@ -378,13 +442,30 @@ impl Outlet {
         if n.made >= n.wanted {
             n = self.wait(n, LOOK);
         }
+        if n.borrowed {
+            return false;
+        }
+        if let Some((left, until)) = n.gathering {
+            if left > 0 && Instant::now() < until {
+                return false;
+            }
+            n.gathering = None;
+        }
         n.made < n.wanted
     }
 
     fn put(&self, pcm: &[u8]) {
-        let mut n = self.now.locked();
-        if n.to.is_none() {
+        let n = self.now.locked();
+        if n.to.is_none() || n.borrowed {
             return;
+        }
+        self.add(n, pcm);
+    }
+
+    fn add(&self, mut n: MutexGuard<'_, Now>, pcm: &[u8]) {
+        let made = n.made;
+        if let Some(g) = &mut n.group {
+            g.coming(made, heard::now());
         }
         n.kept.extend(pcm);
         n.made += (pcm.len() / FRAME) as u64;
@@ -394,6 +475,68 @@ impl Outlet {
         if n.made >= n.wanted {
             self.turn.notify_all();
         }
+    }
+
+    // ----- For several devices -----
+
+    /// Hold the first sound until `devices` more are connected, each of
+    /// which says so with [`Self::gathered`]. Not for long, though. Said
+    /// before the player gets round to playing on them.
+    pub(crate) fn gather(&self, devices: usize) {
+        let mut n = self.now.locked();
+        n.gathering = Some((devices, Instant::now() + limits::GATHER));
+    }
+
+    /// Have sound made up to `frame`, or as far as that's allowed.
+    pub(crate) fn want(&self, frame: u64) {
+        let mut n = self.now.locked();
+        let most = n.made + limits::LAG_MAX.as_secs() * u64::from(RATE);
+        if n.group.is_some() && n.wanted < frame.min(most) {
+            n.wanted = frame.min(most);
+            self.turn.notify_all();
+        }
+    }
+
+    /// One of them is there, or won't be.
+    pub(crate) fn gathered(&self) {
+        if let Some((left, _)) = &mut self.now.locked().gathering {
+            *left = left.saturating_sub(1);
+        }
+    }
+
+    /// The frame heard at `t`, on this device's clock, and how far there
+    /// are frames. None while nothing is.
+    pub(crate) fn frame_at(&self, t: i64) -> Option<(u64, u64)> {
+        let n = self.now.locked();
+        Some((n.group.as_ref()?.frame_at(t)?, n.made))
+    }
+
+    /// Send something of one's own to all of them, by [`Self::lend_in`],
+    /// instead of the player's music, as loud as `gain`. Or give it back.
+    pub(crate) fn borrow_out(&self, on: bool, gain: f64) {
+        let mut n = self.now.locked();
+        if n.group.is_none() || n.borrowed == on {
+            return;
+        }
+        Self::cut_now(&mut n);
+        n.borrowed = on;
+        if on {
+            // A player that's stopped hasn't said how loud it is.
+            n.gain = gain as f32;
+        }
+        // Back with the player, which says how it is.
+        n.paused = !on;
+        self.turn.notify_all();
+    }
+
+    /// The next stretch of that, if any more is wanted yet. False if not.
+    pub(crate) fn lend_in(&self, pcm: &[u8]) -> bool {
+        let n = self.now.locked();
+        if !n.borrowed || n.made >= n.wanted {
+            return false;
+        }
+        self.add(n, pcm);
+        true
     }
 
     /// Nothing to play for now.
@@ -435,7 +578,9 @@ impl ControllerOutput {
                     // out, or they'd come as late as what's kept ready.
                     let marks = outlet.marks();
                     renderer.set_plain(marks);
-                    outlet.say(!renderer.is_on(), renderer.gain());
+                    // The end of the queue isn't a pause: it plays out.
+                    let paused = !renderer.is_on() && !renderer.is_done();
+                    outlet.say(paused, renderer.gain());
                     let urgent = renderer.is_urgent();
                     if !urgent && !outlet.wanted() {
                         continue;

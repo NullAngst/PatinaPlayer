@@ -10,7 +10,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -18,10 +18,14 @@ use std::time::{Duration, Instant};
 use super::UNREACHED;
 use super::client::Client;
 use super::play_here::{ENDED, Press, Song, Told, Took};
+use crate::audio::AtomicF64;
+use crate::audio::output::heard;
 use crate::cast::Target;
-use crate::cast::controller::{Ask, Outlet, Piece};
+use crate::cast::controller::{Ask, GROUP, Outlet, Piece};
 use crate::http_server::percent_encode;
 use crate::locks::LockExt;
+use crate::output_on::clock::{self, Clock};
+use crate::output_on::limits;
 use crate::player::{Command, PlayState, Player};
 
 /// How often it says what's playing.
@@ -59,6 +63,44 @@ enum No {
     Never(String),
 }
 
+/// What it takes for a device to play in step with others.
+#[derive(Debug)]
+pub struct Step {
+    clock: Mutex<Clock>,
+    /// How much later than the others it plays, in nanoseconds: whatever
+    /// is behind it may take its time with the sound, or not.
+    pub delay: AtomicI64,
+    /// How loud it is, next to the others.
+    pub gain: AtomicF64,
+    /// What it said last of how late it is, in microseconds.
+    pub off: Mutex<Option<i32>>,
+    /// It can't say.
+    pub guessed: AtomicBool,
+}
+
+impl Step {
+    pub fn new(delay_ns: i64, gain: f64) -> Self {
+        Self {
+            clock: Mutex::default(),
+            delay: AtomicI64::new(delay_ns),
+            gain: AtomicF64::new(gain),
+            off: Mutex::default(),
+            guessed: AtomicBool::new(false),
+        }
+    }
+
+    /// `piece` as that device is to have it: with times on its clock. None
+    /// while what that says isn't known.
+    fn fit(&self, mut piece: Piece) -> Option<Piece> {
+        let delay = self.delay.load(Ordering::Relaxed);
+        if let Some(line) = piece.stamp.as_mut().and_then(|s| s.line.as_mut()) {
+            line.due = self.clock.locked().there(line.due)? + delay;
+        }
+        piece.gain = piece.gain.map(|g| g * self.gain.load() as f32);
+        Some(piece)
+    }
+}
+
 /// This player's sound going to another device, until it's dropped.
 pub struct PlayThere {
     target: Target,
@@ -73,6 +115,8 @@ struct Way {
     target: Target,
     stop: Arc<AtomicBool>,
     why: Arc<Mutex<Option<String>>>,
+    /// It plays in step with others.
+    step: Option<Arc<Step>>,
     /// When either thread last got through.
     well: Mutex<Instant>,
     /// When it last started over there. Both threads hear that it has to,
@@ -93,6 +137,15 @@ impl PlayThere {
     /// Send what `player` plays to `target`, by way of `client`, which has
     /// [`start`]ed.
     pub fn new(client: Client, player: &Player, target: Target) -> Self {
+        Self::with(client, player, target, None)
+    }
+
+    /// The same as one of several devices that play in step.
+    pub fn in_step(client: Client, player: &Player, target: Target, step: Arc<Step>) -> Self {
+        Self::with(client, player, target, Some(step))
+    }
+
+    fn with(client: Client, player: &Player, target: Target, step: Option<Arc<Step>>) -> Self {
         let there = Self {
             target: target.clone(),
             stop: Arc::default(),
@@ -105,13 +158,18 @@ impl PlayThere {
             target,
             stop: there.stop.clone(),
             why: there.why.clone(),
+            step,
             well: Mutex::new(Instant::now()),
             started: Mutex::default(),
         });
-        let telling = way.clone();
+        let (telling, checking) = (way.clone(), way.clone());
         let threads = [
             spawn("patina-play-there", move || way.send()),
             spawn("patina-play-tell", move || telling.tell()),
+            match checking.step.clone() {
+                Some(step) => spawn("patina-play-clock", move || checking.check(&step)),
+                None => spawn("patina-play-clock", || ()),
+            },
         ];
         if let Some(e) = threads.into_iter().find_map(Result::err) {
             *there.why.locked() = Some(e.to_string());
@@ -193,13 +251,28 @@ impl Way {
     fn send(&self) {
         let (mut from, mut frames) = (0, 1);
         let mut ask = Ask::default();
+        let mut who = self.target.addr.as_str();
+        if self.step.is_some() {
+            // Wherever the others are.
+            (who, from) = (GROUP, u64::MAX);
+            ask.marks = true;
+        }
         while !self.stopped() {
-            let who = &self.target.addr;
             let Some(piece) = self.outlet.take(who, from, frames, ask, &self.stop) else {
                 // The player hasn't got round to it yet, or it plays
                 // elsewhere now, and this is about to be dropped.
                 std::thread::sleep(AGAIN / 10);
                 continue;
+            };
+            let piece = match &self.step {
+                None => piece,
+                Some(step) => match step.fit(piece) {
+                    Some(piece) => piece,
+                    None => {
+                        std::thread::sleep(AGAIN / 20);
+                        continue;
+                    }
+                },
             };
             let Some(took) = self.keep_at(|| send_piece(&self.client, &piece)) else {
                 return;
@@ -214,7 +287,37 @@ impl Way {
                     left: took.left,
                 };
             }
+            if let Some(step) = &self.step {
+                *step.off.locked() = took.off_us;
+                step.guessed.store(took.guessed, Ordering::Relaxed);
+            }
             self.pressed(took.presses);
+        }
+    }
+
+    /// What time it is there, over and over.
+    fn check(&self, step: &Step) {
+        let mut n = 0;
+        while !self.stopped() {
+            let asked = heard::now();
+            let told = post(&self.client, "/api/play/clock", &[], ANSWER);
+            let back = heard::now();
+            match told.and_then(|t| read::<clock::Told>(&t)) {
+                Ok(told) => step.clock.locked().checked(asked, &told, back),
+                Err(No::Never(why)) => return self.give_up(why),
+                // The others find out too, and do something about it.
+                Err(_) => {}
+            }
+            n += 1;
+            let wait = if n < limits::CHECK_FIRST {
+                limits::CHECK_SOON
+            } else {
+                limits::CHECK_EVERY
+            };
+            let until = Instant::now() + wait;
+            while Instant::now() < until && !self.stopped() {
+                std::thread::sleep(wait.min(AGAIN / 10));
+            }
         }
     }
 

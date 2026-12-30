@@ -10,7 +10,7 @@ use crate::locks::LockExt;
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{IpAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,10 @@ const MAX_LISTENERS: usize = 16;
 /// they play it, but one device doesn't get to take every place.
 const PER_ADDRESS: usize = 4;
 
+/// Nobody has listened yet, or somebody is about to begin.
+const NOBODY: u64 = u64::MAX;
+const NEW: u64 = u64::MAX - 1;
+
 /// A block of the stream, shared by every listener.
 type Block = Arc<[u8]>;
 /// Who's listening.
@@ -38,6 +42,10 @@ pub(super) struct Broadcast {
     clients: Listeners,
     /// When a block last had someone to go to. None before the first.
     heard: Mutex<Option<Instant>>,
+    /// Frames sent so far, and how many of them there had been when
+    /// somebody last began to listen: the stream begins there for them.
+    sent: AtomicU64,
+    joined: Arc<AtomicU64>,
     /// Until it's closed.
     serving: Mutex<Option<Serving>>,
 }
@@ -52,7 +60,8 @@ impl Broadcast {
         let listener = TcpListener::bind("0.0.0.0:0")?;
         let port = listener.local_addr()?.port();
         let clients: Listeners = Arc::default();
-        let (c2, s2) = (clients.clone(), stop.clone());
+        let joined = Arc::new(AtomicU64::new(NOBODY));
+        let (c2, s2, j2) = (clients.clone(), stop.clone(), joined.clone());
         let places = Places::default();
         let serving = http_server::serve(
             listener,
@@ -65,7 +74,7 @@ impl Broadcast {
                     return;
                 };
                 log::info!("cast: {ip} connected for the stream");
-                serve(sock, &p2, &c2, &s2);
+                serve(sock, &p2, &c2, &j2, &s2);
             },
         )?;
         let serving = Mutex::new(Some(serving));
@@ -73,6 +82,8 @@ impl Broadcast {
         let b = Broadcast {
             clients,
             heard,
+            sent: AtomicU64::new(0),
+            joined,
             serving,
         };
         Ok((b, port, path))
@@ -83,6 +94,9 @@ impl Broadcast {
     pub(super) fn send(&self, pcm: &[u8]) {
         let block: Block = Arc::from(pcm);
         let mut clients = self.clients.locked();
+        let sent = self.sent.fetch_add(pcm.len() as u64 / 4, Ordering::Relaxed);
+        // Whoever came since the last block starts with this one.
+        let _ = (self.joined).compare_exchange(NEW, sent, Ordering::Relaxed, Ordering::Relaxed);
         clients.retain(|c| {
             !matches!(
                 c.try_send(block.clone()),
@@ -92,6 +106,13 @@ impl Broadcast {
         if !clients.is_empty() {
             *self.heard.locked() = Some(Instant::now());
         }
+    }
+
+    /// Frames sent since the one who came last began to listen.
+    pub(super) fn into_it(&self) -> Option<u64> {
+        let from = self.joined.load(Ordering::Relaxed);
+        let sent = self.sent.load(Ordering::Relaxed);
+        (from < NEW).then(|| sent.saturating_sub(from))
     }
 
     /// How long nobody has been listening, once someone has.
@@ -168,7 +189,13 @@ pub(super) fn wav_header() -> [u8; 44] {
     h
 }
 
-fn serve(mut sock: TcpStream, path: &str, clients: &Mutex<Vec<Sender<Block>>>, stop: &AtomicBool) {
+fn serve(
+    mut sock: TcpStream,
+    path: &str,
+    clients: &Mutex<Vec<Sender<Block>>>,
+    joined: &AtomicU64,
+    stop: &AtomicBool,
+) {
     let Some(req) = http_server::read_request(&sock, 0) else {
         return;
     };
@@ -195,7 +222,11 @@ fn serve(mut sock: TcpStream, path: &str, clients: &Mutex<Vec<Sender<Block>>>, s
         return;
     }
     let (tx, rx): (Sender<Block>, Receiver<Block>) = bounded(BACKLOG);
-    clients.locked().push(tx);
+    {
+        let mut all = clients.locked();
+        joined.store(NEW, Ordering::Relaxed);
+        all.push(tx);
+    }
     while !stop.load(Ordering::Relaxed) {
         match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(b) => {

@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use alsa::pcm::{Access, Format, HwParams, PCM};
 use alsa::{Direction, ValueOr};
 
+use super::heard;
 use super::tail::Tail;
 use super::{Dither, Output, OutputConfig, OutputError, SampleFormat, to_f32, to_int};
 use crate::audio::render::Renderer;
@@ -137,6 +138,11 @@ impl AlsaOutput {
                         }
                     };
                     tail.sent(&renderer);
+                    // Asked right after the write: what's in the device is
+                    // everything up to here.
+                    if let Ok(left) = pcm.delay() {
+                        renderer.heard(heard::now() + heard::ns(left as f64, sf.rate));
+                    }
                     if let Err(e) = res {
                         // Underruns land here as EPIPE; recover and carry on.
                         if let Err(e2) = pcm.try_recover(e, true) {

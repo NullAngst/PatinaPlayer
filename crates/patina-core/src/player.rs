@@ -1558,7 +1558,13 @@ impl Core {
                 }
             }
             Command::SetCast(target) => {
-                if self.cfg.output.cast != target {
+                let group = |t: &Option<crate::cast::Target>| {
+                    t.as_ref().is_some_and(crate::output_on::is_group)
+                };
+                if group(&self.cfg.output.cast) && group(&target) {
+                    // One room more or less: the others play on.
+                    self.cfg.output.cast = target;
+                } else if self.cfg.output.cast != target {
                     // The old one is forgotten below.
                     let pos = self.heard_position();
                     self.cfg.output.cast = target;

@@ -19,8 +19,8 @@ pub struct CastConfig {
     /// A snapserver typed in, "host" or "host:port". Ones that announce
     /// themselves on the network are found without it.
     pub snapcast: Option<String>,
-    /// The PatinaPlayers this one has played on, the last one first.
-    pub players: Vec<KnownPlayer>,
+    /// The devices this one has played on, the last one first.
+    pub players: Vec<KnownDevice>,
 }
 
 /// Remote control, both ways: other players controlling this one, and

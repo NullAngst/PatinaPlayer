@@ -29,6 +29,7 @@
 pub mod chromecast;
 pub mod controller;
 pub mod dlna;
+pub(crate) mod ear;
 mod snap_link;
 pub mod snapcast;
 mod stream;
@@ -259,7 +260,10 @@ enum Sink {
 static SESSION: Mutex<Option<Arc<Session>>> = Mutex::new(None);
 
 impl Session {
-    fn start(target: &Target, title: &str) -> Result<Arc<Session>, String> {
+    /// Connect to `target`. The one connection the player's output uses is
+    /// kept by [`session_for`]; anyone else keeps their own, and
+    /// [`Self::end`]s it.
+    pub(crate) fn start(target: &Target, title: &str) -> Result<Arc<Session>, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
         let host = target.host();
@@ -350,7 +354,7 @@ impl Session {
     }
 
     /// 16-bit little-endian stereo frames, as they're due.
-    fn push(&self, pcm: &[u8]) {
+    pub(crate) fn push(&self, pcm: &[u8]) {
         *self.last.locked() = Instant::now();
         match &self.sink {
             Sink::Http(b) => b.send(pcm),
@@ -360,7 +364,7 @@ impl Session {
 
     /// Whether what's pushed goes anywhere. A device that fetches the
     /// stream buffers it from the start, so that's always.
-    fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         match &self.sink {
             Sink::Http(_) => true,
             Sink::Snap(l) => l.up(),
@@ -393,11 +397,20 @@ impl Session {
         }
     }
 
-    fn error(&self) -> Option<String> {
+    pub(crate) fn error(&self) -> Option<String> {
         self.error.locked().clone()
     }
 
-    fn end(&self) {
+    /// Frames sent since the device began to listen. None if it hasn't, or
+    /// there's no telling.
+    pub(crate) fn into_it(&self) -> Option<u64> {
+        match &self.sink {
+            Sink::Http(b) => b.into_it(),
+            Sink::Snap(_) => None,
+        }
+    }
+
+    pub(crate) fn end(&self) {
         self.stop.store(true, Ordering::Relaxed);
         match &self.sink {
             Sink::Snap(l) => l.close(),

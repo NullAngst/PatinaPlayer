@@ -18,13 +18,14 @@ use std::time::{Duration, Instant};
 
 use ndk::audio::{
     AudioCallbackResult, AudioContentType, AudioDirection, AudioFormat, AudioPerformanceMode,
-    AudioSharingMode, AudioStream, AudioStreamBuilder, AudioStreamState, AudioUsage,
+    AudioSharingMode, AudioStream, AudioStreamBuilder, AudioStreamState, AudioUsage, Clockid,
 };
 
 use super::exclusive::{
     ExclusiveInfo, HwDevice, Refused, Sample, candidates, describe, encode, find_saved,
     find_saved_dac,
 };
+use super::heard;
 use super::tail::Tail;
 use super::{OutDevice, Output, OutputConfig, OutputError};
 use crate::audio::render::Renderer;
@@ -141,7 +142,7 @@ impl AAudioOutput {
             b = b.device_id(id);
         }
         let b = b
-            .data_callback(Box::new(move |_s, data: *mut c_void, frames: i32| {
+            .data_callback(Box::new(move |s, data: *mut c_void, frames: i32| {
                 let n = frames.max(0) as usize * ch;
                 // SAFETY: AAudio hands a buffer of `frames` frames in the
                 // stream's format, float here.
@@ -160,6 +161,13 @@ impl AAudioOutput {
                         out[done..].fill(0.0);
                         break;
                     }
+                }
+                // Which frame came out when. There's no saying until the
+                // first few have.
+                if let Ok(t) = s.timestamp(Clockid::Monotonic) {
+                    let ahead = s.frames_written() + i64::from(frames) - t.frame_position;
+                    let at = heard::from_monotonic(t.time_nanoseconds);
+                    renderer.heard(at + heard::ns(ahead as f64, sf.rate));
                 }
                 AudioCallbackResult::Continue
             }))

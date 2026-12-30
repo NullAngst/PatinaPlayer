@@ -15,6 +15,7 @@ use std::time::Instant;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use super::super::output_on::OutputOnState;
 use super::super::settings::{Control, Key, MINI_PLAYER};
 use super::super::{Level, SettingsInfo, Startup, next_rev};
 use super::answer::{marked, runs};
@@ -51,6 +52,8 @@ pub struct Far {
     play_devices: Vec<Target>,
     locked: Vec<String>,
     guest: Option<String>,
+    known: Vec<String>,
+    output_on: OutputOnState,
     /// It just started answering, here or at its end.
     pub(super) arrived: bool,
     /// Answers to questions, until something changes over there.
@@ -120,6 +123,8 @@ impl Browser {
             play_devices: Vec::new(),
             locked: Vec::new(),
             guest: None,
+            known: Vec::new(),
+            output_on: OutputOnState::default(),
             arrived: false,
             answers: RefCell::default(),
             side: Side::default(),
@@ -298,6 +303,14 @@ impl Browser {
 
     pub(in crate::browse) fn far_guest(&self) -> Option<Option<String>> {
         self.far.as_ref().map(|f| f.guest.clone())
+    }
+
+    pub(in crate::browse) fn far_known_addrs(&self) -> Option<Vec<String>> {
+        self.far.as_ref().map(|f| f.known.clone())
+    }
+
+    pub(in crate::browse) fn far_output_on(&self) -> Option<OutputOnState> {
+        self.far.as_ref().map(|f| f.output_on.clone())
     }
 
     pub(in crate::browse) fn far_dlna(&mut self) -> Option<Vec<Found>> {
@@ -536,6 +549,8 @@ impl Browser {
         f.locked = m.cast.locked;
         f.play_devices = m.cast.players;
         f.guest = m.cast.guest;
+        f.known = m.cast.known;
+        f.output_on = m.cast.output_on;
         *f.answers.borrow_mut() = m
             .facts
             .into_iter()

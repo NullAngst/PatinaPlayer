@@ -81,6 +81,9 @@ pub struct Shared {
     /// Frames pulled out of the ring, played or discarded. Never resets,
     /// so track positions can be computed against it across rings.
     pub consumed_frames: AtomicU64,
+    /// When the next frame out of the ring is heard. The output only ever
+    /// `try_lock`s it.
+    pub heard: std::sync::Mutex<Option<output::heard::Heard>>,
     /// Bumped by the decoder to ask the renderer to throw away whatever
     /// is in the ring. The renderer copies it into `flush_ack` when done.
     pub flush_req: AtomicU64,
@@ -148,6 +151,7 @@ impl Default for Shared {
             fade_ms: AtomicU32::new(100),
             silent: AtomicBool::new(true),
             consumed_frames: AtomicU64::new(0),
+            heard: std::sync::Mutex::default(),
             flush_req: AtomicU64::new(0),
             flush_ack: AtomicU64::new(0),
             end_of_queue: AtomicBool::new(false),

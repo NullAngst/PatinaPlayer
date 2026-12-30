@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::Output;
+use super::{Output, heard};
 use crate::audio::render::Renderer;
 
 pub type Capture = Arc<Mutex<Vec<f64>>>;
@@ -21,6 +21,15 @@ pub struct NullOutput {
 }
 
 const BLOCK: usize = 1024;
+
+/// Nanoseconds from now until `t`.
+fn until(t: Instant) -> i64 {
+    let now = Instant::now();
+    match t.checked_duration_since(now) {
+        Some(left) => left.as_nanos() as i64,
+        None => -((now - t).as_nanos() as i64),
+    }
+}
 
 impl NullOutput {
     pub fn start(mut renderer: Renderer, capture: Option<Capture>) -> Self {
@@ -45,6 +54,7 @@ impl NullOutput {
                         }
                         None => {
                             next += block_time;
+                            renderer.heard(heard::now() + until(next));
                             let now = Instant::now();
                             if next > now {
                                 std::thread::sleep(next - now);

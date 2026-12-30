@@ -7,8 +7,8 @@ use super::*;
 
 impl Config {
     fn has_codes(&self) -> bool {
-        let known = self.remote.players.iter().chain(&self.cast.players);
-        let theirs = known.map(|p| &p.code);
+        let controlled = self.remote.players.iter().map(|p| &p.code);
+        let theirs = controlled.chain(self.cast.players.iter().map(|d| &d.code));
         theirs.chain([&self.remote.code]).any(|c| !c.is_empty())
     }
 }

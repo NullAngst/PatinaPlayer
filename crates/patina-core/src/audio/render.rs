@@ -16,6 +16,7 @@ use std::sync::atomic::Ordering;
 
 use rtrb::Consumer;
 
+use super::output::heard::Heard;
 use super::{SharedRef, StreamFormat};
 use crate::cast::controller::Outlet;
 use crate::dsp::EqRt;
@@ -147,6 +148,22 @@ impl Renderer {
         let ready = self.ring.slots() / self.format.channels as usize;
         ready >= frames + self.limiter.lookahead()
             || self.shared.end_of_queue.load(Ordering::Acquire)
+    }
+
+    /// The output says when the frame after the last block is heard, as
+    /// [`now`](super::output::heard::now) tells it.
+    pub fn heard(&self, at: i64) {
+        if let Some(mut h) = self.shared.heard.try_locked() {
+            *h = Some(Heard {
+                frame: self.shared.consumed_frames.load(Ordering::Relaxed),
+                at,
+            });
+        }
+    }
+
+    /// This was the last there is, and all of it went out.
+    pub fn is_done(&self) -> bool {
+        self.shared.end_of_queue.load(Ordering::Acquire) && self.ring.slots() == 0
     }
 
     /// Where the sound leaves for a player controlling this one.

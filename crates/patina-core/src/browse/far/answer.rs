@@ -396,6 +396,8 @@ impl Browser {
                 locked: self.locked_devices(),
                 players: self.play_devices(),
                 guest: self.guest_name(),
+                known: self.known_addrs(),
+                output_on: self.output_on(),
             },
             plex: (self.plex_generation(), self.plex_sign_in_state().cloned()),
             facts,

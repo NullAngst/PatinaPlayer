@@ -51,6 +51,7 @@ impl Browser {
                 here: now.is_some() || self.players_looking(),
                 controls: true,
                 plays: now.is_some_and(|f| f.plays),
+                in_step: now.is_some_and(|f| f.in_step),
             }
         });
         before.chain(found.iter().filter(new).cloned()).collect()
