@@ -64,6 +64,7 @@ It has a second look, Minimal, for when all of that is too much: one color from 
 - Fix [tags and covers](#covers-pictures-and-tags) for a song or a whole album.
 - Shape the sound with an [EQ, volume leveling and old hardware](#the-sound-chain).
 - Play on [your TV, a server, or another PatinaPlayer](#play-on-a-device).
+- Play on [several of them at once](#output-on), in sync, with this device still one of them.
 - Play on [Chromecasts, network speakers and Snapcast rooms](#other-devices).
 - Be a [remote control](#remote-control) for the player on another device.
 - Work with [Android Auto](#on-android), media keys and your desktop's media controls.
@@ -103,7 +104,7 @@ Download `PatinaPlayer-<version>-x86_64.AppImage` from Releases.
 
 1. Make it executable: `chmod +x PatinaPlayer-*-x86_64.AppImage`
 2. Run it: `./PatinaPlayer-*-x86_64.AppImage`
-3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.3.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
+3. For the terminal app, run it with `--tui`, or symlink it as `patinaplayer-tui` somewhere on your PATH, like `ln -s ~/Applications/PatinaPlayer-5.4.0-x86_64.AppImage ~/.local/bin/patinaplayer-tui`.
 4. For a menu entry, turn on Settings, Desktop, "In the app menu". It follows the AppImage you last started, so a new version takes over once you've run it. On Wayland it's also what gives the window its own icon: without a menu entry Plasma shows a yellow W there. Gear Lever or AppImageLauncher work too, or whichever AppImage manager you like: the desktop file and icon are inside, and they can update it from the `.zsync` file on the release.
 
 IT NEEDS GLIBC 2.39 OR NEWER, since it's built on Ubuntu 24.04. Kubuntu 24.04, Fedora 40, Debian 13 and later are fine. Older systems get a glibc error and nothing else.
@@ -416,10 +417,32 @@ Now your music plays there. Pick This device in the same list to bring it back.
 - A few seconds of sound are kept ready on the other device, so Wi-Fi can drop out for a moment without you hearing it. A pause, a skip and the volume are still heard almost at once. A change to the EQ takes those few seconds to get there.
 - What the other device was playing itself pauses, and one device at a time can play on it. Playing something there, or **Stop ... playing here** behind its remote button, takes it back: your music pauses, and is on your own speakers again.
 - The code is the one for remote control too. Letting others play here doesn't let them control it: that's a switch of its own. With both switches on, the one code opens both.
-- A device that's gone for good can be taken out by hand: its code is under `[[cast.player]]` in `config.toml`.
+- The x beside a device in the list forgets it, along with its code (`x` in the terminal app). Undo brings it back for ten seconds. It's gone from Output On too, since both show the same list.
 - The sound goes over encrypted, after your EQ, amp stack and leveling, as 16-bit 48 kHz stereo. For bit-perfect, play on the device itself or [control it](#remote-control).
 
 **Play on a device or control a device?** Play on a device is for the music that's here. Control a device is for the music that's over there: you see its library, and it keeps playing when you close your app.
+
+### Output On
+
+The same music in several rooms at once, in sync. The device you're at can be one of them, so your PC keeps playing while the movie room and the bedroom join in.
+
+1. Make sure every device runs PatinaPlayer 5.4 or newer and has Let others play here on, as in [Play on a device](#play-on-a-device). That goes for the TV app and the Docker version too.
+2. Press the Output On button, beside the one for Play on. In Record Wall it's in Other devices, and in the terminal app it's Ctrl+G.
+3. Check the devices you want. A new one asks for its code or PIN once. If one isn't on the list, press Add by address.
+4. Turn the switch on.
+
+Now they all play the same thing, and each row says how that device is doing. You can check and uncheck devices while the music plays, and the others don't stop for it.
+
+- **In sync** means that a PatinaPlayer is within a few milliseconds of where it should be. Each one times its own sound card, and speeds up or slows down by no more than 0.05% to stay there, since no two sound cards run at quite the same speed.
+- **A speaker can still be late by itself.** A TV, a soundbar or a Bluetooth speaker adds a delay that no app can see. Press Test clicks, stand between two rooms, and move the delay behind the three dots until you hear one click. It's remembered for each device.
+- **The volume** beside each device is how loud it is next to the others. The player's own volume moves all of them.
+- **Pause, skip and seek** work from every room, for every room.
+- **Chromecasts, DLNA speakers and Snapcast** can join, but they say Approximate. They don't tell anybody exactly when their sound comes out, so they're fine in another room and will echo in the same one. Set their delay by ear with Test clicks.
+- **Up to five devices** at once, this one included. Settings, under Output, takes it from 2 to 10. Each room costs this device some CPU and about 1.5 Mbit/s of network, so use a cable or good Wi-Fi if you go high.
+- **The x** takes a device off the list, here and in Play on. It asks for its code again if you add it back.
+- One EQ, amp stack and leveling goes for all of them, and the sound is 16-bit 48 kHz stereo, so it isn't bit-perfect while Output On is on.
+
+**Play on a device or Output On?** Play on a device moves the music to one other device, and this one goes quiet. Output On plays it on everything that's checked.
 
 ### Other devices
 
@@ -535,6 +558,7 @@ HEADS UP IF YOU'VE USED THE TERMINAL APP BEFORE: Space in a list now picks the r
 | < / > | Import a playlist file or a smart playlist file / export the selection or view as M3U8 |
 | } | Export the selected or open smart playlist's rules, to import elsewhere |
 | Ctrl+T | Play on a device: another PatinaPlayer, a TV, a Chromecast, a DLNA renderer, a Snapcast server, or the player controlling this one |
+| Ctrl+G | Output On: play on several devices at once. Space checks one, `o` turns it on or off, `-` and `+` are its volume, `h` and `l` its delay, `c` the test clicks and `x` forgets it |
 | Ctrl+R / Ctrl+X | Control a device: another player, whose app takes over this screen / exit remote control |
 | Ctrl+Z | Undo: put back what was just deleted or taken out (for 10 seconds) |
 | : | Command palette: find any command by name and run it |
@@ -634,10 +658,20 @@ display = "auto"         # auto (Wayland when there is one) or x11; read at star
 
 [cast]
 snapcast = ""            # a snapserver that doesn't announce itself: "host" or "host:port"
-# [[cast.player]]        # the players this one has played on; the app keeps this list
+# [[cast.player]]        # the devices this one has played on, for Play on and Output On; the app keeps this list
 # name = "Living room TV"
 # addr = "192.168.1.6:7373"
 # code = "12345678"
+# kind = "patina"        # patina, chromecast, dlna or snapcast
+# checked = true         # one of Output On's devices
+# volume = 100           # next to the others, 0 to 100
+# delay_ms = 0           # above 0 it plays later than the others, below 0 sooner
+
+[output_on]
+max_devices = 5          # how many play at once at most, this one included: 2 to 10
+here = true              # this device is one of them
+here_volume = 100
+here_delay_ms = 0
 
 [remote]
 enabled = false          # let other players on the network control this one
@@ -760,6 +794,8 @@ On Android all of it lives in the app's private storage.
 - Playing on a Chromecast or a DLNA renderer runs a few seconds behind: they buffer before they play, so pause, skip and the volume take that long to be heard, and the position shown runs ahead of what you hear. Snapcast is as late as its own buffer, a second by default. Another PatinaPlayer, one controlling this one included, hears a pause, a skip and the volume within half a second or so, but the EQ up to four seconds later. The app's player keeps time, so a song that ends here moves on there too. A Chromecast shows "PatinaPlayer" rather than the song. Some DLNA renderers don't play a live WAV stream at all.
 - The TV app and the Docker version are new in 5.1.0. The TV app has run on a computer, not yet on a real TV box, and the Docker version hasn't been tried with a real sound card yet.
 - Playing on another PatinaPlayer sends 16-bit 48 kHz stereo, whatever the file is, so it's never bit-perfect.
+- Output On has been measured with two players on one computer through PipeWire, where they stayed within 0.1 ms of what was set. It hasn't been measured across a real house yet, or on ALSA and Android sound cards, Chromecasts, DLNA speakers and Snapcast.
+- With Output On, a Chromecast or a DLNA speaker is muted for the second or two it takes to line up. If the app is killed right then, it can stay muted until you turn it back up.
 - With remote control on, whoever has the code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music, and no other files unless it adds a folder. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
 - Crossfeed is a simple bs2b-style crossfeed, not a measured head model. Width, balance and crossfeed only touch stereo; anything with more channels passes through untouched.
 

@@ -44,11 +44,13 @@ impl State {
                 .iter()
                 .enumerate()
                 .map(|(i, (_, l))| {
-                    ss(if i == *index && self.snap.cast.is_none() {
-                        format!("{l}   (current)")
-                    } else {
-                        l.clone()
-                    })
+                    ss(
+                        if i == *index && (self.snap.cast.is_none() || self.b.is_room_here()) {
+                            format!("{l}   (current)")
+                        } else {
+                            l.clone()
+                        },
+                    )
                 })
                 .chain(std::iter::once(ss(
                     "Another device: PatinaPlayer, Chromecast, DLNA…",

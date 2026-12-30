@@ -106,6 +106,7 @@ impl Room {
             Sync::In(us) => RoomState::InSync(us),
             Sync::CatchingUp => RoomState::CatchingUp,
             Sync::Unknown => RoomState::Approximate,
+            Sync::Lost => RoomState::Connecting,
         };
         match &self.way {
             Way::Calling(_) => RoomState::Connecting,

@@ -470,6 +470,32 @@ pub fn install(
     });
     on!(on_sleep_act, |s, u, a| s.sleep_act(&u, a.as_str()));
     on!(on_dlg_pick, |s, u, i| s.dlg_pick(&u, i as usize));
+    // Output On's panel and its buttons ask by themselves: they're in
+    // every layout.
+    macro_rules! on_rooms {
+        ($setter:ident, |$s:ident, $u:ident $(, $arg:ident)*| $body:expr) => {{
+            let st = st.clone();
+            let weak = ui.as_weak();
+            ui.global::<Rooms>().$setter(move |$($arg),*| {
+                let Some($u) = weak.upgrade() else { return };
+                let mut guard = st.borrow_mut();
+                let $s = &mut *guard;
+                $body;
+                $s.tick(&$u);
+            });
+        }};
+    }
+    ui.global::<Rooms>()
+        .set_lines(ModelRc::from(st.borrow().rooms.clone()));
+    on_rooms!(on_open, |s, u| s.open_rooms(&u));
+    on_rooms!(on_toggle, |s, u| s.rooms_toggle());
+    on_rooms!(on_check, |s, u, i| s.room_check(&u, i as usize));
+    on_rooms!(on_set_volume, |s, u, i, v| s.room_volume(i as usize, v));
+    on_rooms!(on_set_delay, |s, u, i, ms| s.room_delay(i as usize, ms));
+    on_rooms!(on_forget, |s, u, i| s.room_forget(i as usize));
+    on_rooms!(on_toggle_clicks, |s, u| s.rooms_clicks());
+    on_rooms!(on_look, |s, u| s.b.look_for_cast_targets());
+    on_rooms!(on_by_address, |s, u| s.room_by_address(&u));
     on!(on_dlg_forget, |s, _u, i| s.player_forget(i as usize));
     on!(on_dlg_cancel, |s, u| {
         if matches!(s.dlg, Dlg::PlexCode(_) | Dlg::PlexChoose(_)) {
@@ -482,6 +508,13 @@ pub fn install(
             u.set_dlg_note(SharedString::new());
             u.set_dialog(5);
             return;
+        }
+        if matches!(s.dlg, Dlg::RoomCode(_) | Dlg::RoomAddr) {
+            return s.show_rooms(&u);
+        }
+        // The clicks are for the panel: they don't go on without it.
+        if matches!(s.dlg, Dlg::Rooms) {
+            s.b.set_test_clicks(false);
         }
         s.dlg = Dlg::None;
         s.smart_edit = None;

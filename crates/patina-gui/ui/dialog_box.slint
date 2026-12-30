@@ -7,6 +7,7 @@ import { Chip, PeekArea, Switch, Tip } from "controls.slint";
 import { Cover } from "cover.slint";
 import { Field, Pick, SmallField } from "fields.slint";
 import { RuleRow } from "smart_rules.slint";
+import { OutputOnPanel } from "output_on.slint";
 import { TagForm } from "tag_form.slint";
 import { Icon, Icons, P, Ui } from "theme.slint";
 import { CoverPick, SmartRule, TagField } from "types.slint";
@@ -32,8 +33,10 @@ export component DialogBox inherits Rectangle {
     in property <bool> dlg-four-fields;
     callback dlg-forget(int);
     in property <[string]> dlg-items;
-    // The first ones of those have an x that takes them off the list.
+    // So many of those have an x that takes them off the list, from this
+    // one on.
     in property <int> dlg-known;
+    in property <int> dlg-known-from;
     // A row of a list to pick from, high enough for a finger.
     property <length> row-h: Ui.touch ? 46px : 38px;
     in property <string> dlg-label1;
@@ -89,7 +92,7 @@ export component DialogBox inherits Rectangle {
     in property <length> kb-top;
     TouchArea { clicked => { root.dlg-cancel(); } }
     Rectangle {
-        width: min(root.dialog == 6 ? 760px : (root.dialog == 4 || root.dialog == 5 || root.dialog == 8 ? 620px : 460px), root.scope-width - 24px);
+        width: min(root.dialog == 6 ? 760px : (root.dialog == 4 || root.dialog == 5 || root.dialog == 8 ? 620px : root.dialog == 9 ? 520px : 460px), root.scope-width - 24px);
         height: min(dlg.preferred-height, parent.kb-top - 24px);
         y: (parent.kb-top - self.height) / 2;
         clip: true;
@@ -266,7 +269,7 @@ export component DialogBox inherits Rectangle {
                 height: min(root.dlg-items.length * root.row-h, 380px, root.scope-height - 180px);
                 for it[i] in root.dlg-items: Rectangle {
                     height: root.row-h;
-                    property <bool> known: i < root.dlg-known;
+                    property <bool> known: i >= root.dlg-known-from && i < root.dlg-known-from + root.dlg-known;
                     Rectangle {
                         y: 1px;
                         height: root.row-h - 2px;
@@ -311,10 +314,15 @@ export component DialogBox inherits Rectangle {
                                 mouse-cursor: pointer;
                                 clicked => { root.dlg-forget(i); }
                             }
-                            if !Ui.touch: Tooltip { Tip { text: "Forget this player"; } }
+                            if !Ui.touch: Tooltip { Tip { text: "Forget this device"; } }
                         }
                     }
                 }
+            }
+
+            if root.dialog == 9: OutputOnPanel {
+                // What the title, the switch and the buttons leave.
+                room: root.kb-top - 290px;
             }
 
             if root.dialog == 3 || root.dialog == 7: Text {
@@ -431,7 +439,7 @@ export component DialogBox inherits Rectangle {
                 spacing: 8px;
                 padding-top: 4px;
                 Chip {
-                    text: root.dialog == 4 || root.dialog == 2 ? "Close" : "Cancel";
+                    text: root.dialog == 4 || root.dialog == 2 || root.dialog == 9 ? "Close" : "Cancel";
                     h: 36px;
                     clicked => { root.dlg-cancel(); }
                 }

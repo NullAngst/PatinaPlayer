@@ -48,6 +48,9 @@ pub const FADE: Duration = Duration::from_millis(20);
 /// Off by less than this is called in sync.
 pub const IN_SYNC_US: i32 = 5_000;
 
+/// One that hasn't answered for this long is being called again.
+pub const QUIET: Duration = Duration::from_secs(3);
+
 /// Clock checks: a few quickly, then now and then.
 pub const CHECK_FIRST: u32 = 10;
 pub const CHECK_SOON: Duration = Duration::from_millis(60);

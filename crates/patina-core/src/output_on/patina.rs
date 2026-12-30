@@ -62,6 +62,10 @@ impl Patina {
     }
 
     pub fn sync(&self) -> Sync {
+        // What it said last is no news of how it is.
+        if self.way.quiet_for() >= limits::QUIET {
+            return Sync::Lost;
+        }
         if self.step.guessed.load(Ordering::Relaxed) {
             return Sync::Unknown;
         }

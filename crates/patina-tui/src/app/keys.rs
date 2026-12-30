@@ -58,6 +58,10 @@ impl App {
             self.open_cast();
             return;
         }
+        if ctrl && k.code == KeyCode::Char('g') && matches!(self.modal, Modal::None) {
+            self.open_rooms();
+            return;
+        }
         if ctrl && k.code == KeyCode::Char('r') && matches!(self.modal, Modal::None) {
             self.open_players();
             return;
@@ -204,6 +208,18 @@ impl App {
                 match k.code {
                     KeyCode::Esc => {}
                     KeyCode::Enter => self.cast_pick(rows.get(selected).cloned()),
+                    KeyCode::Char('x') | KeyCode::Delete => {
+                        if let Some(CastRow::To(t)) = rows.get(selected)
+                            && self.b.known_addrs().contains(&t.addr)
+                        {
+                            self.b.forget_play_device(&t.addr);
+                        }
+                        self.modal = Modal::PickCast {
+                            rows,
+                            selected,
+                            shown,
+                        };
+                    }
                     KeyCode::Up | KeyCode::Char('k') => {
                         selected = selected.saturating_sub(1);
                         self.modal = Modal::PickCast {
@@ -230,6 +246,7 @@ impl App {
                 }
                 return;
             }
+            Modal::Rooms { rows, selected, .. } => return self.rooms_key(k, rows, selected),
             Modal::PickOwnDevice {
                 options,
                 mut selected,

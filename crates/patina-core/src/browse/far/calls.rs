@@ -258,12 +258,12 @@ cmds! {
             b.play_on_device(&addr, &code, &name)
         };
         any SetOutputOn(on: bool) => |b| b.set_output_on(on);
-        any CheckRoom(to: Option<Target>, on: bool) => |b| b.check_room(to, on);
+        any CheckRoom(t: Option<Target>, on: bool) => |b| b.check_room(t, on);
         any CheckRoomWithCode(addr: String, code: String, name: String) => |b| {
             b.check_room_with_code(&addr, &code, &name)
         };
-        any TuneRoom(to: Option<Target>, volume: u8, delay_ms: i32) => |b| {
-            b.tune_room(to, volume, delay_ms)
+        any TuneRoom(t: Option<Target>, volume: u8, delay_ms: i32) => |b| {
+            b.tune_room(t, volume, delay_ms)
         };
         any SetTestClicks(on: bool) => |b| b.set_test_clicks(on);
         any ForgetPlayDevice(addr: String) => |b| b.forget_play_device(&addr);

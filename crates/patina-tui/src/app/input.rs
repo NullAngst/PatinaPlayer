@@ -255,6 +255,23 @@ impl App {
                     self.b.play_on_device(&addr, &text, &name);
                 }
             }
+            InputPurpose::RoomAddr => {
+                if !text.is_empty() {
+                    self.modal = Modal::Input {
+                        purpose: InputPurpose::RoomCode {
+                            addr: text.clone(),
+                            name: text,
+                        },
+                        buf: String::new(),
+                    };
+                }
+            }
+            InputPurpose::RoomCode { addr, name } => {
+                if !text.is_empty() {
+                    self.b.check_room_with_code(&addr, &text, &name);
+                }
+                self.open_rooms();
+            }
             InputPurpose::Sleep => {
                 if self.b.set_sleep_text(&text).is_err() {
                     // Keep the box up to fix it; the note says what's wrong.

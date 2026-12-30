@@ -109,7 +109,7 @@ impl Broadcast {
     }
 
     /// Frames sent since the one who came last began to listen.
-    pub(super) fn into_it(&self) -> Option<u64> {
+    pub(super) fn how_far_in(&self) -> Option<u64> {
         let from = self.joined.load(Ordering::Relaxed);
         let sent = self.sent.load(Ordering::Relaxed);
         (from < NEW).then(|| sent.saturating_sub(from))

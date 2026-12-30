@@ -2,6 +2,7 @@
 // seek bar, volume, and the badges for the sound chain (limiter, EQ,
 // amp, gain, format), the output device, casting and the sleep timer.
 
+import { Rooms } from "output_on.slint";
 import { Badge, Chip, IconButton, PeekArea, RemoteLine, SleepButton, Tip } from "controls.slint";
 import { Cover } from "cover.slint";
 import { Bar, SpeedMenu } from "fields.slint";
@@ -481,6 +482,13 @@ export component BottomBar inherits Rectangle {
                 active: root.casting;
                 tip: root.casting ? "Playing on " + root.cast-name : "Play on another device";
                 clicked => { root.cast-clicked(); root.refocus(); }
+            }
+            if !root.tiny: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.rooms;
+                active: Rooms.on;
+                tip: Rooms.tip;
+                clicked => { Rooms.open(); root.refocus(); }
             }
             if !root.tiny: IconButton {
                 y: (parent.height - self.height) / 2;

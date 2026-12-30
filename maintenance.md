@@ -163,7 +163,7 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 
 ## 5.17. Version, crash reports, certificates and the network servers
 
-1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.3.0` for `v5.3.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
+1. After a release, run `./PatinaPlayer-*.AppImage --version`. It should say the release's tag without its letter (`patinaplayer 5.4.0` for `v5.4.0`). The Release run's smoke test checks this too, so a red smoke test there usually means `PATINA_VERSION` stopped reaching `crates/patina-core/build.rs`.
 2. Crash reports: put any text in `~/.local/share/patinaplayer/crash.txt` and start the app. It should say it crashed last time, and move the file to `last-crash.txt`.
 3. Extra trusted certificate: point Settings, Connections at a CA's PEM file (`step certificate create` or `openssl req -x509` makes one) and check a server whose certificate it signed connects, and that a radio stream from it plays. If streams stop working while servers don't, look at `SYSTEM_BUNDLES` in `crates/patina-core/src/net.rs`: a distribution may have moved its CA bundle file.
 4. Android Auto still lists the library. Only the apps named in `BROWSERS` in `android/java/dev/patina/player/PlaybackService.java` (and the system) may browse it. If Google renames Android Auto's package, or a new car or assistant app should see the library, add its package name there.
@@ -196,6 +196,17 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 4. `cargo test -p patina-core --test play_on_device` does all of it with stand-ins for the speakers. It also checks that a device that only lets others play can't be controlled.
 4.5. On a bad network: `cargo test -p patina-core --test control_bad_network` puts a network between two players that stops, loses its connections or both, with the sound coming out at the controller. By hand, control a computer from a phone, play it on the phone, and walk out of Wi-Fi range and back within ten seconds. The music should go on by itself, on the phone. Then turn its screen off for ten minutes: it should still play. The times that have to agree are `LOST` in `control/link.rs` (how long a controller tries) and `GONE` in `control/door.rs` (how long the player waits for it, which has to be longer). How much sound is kept ready is at the top of `control/speaker.rs`.
 5. While controlling another player, the remote button has This device's own sound. Pick another output there: the one being controlled should keep its own.
+
+## 5.20.5. Output On
+
+1. Check this computer and one other device, turn it on, and stand where you hear both. Press Test clicks: you should hear one click a second, not two. If it's two, move that device's delay until it's one.
+2. Leave music playing for ten minutes. Both should still say In sync, and the clicks should still be one. If they drift apart, the correction is in `crates/patina-core/src/control/in_step.rs`, and all of its numbers are in `crates/patina-core/src/output_on/limits.rs`.
+3. Pull the plug on one of them. The other should play on without a gap, and the one that's gone should say so and join again when it's back.
+4. `cargo test -p patina-core --test output_on` plays on several whole players at once, over real connections.
+5. `cargo test -p patina-core --test output_on pipewire -- --ignored --nocapture` records two of them through PipeWire and prints how far apart they were. It should be within 2 ms of what was set. It needs a PipeWire with a sink called `speakers`, which `ci.yml` shows how to make.
+6. When each device's sound comes out is asked of PipeWire (`pw_stream_get_time_n`), ALSA (`snd_pcm_status`) and Android (AAudio's timestamps), in `crates/patina-core/src/audio/output/`. After an update to `pipewire`, `alsa` or `ndk`, do steps 1 and 2 on that system.
+7. The bending of the speed is `rubato`'s, in `crates/patina-core/src/dsp/bend.rs`. `cargo test -p patina-core --lib bend` checks it after an update.
+8. Add a Chromecast. It should say Approximate, and be muted for a second or two before it joins. Where it is comes from `rust_cast`, in `crates/patina-core/src/cast/ear.rs`.
 
 ## 5.21. The TV app
 

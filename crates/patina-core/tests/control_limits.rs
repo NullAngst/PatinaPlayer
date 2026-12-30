@@ -412,6 +412,8 @@ fn no_command_brings_it_down() {
         ("db", big.to_vec()),
         ("v", big.to_vec()),
         ("ms", big.to_vec()),
+        ("volume", vec![json!(0), json!(255)]),
+        ("delay_ms", big.to_vec()),
         ("secs", big.to_vec()),
         ("value", big.to_vec()),
         ("steps", big.to_vec()),

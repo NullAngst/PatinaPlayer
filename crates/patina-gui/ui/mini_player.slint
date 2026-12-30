@@ -10,6 +10,7 @@
 // This is its Normal look. The Minimal one is in mini_minimal.slint, and
 // shares the strip, the swipe that closes it, and the lists.
 
+import { Rooms } from "output_on.slint";
 import { P, Ui, Tint, Icons } from "theme.slint";
 import { NpSong, NpControls, QueueRow, SoundFacts, VolumeState } from "types.slint";
 import { SleepButton, RemoteLine, Badge, Chip } from "controls.slint";
@@ -106,7 +107,7 @@ export component MiniPlayer inherits Rectangle {
     // Bigger buttons and type: half a big window, or fingers.
     // The buttons under the volume: seven of them at most, all on one row
     // however narrow the player is.
-    property <length> icon-w: min(Ui.touch ? 44px : 38px, root.cw / 7);
+    property <length> icon-w: min(Ui.touch ? 44px : 38px, root.cw / 8);
     property <bool> big: (root.wide || root.docked) && root.height >= 660px;
     property <bool> roomy: root.big || Ui.touch;
     // Its rows, top to bottom, each with the gap over it.
@@ -355,7 +356,7 @@ export component MiniPlayer inherits Rectangle {
             HorizontalLayout {
                 height: root.icons-h;
                 alignment: root.wide || root.docked ? center : space-between;
-                spacing: root.wide || root.docked ? max(0px, min(6px, (root.cw - 7 * root.icon-w) / 6)) : 0px;
+                spacing: root.wide || root.docked ? max(0px, min(6px, (root.cw - 8 * root.icon-w) / 7)) : 0px;
                 if root.song.love > 0: MiniButton {
                     width: root.icon-w;
                     y: parent.height - self.height;
@@ -381,6 +382,14 @@ export component MiniPlayer inherits Rectangle {
                     tip: root.c.cast != "" ? "Playing on " + root.c.cast : "Play on another device";
                     active: root.c.cast != "";
                     clicked => { root.do("cast"); }
+                }
+                MiniButton {
+                    width: root.icon-w;
+                    y: parent.height - self.height;
+                    icon: Icons.rooms;
+                    tip: Rooms.tip;
+                    active: Rooms.on;
+                    clicked => { root.do("rooms"); }
                 }
                 MiniButton {
                     width: root.icon-w;

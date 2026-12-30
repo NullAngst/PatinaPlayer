@@ -106,6 +106,7 @@ pub struct PlayThere {
     target: Target,
     stop: Arc<AtomicBool>,
     why: Arc<Mutex<Option<String>>>,
+    well: Arc<Mutex<Instant>>,
 }
 
 struct Way {
@@ -118,7 +119,7 @@ struct Way {
     /// It plays in step with others.
     step: Option<Arc<Step>>,
     /// When either thread last got through.
-    well: Mutex<Instant>,
+    well: Arc<Mutex<Instant>>,
     /// When it last started over there. Both threads hear that it has to,
     /// and it's one of them that does.
     started: Mutex<Option<Instant>>,
@@ -150,6 +151,7 @@ impl PlayThere {
             target: target.clone(),
             stop: Arc::default(),
             why: Arc::default(),
+            well: Arc::new(Mutex::new(Instant::now())),
         };
         let way = Arc::new(Way {
             client,
@@ -159,7 +161,7 @@ impl PlayThere {
             stop: there.stop.clone(),
             why: there.why.clone(),
             step,
-            well: Mutex::new(Instant::now()),
+            well: there.well.clone(),
             started: Mutex::default(),
         });
         let (telling, checking) = (way.clone(), way.clone());
@@ -179,6 +181,12 @@ impl PlayThere {
 
     pub fn target(&self) -> &Target {
         &self.target
+    }
+
+    /// How long it hasn't answered. Half a second or so is as usual, while
+    /// it's paused too.
+    pub fn quiet_for(&self) -> Duration {
+        self.well.locked().elapsed()
     }
 
     /// Why it stopped, once it has.

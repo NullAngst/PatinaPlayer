@@ -17,7 +17,7 @@ pub mod eq;
 pub mod info;
 pub mod ipod;
 pub mod known_devices;
-mod lastfm;
+pub mod lastfm;
 mod leveling;
 pub mod marks;
 mod mixes;

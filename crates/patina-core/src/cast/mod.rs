@@ -403,9 +403,9 @@ impl Session {
 
     /// Frames sent since the device began to listen. None if it hasn't, or
     /// there's no telling.
-    pub(crate) fn into_it(&self) -> Option<u64> {
+    pub(crate) fn how_far_in(&self) -> Option<u64> {
         match &self.sink {
-            Sink::Http(b) => b.into_it(),
+            Sink::Http(b) => b.how_far_in(),
             Sink::Snap(_) => None,
         }
     }

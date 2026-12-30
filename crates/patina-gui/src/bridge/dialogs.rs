@@ -70,6 +70,24 @@ impl State {
                 let b = if own { self.home_mut() } else { &mut self.b };
                 b.play_on_device(&t.addr, &t1, &t.name);
             }
+            Dlg::RoomCode(t) => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::RoomCode(t);
+                    return no_code(ui);
+                }
+                self.b.check_room_with_code(&t.addr, &t1, &t.name);
+                return self.show_rooms(ui);
+            }
+            Dlg::RoomAddr => {
+                if t1.is_empty() {
+                    self.dlg = Dlg::RoomAddr;
+                    ui.set_dlg_note(ss("Type its address"));
+                    ui.set_dlg_note_warn(true);
+                    return;
+                }
+                self.b.check_room_with_code(&t1, &t2, "");
+                return self.show_rooms(ui);
+            }
             Dlg::PlayAddr => {
                 if t1.is_empty() {
                     self.dlg = Dlg::PlayAddr;
@@ -209,6 +227,7 @@ impl State {
             | Dlg::Covers
             | Dlg::Cast(_)
             | Dlg::Players(_)
+            | Dlg::Rooms
             | Dlg::Remote(_)
             | Dlg::Own(_)
             | Dlg::None => {}

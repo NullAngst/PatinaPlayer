@@ -66,6 +66,9 @@ impl Browser {
             }
             let gone = |k: &Target| !self.cast_found.iter().any(|f| f.addr == k.addr);
             match all.iter_mut().find(|k| k.name == t.name && gone(k)) {
+                // It answers at two, or was typed by its name: it plays
+                // now, so the one from before is good.
+                Some(same) if self.plays_at(&same.addr) => {}
                 Some(moved) => moved.addr.clone_from(&t.addr),
                 None => all.push(t.clone()),
             }
@@ -141,6 +144,17 @@ impl Browser {
         }
     }
 
+    /// This player's sound goes to the device at `addr` now.
+    fn plays_at(&self, addr: &str) -> bool {
+        let there = self.there.as_ref();
+        there.is_some_and(|t| t.way.target().addr == addr) || self.is_room(addr)
+    }
+
+    /// The one at `addr` is being called on, to play there alone.
+    pub(super) fn is_calling(&self, addr: &str) -> bool {
+        self.there_call.as_ref().is_some_and(|c| c.to.addr == addr)
+    }
+
     /// Playing on another PatinaPlayer is over, or never began.
     pub(super) fn leave_there(&mut self) {
         self.there_call = None;
@@ -191,6 +205,9 @@ impl Browser {
         };
         self.remember_device(&t, &to.code, false);
         self.lent = None;
+        // Now, not when the player gets round to it: a room that leaves
+        // until then would have it turn back to the others.
+        self.end_output_on();
         self.there = Some(There {
             way: PlayThere::new(client, &self.player, t.clone()),
             begun: false,

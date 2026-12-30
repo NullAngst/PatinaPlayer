@@ -14,6 +14,8 @@ pub(super) enum RemoteRow {
     /// Back from the player being controlled.
     Exit,
     PlayOn,
+    /// Play on several.
+    Rooms,
     OwnSound,
     LetOthers,
     /// Whoever plays on this device now: ends that.
@@ -41,7 +43,8 @@ impl State {
         let there = self.there();
         let home = self.home();
         let remote = &home.config.remote;
-        let on = match self.b.casting() {
+        let rooms = self.b.output_on();
+        let on = match self.b.casting().filter(|_| !rooms.on) {
             Some(t) => format!("Play on a device   (playing on {})", self.b.cast_name(&t)),
             None => "Play on a device".into(),
         };
@@ -52,6 +55,15 @@ impl State {
             },
             (RemoteRow::PlayOn, on),
         ];
+        if rooms.can {
+            rows.push((
+                RemoteRow::Rooms,
+                match rooms.on {
+                    true => format!("Output On   (playing on {})", rooms.checked()),
+                    false => "Output On: play on several devices".into(),
+                },
+            ));
+        }
         if self.b.is_far() {
             rows.push((RemoteRow::OwnSound, OWN_SOUND.into()));
         }
@@ -79,6 +91,7 @@ impl State {
         match row {
             RemoteRow::Control => return self.open_players(ui),
             RemoteRow::PlayOn => return self.open_cast(ui),
+            RemoteRow::Rooms => return self.open_rooms(ui),
             RemoteRow::OwnSound => return self.open_own_sound(ui),
             RemoteRow::LetOthers => {
                 self.home_mut()

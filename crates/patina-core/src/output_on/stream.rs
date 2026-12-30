@@ -214,7 +214,7 @@ fn run(session: &Session, outlet: &Outlet, step: &Step, t: &Target, stop: &Atomi
     let mut next = heard::now();
     while !stop.load(Ordering::Relaxed) {
         let now = heard::now();
-        if let (Some(p), Some(sent)) = (ear.place(), session.into_it()) {
+        if let (Some(p), Some(sent)) = (ear.place(), session.how_far_in()) {
             lag.hear(p, sent);
         }
         let lead = (lag.now() - step.delay.load(Ordering::Relaxed)).max(0);
@@ -226,7 +226,7 @@ fn run(session: &Session, outlet: &Outlet, step: &Step, t: &Target, stop: &Atomi
         let gain = loud.map_or(feed.gain, |g| g * step.gain.load());
         session.push(&feed.block(p.as_ref(), gain));
         // Not when it only just began: there's nothing old in there.
-        ear.mute(now < feed.clean && session.into_it().is_some());
+        ear.mute(now < feed.clean && session.how_far_in().is_some());
         next += block;
         let wait = next - heard::now();
         if wait > 0 {

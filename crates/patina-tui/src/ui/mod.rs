@@ -21,6 +21,7 @@ mod item_row;
 mod level;
 mod lyrics;
 mod now_playing;
+mod output_on;
 mod popups;
 mod queue;
 mod sidebar;
@@ -35,6 +36,7 @@ use item_row::*;
 use level::*;
 use lyrics::*;
 use now_playing::*;
+use output_on::*;
 use popups::*;
 use queue::*;
 use sidebar::*;
@@ -141,8 +143,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 InputPurpose::PlayerCode { .. } => {
                     "Its code (Settings, Remote control, on that one)"
                 }
-                InputPurpose::PlayAddr => "PatinaPlayer to play on: host or host:port",
-                InputPurpose::PlayCode { .. } => {
+                InputPurpose::PlayAddr | InputPurpose::RoomAddr => {
+                    "PatinaPlayer to play on: host or host:port"
+                }
+                InputPurpose::PlayCode { .. } | InputPurpose::RoomCode { .. } => {
                     "Its code or PIN (on its screen, or in its Settings, Remote control)"
                 }
                 InputPurpose::Sleep if app.snap.sleep.is_some() => {
@@ -242,6 +246,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         } => draw_pick(f, app, area, title, &labels(options), *selected, false),
         Modal::PickCast { rows, selected, .. } => {
             let on = app.b.casting();
+            let known = app.b.known_addrs();
             let here = match app.b.link() {
                 Some(l) => l.name(),
                 None => "This device".into(),
@@ -251,10 +256,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 .map(|r| match r {
                     CastRow::Here if on.is_none() => format!("{here}   (playing)"),
                     CastRow::Here => here.clone(),
-                    CastRow::To(t) if on.as_ref() == Some(t) => {
-                        format!("{}   (playing)", app.b.cast_label(t))
+                    CastRow::To(t) => {
+                        let mut name = app.b.cast_label(t);
+                        if on.as_ref() == Some(t) {
+                            name.push_str("   (playing)");
+                        }
+                        match known.contains(&t.addr) {
+                            true => format!("{} [x]", pad(&name, 43)),
+                            false => name,
+                        }
                     }
-                    CastRow::To(t) => app.b.cast_label(t),
                     CastRow::Looking => "Looking for devices…".to_string(),
                     CastRow::Patina => "A PatinaPlayer, by address…".to_string(),
                     CastRow::OwnSound => "This device's own sound…".to_string(),
@@ -265,12 +276,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 f,
                 app,
                 area,
-                "Play on. Enter picks",
+                "Play on. Enter picks, x forgets",
                 &names,
                 *selected,
                 false,
             );
         }
+        Modal::Rooms { rows, selected, .. } => draw_rooms(f, app, area, rows, *selected),
         Modal::PickOwnDevice { options, selected } => {
             let title = "This device's own sound. Enter picks";
             draw_pick(f, app, area, title, &labels(options), *selected, false);

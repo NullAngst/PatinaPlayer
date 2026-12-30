@@ -173,6 +173,7 @@ impl State {
             &mut self.last_side_gen,
             &mut self.last_queue_ver,
             &mut self.cast_shown,
+            &mut self.rooms_shown,
             &mut self.players_shown,
         ] {
             *shown = u64::MAX;

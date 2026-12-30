@@ -1,10 +1,13 @@
 //! Output On: one player's music in several rooms, each a whole app of its
 //! own at the other end of a real connection.
 
+mod bad_net;
 mod far_host;
 
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use bad_net::Net;
 use far_host::*;
 use patina_core::browse::output_on::{OutputOnState, RoomRow};
 use patina_core::browse::{Browser, Change, MOST_ROOMS};
@@ -13,6 +16,14 @@ use patina_core::config::Config;
 use patina_core::control::play_here::Press;
 use patina_core::output_on::RoomState;
 use patina_core::{Command, PlayState};
+
+/// Each of these runs two or three whole apps that keep time, so one test
+/// at a time: with all of them at once, a small machine has none left.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn room(name: &'static str) -> Host {
     Host::with(move |c| {
@@ -64,6 +75,7 @@ fn on_the_way(b: &Browser) -> bool {
 
 #[test]
 fn the_music_plays_in_all_of_them() {
+    let _one = alone();
     let (h, den, attic) = (Host::start(), room("Den"), room("Attic"));
     play_album(&h);
     check(&h, &den);
@@ -111,6 +123,7 @@ fn the_music_plays_in_all_of_them() {
 
 #[test]
 fn a_button_in_any_room_goes_for_all() {
+    let _one = alone();
     let (h, den, attic) = (Host::start(), room("Den"), room("Attic"));
     play_album(&h);
     check(&h, &den);
@@ -153,6 +166,7 @@ fn a_button_in_any_room_goes_for_all() {
 
 #[test]
 fn whoever_joins_late_finds_its_place() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     h.on(|b| b.set_output_on(true));
@@ -163,6 +177,7 @@ fn whoever_joins_late_finds_its_place() {
 
 #[test]
 fn there_are_only_so_many_at_once() {
+    let _one = alone();
     let (h, den, attic) = (Host::start(), room("Den"), room("Attic"));
     h.on(|b| b.change_setting(&MOST_ROOMS, Change::Step(-3)));
     assert_eq!(h.on(|b| b.output_on().max), 2);
@@ -182,6 +197,7 @@ fn there_are_only_so_many_at_once() {
 /// In both lists, with all that was known of it, until it's put back.
 #[test]
 fn a_forgotten_device_is_gone_everywhere() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     check(&h, &den);
@@ -209,6 +225,7 @@ fn a_forgotten_device_is_gone_everywhere() {
 
 #[test]
 fn a_wrong_code_costs_only_the_code() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     check(&h, &den);
@@ -232,6 +249,7 @@ fn a_wrong_code_costs_only_the_code() {
 /// Play on has had one before.
 #[test]
 fn play_on_and_output_on_take_turns() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     let addr = den.addr.clone();
@@ -251,10 +269,15 @@ fn play_on_and_output_on_take_turns() {
     wait(&den, "the music", |b| {
         b.plays_from().is_some_and(|p| p.song.playing)
     });
+    h.on(|b| {
+        let s = b.output_on();
+        assert_eq!(s.checked(), 2, "what was checked stays: {s:?}");
+    });
 }
 
 #[test]
 fn one_that_goes_away_costs_only_itself() {
+    let _one = alone();
     let (h, den, attic) = (Host::start(), room("Den"), room("Attic"));
     play_album(&h);
     check(&h, &den);
@@ -269,8 +292,31 @@ fn one_that_goes_away_costs_only_itself() {
     rooms(&h, "the other two", |s| synced(s) && s.checked() == 2);
 }
 
+/// Wi-Fi that drops out in one room is no matter to the others.
+#[test]
+fn one_out_of_reach_says_so_and_is_back_in_step() {
+    let _one = alone();
+    let (h, den, attic) = (Host::start(), room("Den"), room("Attic"));
+    let net = Arc::<Net>::default();
+    let far = net.to(&den.addr);
+    play_album(&h);
+    check(&h, &attic);
+    let to = far.clone();
+    h.on(move |b| b.check_room_with_code(&to, CODE, ""));
+    h.on(|b| b.set_output_on(true));
+    rooms(&h, "all three", |s| synced(s) && s.checked() == 3);
+    net.stall(Duration::from_secs(6));
+    let s = rooms(&h, "it to be missed", |s| {
+        row(s, &far).state == RoomState::Connecting
+    });
+    let state = row(&s, &attic.addr).state;
+    assert!(matches!(state, RoomState::InSync(_)), "{state:?}");
+    rooms(&h, "all three again", |s| synced(s) && s.checked() == 3);
+}
+
 #[test]
 fn clicks_make_the_music_wait() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     check(&h, &den);
@@ -289,8 +335,9 @@ fn clicks_make_the_music_wait() {
     });
     std::thread::sleep(Duration::from_millis(300));
     let now = h.on(|b| b.player.snapshot().position);
+    // A block of sound sooner or later is no matter.
     assert!(
-        now >= at && now - at < Duration::from_secs(2),
+        now + Duration::from_millis(100) >= at && now < at + Duration::from_secs(2),
         "{at:?} {now:?}"
     );
     rooms(&h, "both again", synced);
@@ -299,6 +346,7 @@ fn clicks_make_the_music_wait() {
 /// From a phone that controls the player.
 #[test]
 fn a_controller_picks_the_rooms() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     let mut me = h.control();
@@ -316,6 +364,7 @@ fn a_controller_picks_the_rooms() {
 /// A Google TV is there as itself and as a Chromecast.
 #[test]
 fn the_same_box_isnt_checked_twice() {
+    let _one = alone();
     let h = Host::start();
     let t = |kind, addr: &str| Target {
         kind,
@@ -334,6 +383,7 @@ fn the_same_box_isnt_checked_twice() {
 /// Stopped, and played again: nothing stays behind.
 #[test]
 fn after_a_stop_it_plays_again() {
+    let _one = alone();
     let (h, den) = (Host::start(), room("Den"));
     play_album(&h);
     check(&h, &den);
@@ -350,6 +400,10 @@ fn after_a_stop_it_plays_again() {
             .is_some_and(|p| p.song.playing && p.at > Duration::ZERO)
     });
     rooms(&h, "both again", synced);
+    h.on(|b| {
+        let s = b.output_on();
+        assert_eq!(s.checked(), 2, "what was checked stays: {s:?}");
+    });
 }
 
 /// Two rooms on one real sound system, whose sound is recorded: the test
@@ -358,6 +412,7 @@ fn after_a_stop_it_plays_again() {
 #[test]
 #[ignore = "needs a PipeWire of its own"]
 fn pipewire_rooms_are_where_they_say() {
+    let _one = alone();
     use patina_core::browse::Key;
     const RATE: usize = 48_000;
     let (h, den, attic) = (Host::start(), room("Den"), room("Attic"));

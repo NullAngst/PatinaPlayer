@@ -44,6 +44,8 @@ pub(crate) enum Sync {
     /// Off by this many microseconds, which is as good as none.
     In(i32),
     CatchingUp,
+    /// It has stopped answering.
+    Lost,
     /// Nobody can tell.
     Unknown,
 }

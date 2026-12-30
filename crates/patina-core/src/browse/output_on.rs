@@ -220,6 +220,12 @@ impl Browser {
         self.together.group.as_ref().is_some_and(|g| g.has(None))
     }
 
+    /// The one at `addr` is.
+    pub(super) fn is_room(&self, addr: &str) -> bool {
+        let g = self.together.group.as_ref();
+        g.is_some_and(|g| g.has(Some(addr)))
+    }
+
     fn is_clicking(&self) -> bool {
         self.together.group.as_ref().is_some_and(Group::clicking)
     }
@@ -282,7 +288,7 @@ impl Browser {
 
     /// Check a room, or uncheck it. None is this device.
     pub fn check_room(&mut self, to: Option<Target>, on: bool) {
-        far!(self, CheckRoom { to, on });
+        far!(self, CheckRoom { t: to, on });
         let now = self.output_on();
         let addr = to.as_ref().map(|t| t.addr.as_str());
         let row = now.rooms.iter().find(|r| r.addr() == addr);
@@ -402,7 +408,7 @@ impl Browser {
         far!(
             self,
             TuneRoom {
-                to,
+                t: to,
                 volume,
                 delay_ms
             }
@@ -556,6 +562,8 @@ impl Browser {
                 }
                 self.room_out(&addr);
             }
+            // It's about to be the only one: that's why it left.
+            News::Out { addr, .. } if self.is_calling(&addr) => {}
             News::Out { addr, why } => {
                 let name = self.known_at(&addr).map(|d| d.name.clone());
                 self.error(format!("{}: {why}", name.unwrap_or(addr.clone())));
