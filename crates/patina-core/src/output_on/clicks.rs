@@ -87,8 +87,7 @@ mod tests {
         let frames: Vec<&[u8]> = all.chunks(4).collect();
         let starts: Vec<usize> = (0..frames.len())
             .filter(|&i| {
-                loud(&frames[i])
-                    && (i == 0 || !frames[i.saturating_sub(500)..i].iter().any(&loud))
+                loud(&frames[i]) && (i == 0 || !frames[i.saturating_sub(500)..i].iter().any(&loud))
             })
             .collect();
         assert_eq!(starts, [0, 48_000, 96_000]);
