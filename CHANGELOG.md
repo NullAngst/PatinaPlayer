@@ -2,6 +2,15 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2026.12.30 - Pictures for radio stations
+
+* Added a picture for each radio station, from an image file. Right-click a station in Radio, or press and hold it on a phone, or do that on the big cover while it plays. It shows wherever covers do, in place of the disc, and on the device you play on.
+* Added filling out a logo that isn't square, and a light or dark background for one that has none, so it can be read.
+* Added the station's picture to its row in Radio.
+* Fixed a cover you replace while it plays keeping the old picture in the media controls, in the terminal app and on the device you play on until the next song.
+
+Why: Radio only ever showed the empty disc, however long a station played.
+
 ## 2026.12.30 - v5.4.0 - Output On, the same music in several rooms - Release [here](https://github.com/NullAngst/PatinaPlayer/releases/tag/v5.4.0)
 
 * Added Output On, a button of its own beside Play on. Check as many devices as you want and they all play the same music, with this device still one of them. It works from the desktop app, on Android, in the terminal app (Ctrl+G) and from another device by remote control. Every PatinaPlayer in it has to be on 5.4.0 or newer, the TV app and the Docker version included.

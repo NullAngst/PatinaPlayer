@@ -243,7 +243,7 @@ export component ListRow inherits Rectangle {
                 color: item.marked || item.playing || (item.kind == 4 && item.on) || (item.kind == 5 && item.fixed) ? P.accent-text : P.muted;
             }
         }
-        if item.kind == 1 || item.kind == 3 || item.kind == 2: Rectangle {
+        if item.kind == 1 || item.kind == 3 || item.kind == 2 || item.kind == 6: Rectangle {
             width: Ui.airy ? 38px : 30px;
             Cover {
                 y: (parent.height - self.height) / 2;
@@ -251,7 +251,7 @@ export component ListRow inherits Rectangle {
                 height: self.width;
                 radius: 4px;
                 round: item.kind == 2;
-                empty-icon: item.kind == 2 ? Icons.artists : Icons.disc;
+                empty-icon: item.kind == 2 ? Icons.artists : (item.kind == 6 ? Icons.radio : Icons.disc);
                 art: item.art;
                 has-art: item.has-art;
                 waiting: item.wait;
@@ -378,6 +378,12 @@ export component ListRow inherits Rectangle {
                 title: item.kind == 2 ? "Artist picture" : "Cover art";
                 MenuItem { title: "Find online…"; activated => { root.menu-act("cover-find"); } }
                 MenuItem { title: "From an image file…"; activated => { root.menu-act("cover-file"); } }
+            }
+            if item.kind == 6: MenuSeparator {}
+            if item.kind == 6: Menu {
+                title: "Station picture";
+                MenuItem { title: "From an image file…"; activated => { root.menu-act("cover-file"); } }
+                MenuItem { title: "Remove"; activated => { root.menu-act("cover-clear"); } }
             }
             if item.can-leave-out: MenuItem { title: "Leave out of the library"; activated => { root.menu-act("leave-out"); } }
             // Ratings and favorites.

@@ -172,6 +172,12 @@ pub(super) fn row_sheet(r: &Row, c: &SheetCtx) -> (Vec<SheetItem>, Vec<SheetItem
     }
     match k {
         6 => {
+            items.push(sheet_item(
+                "cover-file",
+                "Station picture from an image file…",
+                "",
+            ));
+            items.push(sheet_item("cover-clear", "Remove its picture", ""));
             items.push(sheet_item("st-edit", "Edit…", ""));
             items.push(sheet_item("st-test", "Test", ""));
             items.push(sheet_item("st-up", "Move up", ""));

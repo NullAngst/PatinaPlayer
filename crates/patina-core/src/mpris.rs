@@ -484,6 +484,8 @@ pub struct Mpris {
     art_tx: Sender<(u64, Option<String>)>,
     art_rx: Receiver<(u64, Option<String>)>,
     art_for: Option<u64>,
+    /// As of when: it can be given another one while it plays.
+    art_changes: u64,
     art: Option<String>,
     /// Where playback should be by now if nobody seeked, to spot seeks.
     expect: Option<(u64, Duration, std::time::Instant)>,
@@ -550,6 +552,7 @@ impl Mpris {
                 art_tx,
                 art_rx,
                 art_for: None,
+                art_changes: 0,
                 art: None,
                 expect: None,
                 last_track: None,
@@ -588,14 +591,14 @@ impl Mpris {
         };
         // Art for a new track: look for it once, in the background.
         let entry = snap.current.filter(|_| track.is_some());
-        if entry != self.art_for {
+        let changes = crate::cover::changes();
+        if entry != self.art_for || changes != self.art_changes {
             self.art_for = entry;
+            self.art_changes = changes;
             self.art = None;
-            if let (Some(id), Some(t)) = (entry, &track)
-                && !t.path.as_os_str().is_empty()
-            {
+            if let (Some(id), Some(path)) = (entry, track.as_ref().and_then(TrackInfo::art_path)) {
                 let tx = self.art_tx.clone();
-                let (heard, path) = (heard.clone(), t.path.clone());
+                let heard = heard.clone();
                 std::thread::Builder::new()
                     .name("mpris-art".into())
                     .spawn(move || {

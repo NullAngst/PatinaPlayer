@@ -24,7 +24,8 @@ pub enum CoverKind {
 pub struct CoverTarget {
     pub kind: CoverKind,
     /// Its folder: where `album_art.jpg` goes, and what the app's own copy
-    /// is filed under. For an artist, their own folder (where
+    /// is filed under. For a radio station, what its picture goes by
+    /// ([`crate::station_art::path`]). For an artist, their own folder (where
     /// `artist.jpg` goes), or empty when they have none.
     #[serde(with = "crate::control::wire::path")]
     pub dir: PathBuf,
@@ -38,6 +39,23 @@ pub struct CoverTarget {
 }
 
 impl CoverTarget {
+    /// The picture of the radio station called `name`, at `url`.
+    fn station(name: &str, url: &str) -> Self {
+        Self {
+            kind: CoverKind::Album,
+            dir: crate::station_art::path(url),
+            artist: String::new(),
+            album: name.into(),
+            year: None,
+            label: name.into(),
+        }
+    }
+
+    /// It's a radio station's picture. There's nowhere to look for those.
+    pub fn is_station(&self) -> bool {
+        crate::station_art::is_station(&self.dir)
+    }
+
     /// Look online. Waits on the network, so call it off the UI thread.
     pub fn search(&self) -> Vec<crate::cover::Found> {
         match self.kind {
@@ -156,6 +174,7 @@ impl Browser {
                 })
             }
             Item::Artist(a) => Some(self.artist_target(&a.name)),
+            Item::Station { station: s, .. } => Some(CoverTarget::station(&s.name, &s.url)),
             _ => None,
         }
     }
@@ -195,10 +214,13 @@ impl Browser {
         }
     }
 
-    /// The album of the song playing.
+    /// The album of the song playing, or the station.
     pub fn playing_cover_target(&self) -> Option<CoverTarget> {
         far_look!(self, PlayingCoverTarget {});
         let t = self.player.snapshot().track?;
+        if let (true, Some(url)) = (t.is_live(), &t.url) {
+            return Some(CoverTarget::station(&t.display_title(), url));
+        }
         if t.kind != crate::track::MediaKind::File || t.path.as_os_str().is_empty() {
             return None;
         }
@@ -229,9 +251,23 @@ impl Browser {
                 saved: saved.clone()
             }
         );
-        self.note(saved.describe());
+        self.note(match t.is_station() {
+            true => format!("Saved the picture for {}", t.label),
+            false => saved.describe(),
+        });
         // Rows show covers from their folders; nothing in them changed,
         // but they draw again with the new one.
+        self.touch();
+    }
+
+    /// Take the picture of a radio station away.
+    pub fn clear_station_picture(&mut self, t: &CoverTarget) {
+        self.new_covers.push(t.clone());
+        far!(self, ClearStationPicture { target: t.clone() });
+        self.note(match crate::station_art::forget(&t.dir) {
+            true => format!("Took the picture off {}", t.label),
+            false => format!("{} has no picture", t.label),
+        });
         self.touch();
     }
 

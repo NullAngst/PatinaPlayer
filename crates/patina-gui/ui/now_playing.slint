@@ -200,6 +200,7 @@ export component NowPlayingPage inherits Rectangle {
                         ring: root.vis-ring;
                     }
                     if root.has-track: CoverMenu {
+                        station: root.live;
                         width: parent.width;
                         height: parent.height;
                         act(a) => { root.act(a); }

@@ -34,7 +34,14 @@ impl Browser {
             url: url.to_string(),
         };
         match edit {
-            Some(i) if i < self.stations.len() => self.stations[i] = st,
+            Some(i) if i < self.stations.len() => {
+                let was = std::mem::replace(&mut self.stations[i], st).url;
+                if was != url {
+                    // One at the old address keeps it as well.
+                    let both = self.stations.iter().any(|s| s.url == was);
+                    crate::station_art::moved(&was, url, both);
+                }
+            }
             _ => self.stations.push(st),
         }
         self.save_stations();

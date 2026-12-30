@@ -3,7 +3,8 @@
 //!
 //! Only of music this player has. A path that a controller sends can be
 //! any at all, and the code opens this app, not the rest of the device: a
-//! folder of photos isn't there to look into, or to leave a file in.
+//! folder of photos isn't there to look into, or to leave a file in. A
+//! radio station's isn't a path at all, only a name for its picture.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
@@ -83,6 +84,7 @@ impl Pictures {
     /// Save a picture that was picked on the controller.
     pub fn save(&self, t: &CoverTarget, bytes: &[u8]) -> Result<Saved, String> {
         match t.kind {
+            CoverKind::Album if t.is_station() => t.save(bytes),
             CoverKind::Album if self.has_folder(&t.dir) => t.save(bytes),
             CoverKind::Album => Err("That album isn't in this player's library".into()),
             // The library knows where an artist's own folder is, whatever
@@ -97,9 +99,10 @@ impl Pictures {
     // ----- What this player has -----
 
     /// A song on a server, in the library's folders, or in the queue: one
-    /// opened with the app can be from anywhere.
+    /// opened with the app can be from anywhere. Or a radio station.
     fn has_song(&self, song: &Path) -> bool {
         crate::remote::is_remote(song)
+            || crate::station_art::is_station(song)
             || self.is_in_library(song)
             || self.is_queued(|queued| queued == song)
     }

@@ -276,6 +276,8 @@ pub(crate) struct Media {
     /// The cover for which track, found on a thread of its own since a
     /// server cover may have to be fetched.
     art_for: Option<u64>,
+    /// As of when: it can be given another one while it plays.
+    art_changes: u64,
     /// And which of another device's, by its key, while that plays here.
     guest_art: Option<String>,
     art: Option<PathBuf>,
@@ -302,6 +304,7 @@ impl Media {
             marks: (-1, false, true),
             pos_s: 0,
             art_for: None,
+            art_changes: 0,
             guest_art: None,
             art: None,
             art_tx,
@@ -339,8 +342,9 @@ impl Media {
                 id: e.id,
                 title: e.info.display_title(),
                 sub: e.info.artist.clone().unwrap_or_default(),
-                art: (e.info.kind == MediaKind::File && !e.info.path.as_os_str().is_empty())
-                    .then(|| e.info.path.clone()),
+                art: (e.info.kind != MediaKind::Podcast)
+                    .then(|| e.info.art_path())
+                    .flatten(),
             })
             .collect();
         drop(q);
@@ -375,17 +379,17 @@ impl Media {
         if art_new {
             (self.art_for, self.art) = (None, None);
         }
-        if id != self.art_for {
+        let changes = patina_core::cover::changes();
+        if id != self.art_for || changes != self.art_changes {
             self.art_for = id;
+            self.art_changes = changes;
             if self.art.take().is_some() {
                 art_new = true;
             }
-            if let (Some(id), Some(t)) = (id, snap.track.clone())
-                && !t.path.as_os_str().is_empty()
-            {
+            if let (Some(id), Some(path)) = (id, snap.track.as_ref().and_then(|t| t.art_path())) {
                 let (tx, heard) = (self.art_tx.clone(), heard.clone());
                 std::thread::spawn(move || {
-                    if let Some(f) = heard.art_file(&t.path, 720) {
+                    if let Some(f) = heard.art_file(&path, 720) {
                         let _ = tx.send((id, f));
                     }
                 });

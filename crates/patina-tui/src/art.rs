@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use patina_core::TrackInfo;
 use patina_core::control::Picture;
 use patina_core::control::link::Link;
-use patina_core::track::MediaKind;
 use ratatui_image::StatefulImage;
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
@@ -62,6 +61,8 @@ pub struct ArtView {
     link: Option<Arc<Link>>,
     /// When to ask again after a failure.
     again: Option<Instant>,
+    /// As of when: a cover can be replaced while it shows.
+    changes: u64,
 }
 
 impl ArtView {
@@ -88,6 +89,7 @@ impl ArtView {
             rx: None,
             link: None,
             again: None,
+            changes: 0,
         }
     }
 
@@ -127,14 +129,14 @@ impl ArtView {
             self.again = None;
             self.current = None;
         }
-        // Only local files have art we can find; streams and episodes
-        // without a download have none for now.
-        let want = track
-            .filter(|t| t.kind != MediaKind::Radio && !t.path.as_os_str().is_empty())
-            .map(|t| t.path.clone());
-        if want == self.current {
+        // Songs, and stations that were given a picture. Episodes without a
+        // download have none for now.
+        let want = track.and_then(TrackInfo::art_path);
+        let changes = patina_core::cover::changes();
+        if want == self.current && changes == self.changes {
             return;
         }
+        self.changes = changes;
         self.current = want.clone();
         self.image = None;
         if let Some(path) = want {

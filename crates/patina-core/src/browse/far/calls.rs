@@ -409,6 +409,7 @@ cmds! {
         rows SelectedCoverTarget() => |b| b.selected_cover_target();
         any LevelCoverTarget() => |b| b.level_cover_target();
         any PlayingCoverTarget() => |b| b.playing_cover_target();
+        any ClearStationPicture(target: CoverTarget) => |b| b.clear_station_picture(&target);
         any CoverSaved(target: CoverTarget, saved: Saved) => |b| b.cover_saved(&target, &saved);
 
         // ----- The EQ and the amp -----

@@ -183,7 +183,7 @@ export component MiniMenu inherits Rectangle {
     callback info;
     callback rate(int);
     // Entries in it, for its height. Keep in step with it.
-    property <int> entries: (root.song.live ? 0 : 5) + (root.minimal ? 0 : 1) + (root.rates && root.song.rating >= 0 ? 1 : 0);
+    property <int> entries: (root.song.live ? 2 : 5) + (root.minimal ? 0 : 1) + (root.rates && root.song.rating >= 0 ? 1 : 0);
     width: Ui.touch ? 44px : 38px;
     height: btn.height;
     cma := ContextMenuArea {
@@ -202,6 +202,8 @@ export component MiniMenu inherits Rectangle {
             if !root.song.live: MenuItem { title: "Go to artist"; activated => { root.act("go-artist"); } }
             if !root.song.live: MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
             if !root.song.live: MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
+            if root.song.live: MenuItem { title: "Station picture from an image file…"; activated => { root.act("cover-file"); } }
+            if root.song.live: MenuItem { title: "Remove the station picture"; activated => { root.act("cover-clear"); } }
             if !root.minimal: MenuItem { title: "Sound chain…"; activated => { root.act("chain"); } }
         }
         btn := MiniButton {
@@ -260,6 +262,7 @@ export component MiniCover inherits Rectangle {
             CoverMenu {
                 width: parent.width;
                 height: parent.height;
+                station: root.song.live;
                 act(a) => { root.act(a); }
                 clicked => { root.do("vis"); }
             }

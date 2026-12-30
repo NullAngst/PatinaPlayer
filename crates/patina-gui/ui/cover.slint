@@ -146,10 +146,14 @@ export component CoverMenu inherits Rectangle {
     callback act(string);
     // A plain click or tap, not one that opened the menu.
     callback clicked;
+    // It's a radio station's picture.
+    in property <bool> station;
     cma := ContextMenuArea {
         Menu {
-            MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
-            MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
+            if !root.station: MenuItem { title: "Find cover art…"; activated => { root.act("cover-find"); } }
+            if !root.station: MenuItem { title: "Cover from an image file…"; activated => { root.act("cover-file"); } }
+            if root.station: MenuItem { title: "Station picture from an image file…"; activated => { root.act("cover-file"); } }
+            if root.station: MenuItem { title: "Remove the station picture"; activated => { root.act("cover-clear"); } }
         }
         hold := Timer {
             interval: LongPress.after;

@@ -284,6 +284,7 @@ All of these are in Settings, Appearance.
 
 - **Internet radio**: any stream FFmpeg can decode, Icecast and SHOUTcast included. `.pls`, `.m3u` and `.m3u8` links resolve on their own, HLS goes straight to FFmpeg, and a dropped stream reconnects, waiting a little longer each time. Test a station and it tells you what the URL turned out to be.
 - **Podcasts**: subscribe by feed URL, pick up where you left off, 0.5x to 3x speed with the pitch kept, silence trimming, and downloads for offline. While an episode plays, the speed chip on the player steps through 1x, 1.2x, 1.5x and 2x on a click, and right-click (or a long press) opens all the speeds and Skip silence. On a phone the chip sits on Now Playing beside the format.
+- **A picture for each station**: right-click one in Radio, or press and hold it on a phone, then Station picture, From an image file. While it plays you can do the same on the big cover. It shows wherever covers do: Now Playing, Radio, the queue, the terminal app, your desktop's and phone's media controls, and the other device when you play on one. A logo that isn't square is filled out instead of cut off, and one without a background gets a light or dark one, whichever it can be read on. Remove takes it away. It works for stations from your servers too, and the picture stays in PatinaPlayer's own folder.
 - Stations from a snapserver (`snapcast://` addresses) show a SNAPCAST badge in Radio, so they're told apart from the rest.
 
 ### On Android

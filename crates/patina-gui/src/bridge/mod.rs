@@ -691,16 +691,15 @@ impl State {
             Item::Album(a) => a.cover_track.clone().map(Req::Track),
             Item::Dir { path, .. } | Item::Root { path, .. } => Some(Req::Dir(path.clone())),
             Item::Artist(a) => Some(Req::Artist(a.name.clone())),
+            Item::Station { station, .. } => {
+                Some(Req::Track(patina_core::station_art::path(&station.url)))
+            }
             _ => None,
         }
     }
 
     fn playing_path(&self) -> Option<PathBuf> {
-        self.snap
-            .track
-            .as_ref()
-            .filter(|t| !t.path.as_os_str().is_empty())
-            .map(|t| t.path.clone())
+        self.snap.track.as_ref().and_then(|t| t.art_path())
     }
 }
 
