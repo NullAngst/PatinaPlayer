@@ -1,0 +1,41 @@
+name: Windows debug
+on:
+  push:
+    branches: [windows-debug]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix libz-mingw-w64-dev
+          rustup update stable; rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+          rustc -vV; x86_64-w64-mingw32-gcc -v 2>&1 | tail -3; x86_64-w64-mingw32-ld --version | head -1
+          rustc --print target-spec-json -Z unstable-options --target x86_64-pc-windows-gnu || RUSTC_BOOTSTRAP=1 rustc --print target-spec-json -Z unstable-options --target x86_64-pc-windows-gnu || true
+          mkdir out
+          export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+          b() { n=$1; shift; RUSTFLAGS="$*" cargo build --target x86_64-pc-windows-gnu --target-dir t && cp t/x86_64-pc-windows-gnu/debug/hello.exe out/$n.exe || echo "no $n"; RUSTFLAGS="$* --print link-args" cargo rustc --target x86_64-pc-windows-gnu --target-dir t2 2>&1 | grep -a ld | head -3 | cut -c1-3000; }
+          b plain
+          b static -C target-feature=+crt-static
+          b selfc -C link-self-contained=yes
+          b selfstatic -C link-self-contained=yes -C target-feature=+crt-static
+          b gccstatic -C link-arg=-static
+          b noaslr -C target-feature=+crt-static -C link-arg=-Wl,--disable-dynamicbase
+          b nohigh -C target-feature=+crt-static -C link-arg=-Wl,--disable-high-entropy-va
+          for f in out/*.exe; do echo "$f"; x86_64-w64-mingw32-objdump -p $f | grep -i 'dll name'; done
+      - uses: actions/upload-artifact@v7
+        with: {name: out, path: out}
+  run:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: out, path: out}
+      - shell: bash
+        run: |
+          set +e
+          command -v gdb
+          for f in out/*.exe; do echo "== $f"; "$f"; echo "rc $?"; done
+          for f in out/static.exe; do gdb -batch -ex run -ex bt -ex 'info registers' -ex 'x/6i $pc' -ex 'info sharedlibrary' "$f" 2>&1 | tail -60; done
