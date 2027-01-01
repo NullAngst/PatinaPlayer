@@ -6,8 +6,6 @@
 //! folder of photos isn't there to look into, or to leave a file in. A
 //! radio station's isn't a path at all, only a name for its picture.
 
-use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -52,7 +50,7 @@ impl Pictures {
             .unwrap_or(USUAL)
             .clamp(SMALLEST, BIGGEST);
         let name = req.param("path").filter(|n| !n.is_empty())?;
-        let path = |n| PathBuf::from(OsString::from_vec(n));
+        let path = crate::path_bytes::bytes_path;
         let f = match req.param("kind")?.as_slice() {
             b"track" => {
                 let song = path(name);

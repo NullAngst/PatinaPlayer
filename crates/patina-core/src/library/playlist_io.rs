@@ -14,7 +14,6 @@
 //! they turn up when the files do. Web addresses are skipped.
 
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::{Library, Result, TrackRow, file_uri};
@@ -152,8 +151,12 @@ fn file_url_path(s: &str) -> Option<PathBuf> {
 }
 
 /// Windows paths from another player ("D:\Music\x.flac") with their
-/// separators turned round, so the tail can still match.
+/// separators turned round, so the tail can still match. Where that's a
+/// whole path, it stays one.
 fn unwindows(s: &str) -> String {
+    if Path::new(s).is_absolute() && std::path::MAIN_SEPARATOR == '\\' {
+        return s.to_string();
+    }
     let s = s.replace('\\', "/");
     let b = s.as_bytes();
     if b.len() > 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
@@ -211,7 +214,8 @@ fn write_entries(f: &mut impl Write, tracks: &[TrackRow]) -> std::io::Result<()>
         // A line break in a tag would end the line early.
         let title = title.replace(['\r', '\n'], " ");
         writeln!(f, "#EXTINF:{secs},{title}")?;
-        f.write_all(t.path.as_os_str().as_bytes())?;
+        let path = crate::path_bytes::tidy(t.path.clone());
+        f.write_all(path.as_os_str().as_encoded_bytes())?;
         f.write_all(b"\n")?;
     }
     Ok(())
@@ -231,6 +235,7 @@ pub fn file_name_for(name: &str) -> String {
         .chars()
         .map(|c| if c == '/' || c.is_control() { '_' } else { c })
         .collect();
+    let s = crate::system::file_name(s);
     let s = s.trim().trim_start_matches('.');
     // A file name can have 255 bytes, and ".m3u8" goes after this.
     let s = s[..s.floor_char_boundary(200)].trim_end();
@@ -274,7 +279,7 @@ impl Library {
                 if i > 0 {
                     tail.push(b'/');
                 }
-                tail.extend_from_slice(c.as_bytes());
+                tail.extend_from_slice(&super::path_bytes(Path::new(c)));
             }
             let hits: Vec<&Vec<u8>> = candidates
                 .iter()
@@ -370,6 +375,7 @@ mod tests {
         assert_eq!(names, ["Björk.flac", "Björn.flac"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolves_locations() {
         let base = Path::new("/music/lists");

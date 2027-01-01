@@ -349,6 +349,7 @@ fn watcher_picks_up_new_and_deleted_files() {
 
 /// A name from an old disk that isn't UTF-8. The song is in the library
 /// under it, plays, and doesn't stop those after it.
+#[cfg(unix)]
 #[test]
 fn a_song_whose_name_isnt_text_is_one_like_any_other() {
     use std::ffi::OsStr;
@@ -454,6 +455,7 @@ fn deleting_every_song_while_its_running_takes_them_out() {
 }
 
 /// Needs a user who can be refused, so it passes without checking as root.
+#[cfg(unix)]
 #[test]
 fn a_folder_that_cant_be_read_keeps_its_tracks() {
     use std::os::unix::fs::PermissionsExt;
@@ -517,6 +519,7 @@ fn a_scan_stopped_halfway_goes_on_from_there() {
     assert_eq!(lib.albums(AlbumSort::Name).unwrap()[0].track_count, 2000);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_whose_name_isnt_text_opens() {
     use std::ffi::OsStr;

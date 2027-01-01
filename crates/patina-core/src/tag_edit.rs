@@ -176,7 +176,7 @@ pub fn check(c: &Change) -> Result<(), String> {
 pub fn write(path: &Path, changes: &[Change]) -> Result<(), String> {
     changes.iter().try_for_each(check)?;
     // A link stays one: what it points at is changed.
-    let file = std::fs::canonicalize(path).map_err(|e| format!("Couldn't open it: {e}"))?;
+    let file = crate::system::canonicalize(path).map_err(|e| format!("Couldn't open it: {e}"))?;
     let mut data = Cursor::new(std::fs::read(&file).map_err(|e| format!("Couldn't read it: {e}"))?);
     let cant = |e: &dyn std::fmt::Display| {
         let ext = file.extension().unwrap_or_default().to_string_lossy();

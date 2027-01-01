@@ -5,8 +5,6 @@
 //! and deletes rows for files that are gone.
 
 use std::collections::{HashMap, HashSet};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -17,6 +15,7 @@ use super::left_out::LeftOut;
 use super::moved::{self, Moves};
 use super::tags::{self, TrackMeta, album_key, normalize_genre};
 use super::{Result, bytes_path, now_secs, path_bytes, subtree_range};
+use crate::file_facts;
 use crate::track::is_audio_file;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -186,9 +185,9 @@ fn walk(path: &Path, left_out: &LeftOut, inside: &[PathBuf], out: &mut Walk, can
         match std::fs::metadata(path) {
             Ok(m) if m.is_file() => out.files.push(OnDisk {
                 path: path.to_path_buf(),
-                mtime: m.mtime(),
-                size: m.size() as i64,
-                file_id: moved::file_id(&m),
+                mtime: file_facts::changed_at(&m),
+                size: m.len() as i64,
+                file_id: moved::file_id(path, &m),
             }),
             Ok(_) => {}
             Err(e) => unread(e),
@@ -198,7 +197,8 @@ fn walk(path: &Path, left_out: &LeftOut, inside: &[PathBuf], out: &mut Walk, can
 
 fn is_hidden(p: &Path) -> bool {
     p.file_name()
-        .is_some_and(|n| n.as_bytes().starts_with(b"."))
+        .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
+        || crate::system::get().hidden.is_some_and(|hides| hides(p))
 }
 
 /// Whether a walk through `root` wouldn't get to `under`: it's hidden, like
@@ -264,7 +264,7 @@ pub fn scan_tree(
         })?;
     // A song that changed may be named here, and be in one of those.
     let inside = roots_inside(conn, under)?;
-    let disk = || std::fs::metadata(&root).ok().map(|m| m.dev());
+    let disk = || file_facts::disk(&root);
     let before = disk();
     if !left_out.covers(&root, under) && !passed_by(&root, under) {
         walk(under, left_out, &inside, &mut found, cancel);
@@ -671,7 +671,7 @@ pub fn read_again(lib: &mut super::Library, files: &[PathBuf]) -> Result<()> {
             "UPDATE tracks SET mtime = 0 WHERE path = ?1",
             [path_bytes(f)],
         )?;
-        let size = meta.size() as i64;
+        let size = meta.len() as i64;
         for table in ["loudness", "waveforms"] {
             lib.conn.execute(
                 &format!("UPDATE {table} SET size = ?2 WHERE song = ?1 AND size IS NOT NULL"),

@@ -12,15 +12,16 @@ pub mod heard;
 pub mod null;
 #[cfg(feature = "pipewire")]
 pub mod pipewire;
+#[cfg(unix)]
 pub mod reserve;
-#[cfg(any(feature = "alsa", feature = "pipewire", target_os = "android", test))]
-mod tail;
+pub mod tail;
 
 use super::render::Renderer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Backend {
-    /// PipeWire, falling back to ALSA if no PipeWire daemon answers.
+    /// PipeWire, falling back to ALSA if no PipeWire daemon answers. On a
+    /// system with its own way out, that.
     #[default]
     Auto,
     PipeWire,
@@ -245,6 +246,9 @@ pub enum OutputError {
     NoAlsa,
     #[error("{0}")]
     AAudio(String),
+    /// From a system with its own way out.
+    #[error("{0}")]
+    System(String),
     /// The device can't play this rate. It offered `got`.
     #[error("{device} can't play {want} Hz (it offered {got} Hz)")]
     Rate { device: String, want: u32, got: u32 },
@@ -292,6 +296,13 @@ pub struct OutDevice {
 /// the daemon answers, else ALSA's. Never includes the system default,
 /// which is no device at all.
 pub fn list_outputs(backend: Backend) -> Vec<OutDevice> {
+    if let Some(sound) = crate::system::get().sound {
+        return if backend == Backend::Null {
+            Vec::new()
+        } else {
+            sound.devices()
+        };
+    }
     #[cfg(feature = "pipewire")]
     if matches!(backend, Backend::Auto | Backend::PipeWire) {
         match pipewire::list_sinks() {
@@ -370,6 +381,12 @@ pub fn open(cfg: &OutputConfig, renderer: Renderer) -> Result<Box<dyn Output>, O
             renderer,
         )?));
     }
+    // Whatever the config asks for: it may come from another computer.
+    if let Some(sound) = crate::system::get().sound
+        && cfg.backend != Backend::Null
+    {
+        return sound.open(cfg, renderer);
+    }
     match cfg.backend {
         Backend::Null => Ok(Box::new(null::NullOutput::start(renderer, None))),
         // Android has one way out: AAudio.
@@ -419,8 +436,7 @@ pub fn open(cfg: &OutputConfig, renderer: Renderer) -> Result<Box<dyn Output>, O
 /// any source. Dither for integer outputs belongs to the backend that
 /// knows the target depth.
 #[inline]
-#[cfg_attr(not(any(feature = "alsa", target_os = "android")), allow(dead_code))]
-pub(crate) fn to_f32(s: f64) -> f32 {
+pub fn to_f32(s: f64) -> f32 {
     s as f32
 }
 
@@ -472,8 +488,7 @@ impl Dither {
 /// The inverse of the decoder's scale, so 16 and 24-bit PCM round-trip
 /// exactly when nothing touched the samples.
 #[inline]
-#[cfg_attr(not(any(feature = "alsa", target_os = "android")), allow(dead_code))]
-pub(crate) fn to_int(s: f64, bits: u32) -> i64 {
+pub fn to_int(s: f64, bits: u32) -> i64 {
     let scale = (1i64 << (bits - 1)) as f64;
     let v = (s * scale).round();
     v.clamp(-scale, scale - 1.0) as i64

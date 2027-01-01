@@ -372,8 +372,7 @@ impl Item {
     /// The server songs it stands for, as a pin would keep them.
     pub fn pin(&self, mode: ArtistMode) -> Option<crate::cache::Pin> {
         use crate::cache::{Pin, PinKind};
-        use std::os::unix::ffi::OsStrExt;
-        let path = |p: &std::path::Path| p.as_os_str().as_bytes().to_vec();
+        let path = |p: &std::path::Path| crate::path_bytes::path_bytes(p).into_owned();
         Some(match self {
             Item::Album(a) => Pin::new(PinKind::Album, a.key.clone(), a.name.clone()),
             Item::Artist(a) => Pin::new(
@@ -1279,8 +1278,7 @@ pub fn open(item: &Item) -> Option<Source> {
         }),
         Item::Pinned(p) => {
             use crate::cache::PinKind;
-            use std::os::unix::ffi::OsStrExt;
-            let path = || PathBuf::from(std::ffi::OsStr::from_bytes(&p.pin.key));
+            let path = || crate::path_bytes::bytes_path(p.pin.key.clone());
             match p.pin.kind {
                 PinKind::Album => Some(Source::Album {
                     key: p.pin.key_str(),

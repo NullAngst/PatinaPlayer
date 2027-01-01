@@ -13,11 +13,8 @@
 //!
 //! On Linux it's an ALSA hardware device (`exclusive_alsa`). On Android
 //! it's AAudio on a USB DAC the system has set to bit-perfect (`aaudio`).
-//! The parts here are shared.
-
-// A build with no bit-perfect path (no ALSA, not Android) keeps these for
-// the tests only.
-#![cfg_attr(not(any(feature = "alsa", target_os = "android")), allow(dead_code))]
+//! A system with its own way out brings its own ([`crate::system`]). The
+//! parts here are shared.
 
 use super::{to_f32, to_int};
 use crate::audio::Depth;
@@ -79,7 +76,7 @@ pub struct ExclusiveInfo {
 
 /// A sample format a bit-perfect device can take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sample {
+pub enum Sample {
     S16,
     S24In32,
     S24Packed,
@@ -88,7 +85,7 @@ pub(crate) enum Sample {
 }
 
 impl Sample {
-    pub(crate) fn bytes(self) -> usize {
+    pub fn bytes(self) -> usize {
         match self {
             Sample::S16 => 2,
             Sample::S24Packed => 3,
@@ -99,7 +96,7 @@ impl Sample {
 
 /// Formats that carry `depth` without losing a bit, best first. A 16-bit
 /// source in a 32-bit container is still exact: the low bits are zero.
-pub(crate) fn candidates(depth: Depth) -> (Vec<Sample>, Vec<Sample>) {
+pub fn candidates(depth: Depth) -> (Vec<Sample>, Vec<Sample>) {
     use Sample::*;
     match depth {
         Depth::Int(b) if b <= 16 => (vec![S16, S24Packed, S24In32, S32], vec![]),
@@ -131,7 +128,7 @@ pub type Refused = Box<(String, Renderer)>;
 /// Pack a block of f64 samples into `out` as the device's format. Returns
 /// the bytes written. Integer conversion is the exact inverse of the
 /// decoder's, so 16 and 24-bit sources come out bit for bit.
-pub(crate) fn encode(block: &[f64], sample: Sample, out: &mut [u8]) -> usize {
+pub fn encode(block: &[f64], sample: Sample, out: &mut [u8]) -> usize {
     let mut i = 0;
     for &s in block {
         match sample {
@@ -161,38 +158,56 @@ pub(crate) fn encode(block: &[f64], sample: Sample, out: &mut [u8]) -> usize {
     i
 }
 
-/// No bit-perfect path on this platform.
+/// The system's own bit-perfect output, if it has one.
 #[cfg(not(any(feature = "alsa", target_os = "android")))]
-pub struct ExclusiveOutput;
+pub struct ExclusiveOutput(Box<dyn super::Output>);
 
 #[cfg(not(any(feature = "alsa", target_os = "android")))]
 impl ExclusiveOutput {
     pub fn try_start(
-        _cfg: &super::OutputConfig,
-        _depth: Depth,
+        cfg: &super::OutputConfig,
+        depth: Depth,
         renderer: Renderer,
-        _shared: SharedRef,
+        shared: SharedRef,
     ) -> Result<Self, Refused> {
-        Err(Box::new((
-            "this build has no bit-perfect output".into(),
-            renderer,
-        )))
+        match crate::system::get().sound {
+            Some(s) => s.open_exclusive(cfg, depth, renderer, shared).map(Self),
+            None => Err(Box::new((
+                "this build has no bit-perfect output".into(),
+                renderer,
+            ))),
+        }
     }
 }
 
 #[cfg(not(any(feature = "alsa", target_os = "android")))]
 impl super::Output for ExclusiveOutput {
     fn describe(&self) -> String {
-        String::new()
+        self.0.describe()
     }
     fn error(&self) -> Option<String> {
-        None
+        self.0.error()
+    }
+    fn exclusive(&self) -> Option<ExclusiveInfo> {
+        self.0.exclusive()
+    }
+    fn unheard(&self) -> std::time::Duration {
+        self.0.unheard()
+    }
+    fn set_hw_volume(&self, slider: f64) -> bool {
+        self.0.set_hw_volume(slider)
+    }
+    fn device(&self) -> Option<crate::eq::OutputDevice> {
+        self.0.device()
     }
 }
 
 #[cfg(not(any(feature = "alsa", target_os = "android")))]
 pub fn list_devices() -> Vec<HwDevice> {
-    Vec::new()
+    crate::system::get()
+        .sound
+        .map(|s| s.exclusive_devices())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

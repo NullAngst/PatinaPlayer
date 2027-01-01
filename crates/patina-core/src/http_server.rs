@@ -16,14 +16,12 @@
 //! With nobody connecting, nothing runs: the listener's thread sleeps until
 //! someone does, or until it's over.
 
-use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-
-use rustix::event::{PollFd, PollFlags, poll};
 
 /// Time for a whole request to arrive.
 pub const DEADLINE: Duration = Duration::from_secs(10);
@@ -313,18 +311,19 @@ fn write_response(
 /// "address in use".
 pub struct Serving {
     stop: Arc<AtomicBool>,
-    /// The thread wakes up when this closes.
-    awake: Option<PipeWriter>,
+    /// The thread wakes up when this goes.
+    awake: Option<waiting::Awake>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Drop for Serving {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        drop(self.awake.take());
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        let Some(t) = self.thread.take() else { return };
+        if let Some(a) = self.awake.take() {
+            a.wake(&t);
         }
+        let _ = t.join();
     }
 }
 
@@ -339,18 +338,17 @@ pub fn serve(
     name: &str,
     handle: impl Fn(TcpStream, IpAddr) + Send + Sync + 'static,
 ) -> std::io::Result<Serving> {
-    // One that's gone again by the time it's taken mustn't leave the
-    // thread waiting for the next.
-    listener.set_nonblocking(true)?;
-    let (over, awake) = std::io::pipe()?;
+    let (over, awake) = waiting::start(&listener)?;
     let handle = Arc::new(handle);
     let open = Arc::new(AtomicUsize::new(0));
     let conn_name = format!("{name}-conn");
     let thread = std::thread::Builder::new().name(name.to_string());
     let name = name.to_string();
     let accept = move || {
-        while wait_for_one(&listener, &over) {
+        while waiting::for_one(&listener, &over) {
             let (mut sock, peer) = match listener.accept() {
+                // Nobody, but the knock that says it's over.
+                Ok(_) if waiting::is_over(&over) => return,
                 Ok(a) => a,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
                 Err(e) => {
@@ -386,22 +384,98 @@ pub fn serve(
     })
 }
 
-/// Sleep until someone connects. False when it's over instead.
-fn wait_for_one(listener: &TcpListener, over: &PipeReader) -> bool {
-    loop {
-        let mut both = [
-            PollFd::new(listener, PollFlags::IN),
-            PollFd::new(over, PollFlags::IN),
-        ];
-        match poll(&mut both, None) {
-            Ok(_) if !both[1].revents().is_empty() => return false,
-            Ok(_) => return true,
-            Err(rustix::io::Errno::INTR) => {}
-            Err(e) => {
-                log::warn!("can't wait for connections: {e}");
-                std::thread::sleep(ACCEPT_AGAIN);
+/// Waiting for a connection and for the end at once.
+#[cfg(unix)]
+mod waiting {
+    use super::*;
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::io::{PipeReader, PipeWriter};
+
+    pub type Over = PipeReader;
+    /// Closing it is what wakes the thread.
+    pub struct Awake(#[expect(dead_code, reason = "open for as long as it's kept")] PipeWriter);
+
+    pub fn start(listener: &TcpListener) -> std::io::Result<(Over, Awake)> {
+        // One that's gone again by the time it's taken mustn't leave the
+        // thread waiting for the next.
+        listener.set_nonblocking(true)?;
+        let (over, awake) = std::io::pipe()?;
+        Ok((over, Awake(awake)))
+    }
+
+    impl Awake {
+        pub fn wake(self, _thread: &JoinHandle<()>) {}
+    }
+
+    /// Sleep until someone connects. False when it's over instead.
+    pub fn for_one(listener: &TcpListener, over: &Over) -> bool {
+        loop {
+            let mut both = [
+                PollFd::new(listener, PollFlags::IN),
+                PollFd::new(over, PollFlags::IN),
+            ];
+            match poll(&mut both, None) {
+                Ok(_) if !both[1].revents().is_empty() => return false,
+                Ok(_) => return true,
+                Err(rustix::io::Errno::INTR) => {}
+                Err(e) => {
+                    log::warn!("can't wait for connections: {e}");
+                    std::thread::sleep(ACCEPT_AGAIN);
+                }
             }
         }
+    }
+
+    pub fn is_over(_over: &Over) -> bool {
+        false
+    }
+}
+
+/// The same where a pipe can't be waited for together with a listener: the
+/// thread sleeps in `accept`, and the end is a connection too, from here.
+#[cfg(not(unix))]
+mod waiting {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+
+    pub type Over = Arc<AtomicBool>;
+    pub struct Awake {
+        over: Over,
+        at: SocketAddr,
+    }
+
+    /// How long the thread gets to notice.
+    const NOTICE: Duration = Duration::from_secs(2);
+
+    pub fn start(listener: &TcpListener) -> std::io::Result<(Over, Awake)> {
+        let mut at = listener.local_addr()?;
+        if at.ip().is_unspecified() {
+            at.set_ip(match at.ip() {
+                IpAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
+                IpAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
+            });
+        }
+        let over = Over::default();
+        Ok((over.clone(), Awake { over, at }))
+    }
+
+    impl Awake {
+        pub fn wake(self, thread: &JoinHandle<()>) {
+            self.over.store(true, Ordering::Release);
+            let until = Instant::now() + NOTICE;
+            while !thread.is_finished() && Instant::now() < until {
+                let _ = TcpStream::connect_timeout(&self.at, Duration::from_millis(200));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    pub fn for_one(_listener: &TcpListener, over: &Over) -> bool {
+        !is_over(over)
+    }
+
+    pub fn is_over(over: &Over) -> bool {
+        over.load(Ordering::Acquire)
     }
 }
 

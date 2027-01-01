@@ -5,7 +5,6 @@
 
 use crate::locks::LockExt;
 use std::collections::{BTreeSet, HashMap};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,6 +16,8 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use super::left_out::LeftOut;
 use super::scan::{self, ScanStats, Step};
 use super::{Library, Result};
+use crate::file_facts::disk;
+use crate::system::canonicalize;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScanStatus {
@@ -481,7 +482,7 @@ fn real_path(p: &Path) -> PathBuf {
     const LINKS_MAX: usize = 40;
     let mut p = p.to_path_buf();
     for _ in 0..LINKS_MAX {
-        if let Ok(real) = std::fs::canonicalize(&p) {
+        if let Ok(real) = canonicalize(&p) {
             return real;
         }
         // The part that's a link to nowhere, if there is one.
@@ -498,12 +499,11 @@ fn real_path(p: &Path) -> PathBuf {
     // As far as it's there, for a link that goes by way of "..".
     let there = p.ancestors().find_map(|a| {
         let rest = p.strip_prefix(a).ok()?;
-        Some(std::fs::canonicalize(a).ok()?.join(rest))
+        Some(canonicalize(a).ok()?.join(rest))
     });
     there.unwrap_or(p)
 }
 
-/// The disk `p` is on.
 /// These without the ones inside another of them. In their order, what's
 /// in a folder follows it, so the last one kept is all there is to check.
 fn topmost(paths: BTreeSet<PathBuf>) -> Vec<PathBuf> {
@@ -514,10 +514,6 @@ fn topmost(paths: BTreeSet<PathBuf>) -> Vec<PathBuf> {
         }
     }
     out
-}
-
-fn disk(p: &Path) -> Option<u64> {
-    std::fs::metadata(p).ok().map(|m| m.dev())
 }
 
 #[cfg(test)]
@@ -560,6 +556,7 @@ mod tests {
         assert_eq!(w.scan_in(), Some(Duration::ZERO));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_to_a_drive_thats_away_is_the_same_folder() {
         let d = tempfile::tempdir().unwrap();

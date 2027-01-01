@@ -11,4 +11,8 @@ mod art;
 pub mod bridge;
 pub mod desktop;
 pub mod platform;
+#[cfg(not(target_os = "android"))]
+pub mod run;
 pub mod system_theme;
+#[cfg(not(target_os = "android"))]
+pub mod tray_picture;

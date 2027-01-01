@@ -439,8 +439,7 @@ impl Client {
 
     /// Any picture the other player has, `size` pixels square.
     pub fn picture(&self, p: &Picture, size: u32) -> Result<Option<Vec<u8>>, String> {
-        use std::os::unix::ffi::OsStrExt;
-        let name = |p: &Path| percent_encode(p.as_os_str().as_bytes());
+        let name = |p: &Path| percent_encode(&crate::path_bytes::path_bytes(p));
         let (kind, name) = match p {
             Picture::Track(p) => ("track", name(p)),
             Picture::Dir(p) => ("dir", name(p)),

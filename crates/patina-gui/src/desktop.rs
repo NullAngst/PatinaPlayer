@@ -7,13 +7,17 @@
 //!
 //! Android has neither: its media session and notification live in the
 //! app's Java service, fed from `crates/patina-android`. There, this is a
-//! stand-in that does nothing.
+//! stand-in that does nothing. Any other system brings its own through
+//! `set_maker`.
 
 #[cfg(target_os = "android")]
 pub use stand_in::Desktop;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(unix, not(target_os = "android")))]
 pub use linux::Desktop;
+
+#[cfg(not(unix))]
+pub use elsewhere::{Desktop, Parts, set_maker};
 
 /// What the desktop asked the window to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,9 +50,57 @@ mod stand_in {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+/// A system without D-Bus: its own program brings the tray and the media
+/// keys.
+#[cfg(not(unix))]
+mod elsewhere {
+    use super::Action;
+    use patina_core::browse::far::Heard;
+    use std::sync::OnceLock;
+
+    /// What [`Desktop`] is made of there. Made and used on the UI thread.
+    pub trait Parts {
+        fn has_tray(&self) -> bool;
+        fn set_tray(&mut self, on: bool);
+        /// Publish the state of the player that's `heard`, and collect what
+        /// was asked of the window.
+        fn tick(&mut self, heard: Heard) -> Vec<Action>;
+    }
+
+    pub type Maker = fn(Heard, bool) -> Box<dyn Parts>;
+
+    static MAKER: OnceLock<Maker> = OnceLock::new();
+
+    /// Say how they're made, before the window starts.
+    pub fn set_maker(m: Maker) {
+        let _ = MAKER.set(m);
+    }
+
+    /// Nothing at all unless somebody brought them.
+    pub struct Desktop(Option<Box<dyn Parts>>);
+
+    impl Desktop {
+        pub fn start(heard: Heard, tray: bool) -> Self {
+            Desktop(MAKER.get().map(|make| make(heard, tray)))
+        }
+        pub fn has_tray(&self) -> bool {
+            self.0.as_ref().is_some_and(|p| p.has_tray())
+        }
+        pub fn set_tray(&mut self, on: bool) {
+            if let Some(p) = &mut self.0 {
+                p.set_tray(on);
+            }
+        }
+        pub fn tick(&mut self, heard: Heard) -> Vec<Action> {
+            self.0.as_mut().map(|p| p.tick(heard)).unwrap_or_default()
+        }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
 mod linux {
     use super::Action;
+    use crate::tray_picture::TrayPictures;
 
     use crossbeam_channel::{Receiver, Sender, unbounded};
     use ksni::blocking::{Handle, TrayMethods};
@@ -100,7 +152,7 @@ mod linux {
                 actions: self.tray_tx.clone(),
                 state: PlayState::Stopped,
                 title: String::new(),
-                icons: Icons::new(),
+                icons: TrayPictures::new(),
             };
             // A Flatpak can't have the name on the bus that a tray icon
             // usually takes. The tray finds it without.
@@ -176,7 +228,7 @@ mod linux {
         actions: Sender<Action>,
         state: PlayState,
         title: String,
-        icons: Icons,
+        icons: TrayPictures,
     }
 
     impl ksni::Tray for Tray {
@@ -195,7 +247,7 @@ mod linux {
         // A pixmap rather than a theme icon name: hosts prefer the name when
         // they have it, and the name can't show whether it's playing.
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-            self.icons.for_state(self.state)
+            icons(&self.icons, self.state)
         }
 
         fn tool_tip(&self) -> ksni::ToolTip {
@@ -267,76 +319,9 @@ mod linux {
         }
     }
 
-    /// The app icon at tray sizes, with a play or pause mark in the corner.
-    struct Icons {
-        base: Vec<image::RgbaImage>,
-    }
-
-    const SIZES: [u32; 3] = [22, 32, 64];
-
-    impl Icons {
-        fn new() -> Self {
-            let load = |bytes: &[u8]| {
-                image::load_from_memory(bytes)
-                    .map(|i| i.to_rgba8())
-                    .unwrap_or_else(|_| image::RgbaImage::new(1, 1))
-            };
-            let big = load(include_bytes!("../../../assets/patinaplayer.png"));
-            // The simple drawing for tray sizes: the full one's buttons and
-            // stripes turn to mush at 22 px.
-            let small = load(include_bytes!("../../../assets/patinaplayer-small.png"));
-            Self {
-                base: SIZES
-                    .iter()
-                    .map(|&s| {
-                        let src = if s <= 32 { &small } else { &big };
-                        image::imageops::resize(src, s, s, image::imageops::FilterType::Lanczos3)
-                    })
-                    .collect(),
-            }
-        }
-
-        fn for_state(&self, state: PlayState) -> Vec<ksni::Icon> {
-            self.base
-                .iter()
-                .map(|b| {
-                    let mut img = b.clone();
-                    mark(&mut img, state);
-                    argb(&img)
-                })
-                .collect()
-        }
-    }
-
-    /// A small badge in the bottom-right corner: a triangle while playing,
-    /// two bars while paused, nothing when stopped.
-    fn mark(img: &mut image::RgbaImage, state: PlayState) {
-        if state == PlayState::Stopped {
-            return;
-        }
-        let s = img.width() as f64;
-        let r = s * 0.24;
-        let (cx, cy) = (s - r - 0.5, s - r - 0.5);
-        // The icon's orange, on its dark brown, for "something's happening".
-        let disc = image::Rgba([0xE0, 0x7A, 0x2E, 0xFF]);
-        let ink = image::Rgba([0x2B, 0x24, 0x20, 0xFF]);
-        for y in 0..img.height() {
-            for x in 0..img.width() {
-                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-                let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
-                if d > r {
-                    continue;
-                }
-                let (u, v) = ((px - cx) / r, (py - cy) / r);
-                let on = match state {
-                    // Triangle pointing right.
-                    PlayState::Playing => u > -0.35 && u < 0.5 && v.abs() < (0.5 - u) * 0.62,
-                    // Two bars.
-                    _ => v.abs() < 0.45 && ((u > -0.42 && u < -0.12) || (u > 0.12 && u < 0.42)),
-                };
-                img.put_pixel(x, y, if on { ink } else { disc });
-            }
-        }
+    /// The tray's pictures, as ksni takes them.
+    fn icons(t: &TrayPictures, state: PlayState) -> Vec<ksni::Icon> {
+        t.for_state(state).iter().map(argb).collect()
     }
 
     fn argb(img: &image::RgbaImage) -> ksni::Icon {
@@ -349,26 +334,6 @@ mod linux {
             width: img.width() as i32,
             height: img.height() as i32,
             data,
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn icons_carry_the_state() {
-            let i = Icons::new();
-            let stopped = i.for_state(PlayState::Stopped);
-            let playing = i.for_state(PlayState::Playing);
-            let paused = i.for_state(PlayState::Paused);
-            assert_eq!(stopped.len(), SIZES.len());
-            for (k, s) in SIZES.iter().enumerate() {
-                assert_eq!(playing[k].width, *s as i32);
-                assert_eq!(playing[k].data.len(), (s * s * 4) as usize);
-                assert_ne!(playing[k].data, stopped[k].data);
-                assert_ne!(playing[k].data, paused[k].data);
-            }
         }
     }
 }

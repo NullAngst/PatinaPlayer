@@ -19,7 +19,6 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -298,9 +297,7 @@ impl Read for PartReader {
                 // Behind the download: from the file.
                 self.ahead = None;
                 let n = (done - self.pos).min(buf.len() as u64) as usize;
-                let got = self
-                    .file
-                    .read_at(&mut buf[..n], self.pos)
+                let got = crate::file_facts::read_at(&self.file, &mut buf[..n], self.pos)
                     .map_err(|e| self.failed(e))?;
                 self.pos += got as u64;
                 return Ok(got);

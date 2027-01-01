@@ -26,7 +26,6 @@ pub mod summary;
 pub mod tags;
 pub mod waveforms;
 
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -81,10 +80,7 @@ pub fn backup_dest() -> PathBuf {
 /// Where a backup or an export waits for a save dialog to take it: the
 /// app's cache.
 pub fn backup_scratch(name: &str) -> PathBuf {
-    dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("patinaplayer")
-        .join(name)
+    crate::config::cache_dir().join(name)
 }
 
 /// A backup's file name: `patinaplayer-library-2026-11-14-0352.db`.
@@ -95,13 +91,7 @@ pub fn backup_name() -> String {
     )
 }
 
-pub(crate) fn path_bytes(p: &Path) -> &[u8] {
-    p.as_os_str().as_bytes()
-}
-
-pub(crate) fn bytes_path(b: Vec<u8>) -> PathBuf {
-    PathBuf::from(std::ffi::OsString::from_vec(b))
-}
+pub(crate) use crate::path_bytes::{bytes_path, path_bytes};
 
 /// Byte range [lo, hi) holding every path strictly under `dir`.
 /// '/' + 1 is '0', so "dir/" .. "dir0" covers exactly the subtree.
@@ -125,7 +115,7 @@ pub(crate) fn now_secs() -> i64 {
 /// URI a playlist stores for a local file.
 pub fn file_uri(path: &Path) -> Vec<u8> {
     let mut v = b"file:".to_vec();
-    v.extend_from_slice(path_bytes(path));
+    v.extend_from_slice(&path_bytes(path));
     v
 }
 
@@ -925,7 +915,7 @@ impl Library {
             if !first.is_empty() && seen.insert(first) {
                 children.push((
                     String::from_utf8_lossy(first).into_owned(),
-                    dir.join(std::ffi::OsStr::from_bytes(first)),
+                    crate::path_bytes::tidy(dir.join(crate::path_bytes::bytes_name(first))),
                 ));
             }
         }

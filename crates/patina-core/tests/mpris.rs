@@ -2,6 +2,7 @@
 //! widget drives it: method calls, property reads and writes, and the
 //! change signals. Skipped when `dbus-daemon` isn't installed. Needs the
 //! `ffmpeg` command on PATH for the test tones.
+#![cfg(unix)]
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};

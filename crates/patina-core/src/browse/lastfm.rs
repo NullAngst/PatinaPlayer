@@ -49,6 +49,9 @@ pub fn open_url(url: &str) -> bool {
     if !web || std::env::var_os("PATINA_NO_BROWSER").is_some() {
         return false;
     }
+    if let Some(open) = crate::system::get().open_page {
+        return open(url);
+    }
     std::process::Command::new("xdg-open")
         .arg(url)
         .stdout(std::process::Stdio::null())

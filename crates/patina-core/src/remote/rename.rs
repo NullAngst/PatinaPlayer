@@ -42,7 +42,7 @@ pub fn rename_source(lib: &mut Library, old: &str, new: &str) -> Result<(), LibE
         params![from, to],
     )?;
     for (table, column, text) in NAMED {
-        rename_in(&tx, (table, column, text), from, to)?;
+        rename_in(&tx, (table, column, text), &from, &to)?;
     }
     tx.execute(
         "UPDATE favorites SET server = ?2 WHERE server = ?1",

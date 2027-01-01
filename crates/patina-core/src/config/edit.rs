@@ -34,7 +34,7 @@ pub(super) fn edit(
     if changed {
         // Through a symlink: with the config kept in a folder of dotfiles,
         // it's the file there that changes.
-        let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let file = crate::system::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let access = if codes::has_codes(&doc) {
             Access::Private
         } else {

@@ -1,0 +1,60 @@
+[package]
+name = "patina-windows"
+description = "PatinaPlayer for Windows: the same core and window, WASAPI output, and everything else that only Windows has"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+# The desktop app's EXE. build_exe.sh gives it its real name. On any other
+# system it compiles to a program that only says so.
+[[bin]]
+name = "patinaplayer-windows"
+path = "src/main.rs"
+
+[features]
+# Link the FFmpeg built by build_ffmpeg.sh.
+static-ffmpeg = ["patina-core/static-ffmpeg"]
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+patina-core = { path = "../crates/patina-core", default-features = false }
+patina-gui = { path = "../crates/patina-gui", default-features = false }
+anyhow = "1"
+log = "0.4"
+crossbeam-channel = "0.5"
+# Sound: shared and exclusive mode, the devices, and when sound comes out.
+wasapi = "0.29"
+# The tray icon and its menu.
+tray-icon = { version = "0.29", default-features = false }
+# Media keys, and the panel that shows what's playing.
+souvlaki = "0.9"
+# Saved passwords, in Credential Manager.
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+# Which file a file is, whatever it's called.
+file-id = "0.2"
+# Web pages, in the default browser.
+open = "5"
+# What's left: the window that gets the media keys, whether the connection
+# is metered, the console, the thread's priority for sound.
+windows = { version = "0.101", features = [
+    "Networking_Connectivity",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+# The icon and the version in the EXE.
+winresource = "0.1"

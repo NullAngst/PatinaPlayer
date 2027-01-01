@@ -2,6 +2,7 @@
 //! in paths.
 
 use super::*;
+use crate::path_bytes::{path_bytes, tidy};
 
 pub const APP_DIR: &str = "patinaplayer";
 
@@ -16,16 +17,21 @@ pub fn config_dir() -> PathBuf {
 /// offline files live. Kept out of `~/.cache` on purpose, since cleaners
 /// like BleachBit wipe that.
 pub fn data_dir() -> PathBuf {
-    dirs::data_dir()
+    // The same as data_dir on Linux. Where there are two, the other one
+    // follows you from computer to computer, and this one stays.
+    dirs::data_local_dir()
         .unwrap_or_else(|| home().join(".local/share"))
         .join(APP_DIR)
 }
 
 /// `~/.cache/patinaplayer`
 pub fn cache_dir() -> PathBuf {
-    dirs::cache_dir()
+    let d = dirs::cache_dir()
         .unwrap_or_else(|| home().join(".cache"))
-        .join(APP_DIR)
+        .join(APP_DIR);
+    // Some systems have one place for both. Clearing the cache mustn't take
+    // the library with it.
+    if d == data_dir() { d.join("cache") } else { d }
 }
 
 pub fn config_path() -> PathBuf {
@@ -50,9 +56,9 @@ pub fn expand_tilde(p: &str) -> PathBuf {
     if p == "~" {
         home()
     } else if let Some(rest) = p.strip_prefix("~/") {
-        home().join(rest)
+        tidy(home().join(rest))
     } else {
-        PathBuf::from(p)
+        tidy(PathBuf::from(p))
     }
 }
 
@@ -61,8 +67,14 @@ pub fn expand_tilde(p: &str) -> PathBuf {
 pub fn contract_tilde(p: &Path) -> String {
     let h = home();
     match p.strip_prefix(&h) {
-        Ok(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        Ok(rest) if !rest.as_os_str().is_empty() => format!("~/{}", text(rest)),
         Ok(_) => "~".into(),
-        Err(_) => p.display().to_string(),
+        Err(_) => text(p),
     }
+}
+
+/// A path as the config has it: parted by "/" everywhere, since a "\\" means
+/// something else in TOML.
+fn text(p: &Path) -> String {
+    String::from_utf8_lossy(&path_bytes(p)).into_owned()
 }

@@ -339,7 +339,7 @@ pub fn shutdown(browser: &mut Browser, fade_ms: u32) {
 /// Resolve a path from the command line, with `~` expanded.
 pub fn absolute(p: &Path) -> std::io::Result<PathBuf> {
     let expanded = config::expand_tilde(&p.to_string_lossy());
-    std::fs::canonicalize(&expanded).or_else(|_| std::path::absolute(&expanded))
+    crate::system::canonicalize(&expanded).or_else(|_| std::path::absolute(&expanded))
 }
 
 /// `--add-folder` / `--remove-folder`: edit the config and report.

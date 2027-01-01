@@ -9,7 +9,6 @@
 //! folder taken out of Settings and put back somewhere else.
 
 use std::collections::{HashMap, HashSet};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -19,10 +18,11 @@ use super::{Result, bytes_path, file_uri, now_secs, path_bytes};
 /// Which file this is on its disk, whatever it's called: its inode and when
 /// it was made. The time keeps an inode that's used again for another file
 /// from passing for the old one. None where the disk doesn't tell.
-pub fn file_id(m: &std::fs::Metadata) -> Option<String> {
+pub fn file_id(path: &Path, m: &std::fs::Metadata) -> Option<String> {
     let made = m.created().ok()?;
     let made = made.duration_since(std::time::UNIX_EPOCH).ok()?;
-    Some(format!("{}-{}", m.ino(), made.as_nanos()))
+    let number = crate::file_facts::number(path, m)?;
+    Some(format!("{number}-{}", made.as_nanos()))
 }
 
 /// A song as it was, for finding it again.
@@ -272,7 +272,7 @@ pub fn finish(conn: &Connection, moves: &Moves) -> Result<()> {
         }
     }
     for (old, new) in renamed_folders(&moves.files) {
-        rename_favorite(conn, "folder", path_bytes(&old), path_bytes(&new))?;
+        rename_favorite(conn, "folder", &path_bytes(&old), &path_bytes(&new))?;
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
         conn.execute(
             "UPDATE favorites SET label = ?3 WHERE kind = 'folder' AND key = ?1 AND label = ?2",

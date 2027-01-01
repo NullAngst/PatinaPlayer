@@ -12,6 +12,7 @@ use rusqlite::{Connection, params};
 
 use super::{SongKey, Tier};
 use crate::library::{ArtistMode, LibError, Library, TrackRow};
+use crate::path_bytes::{bytes_path, path_bytes};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stored {
@@ -32,16 +33,6 @@ pub fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
-}
-
-fn path_bytes(p: &Path) -> Vec<u8> {
-    use std::os::unix::ffi::OsStrExt;
-    p.as_os_str().as_bytes().to_vec()
-}
-
-fn bytes_path(b: Vec<u8>) -> PathBuf {
-    use std::os::unix::ffi::OsStringExt;
-    PathBuf::from(std::ffi::OsString::from_vec(b))
 }
 
 pub fn load(conn: &Connection) -> rusqlite::Result<Vec<Stored>> {
@@ -140,7 +131,7 @@ fn clean(part: &str) -> String {
     if s.is_empty() || s == ".." {
         "_".into()
     } else {
-        s
+        crate::system::file_name(s)
     }
 }
 
@@ -205,8 +196,8 @@ pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if e.raw_os_error() == Some(18) => {
-            // EXDEV: ~/.cache on another disk than ~/.local/share.
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            // ~/.cache on another disk than ~/.local/share.
             std::fs::copy(from, to)?;
             std::fs::remove_file(from)
         }

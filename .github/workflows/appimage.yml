@@ -1,10 +1,10 @@
 name: Release
 
-# Builds the AppImage, the Flatpak, the two Android APKs, the FreeBSD tarball
-# and the Docker image from a tag and attaches them to that tag's release,
-# which has to exist already. The image goes on ghcr.io instead, and the
-# Flatpak also goes in the repository on GitHub Pages that
-# installed copies update from.
+# Builds the AppImage, the Flatpak, the two Android APKs, the FreeBSD
+# tarball, the Windows EXE and the Docker image from a tag and attaches them
+# to that tag's release, which has to exist already. The image goes on
+# ghcr.io instead, and the Flatpak also goes in the repository on GitHub
+# Pages that installed copies update from.
 # Nothing here runs on a push: make the release and its tag on the Releases
 # page first, then run this from Actions, Run workflow, with that tag picked
 # under "Use workflow from". Pushes to main and pull requests only run CI

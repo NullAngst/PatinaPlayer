@@ -65,9 +65,13 @@ Slint's Android backend panics on a mouse wheel (scroll events hit a `todo!()` i
 
 Without a release key in the environment it signs with a debug key kept in `target/android-debug.keystore`, which is fine for your own phone. The script's header lists the four signing variables.
 
+### The Windows EXE, locally
+
+`bash Windows/build_exe.sh`, on Linux. [Windows/README.md](Windows/README.md) has what it needs.
+
 ## How it's put together
 
-It's two apps on one core: a desktop app (Slint) that's also the Android app, and a terminal app (ratatui). They share the config, the library and every view, so a fix to how something behaves lands in both. Two small ones use the same core for playing on another device: the TV app and the Docker version.
+It's two apps on one core: a desktop app (Slint) that's also the Android app, and a terminal app (ratatui). The desktop app is the Windows one as well. They share the config, the library and every view, so a fix to how something behaves lands in both. Two small ones use the same core for playing on another device: the TV app and the Docker version.
 
 ```
 crates/
@@ -77,6 +81,7 @@ crates/
   patina-android/   the Android app's native library and its JNI glue
   patina-tv/        the TV app: its screen, its PIN and its JNI glue
   patina-headless/  the program in the Docker image, with no screen
+Windows/            everything that's only for Windows: its code, its build and its tests
 android/            manifest, icons and the Java side (permissions, media session, Android Auto, devices)
 android-tv/         the same for the TV app
 docker/             the Dockerfile, the compose file and how to run it
@@ -84,6 +89,8 @@ assets/             app icon (SVG sources and their PNGs) and desktop file
 packaging/          AppImage, Flatpak, APK and FreeBSD builds, FFmpeg for each, and the patches they need
 .github/workflows/  tests on every push, real servers in containers, releases when you run them on a tag
 ```
+
+Nothing outside `Windows/` has code for Windows in it. The core has slots for what a system does its own way (`patina-core/src/system.rs`: sound, passwords, hidden files and a few more), and the Windows program fills them before it starts the same window. Everywhere else they're empty, and the core does what it always did. `Windows/check_separate.sh` fails in CI if that ever slips.
 
 Each feature has a file of its own, named for what it does: the bridge between the window and the core is `patina-gui/src/bridge/` (the rows, the sidebar, the EQ panel, choosing a cover, the keyboard...), the window's Slint is split the same way in `patina-gui/ui/` (the three layouts share the pages, and `room_bar.slint`, `wall.slint`, `places_menu.slint` and `source_menu.slint` are what Library and Record Wall add), and Settings' rows are one file per group in `patina-core/src/browse/settings/`. To check or change a feature, read its file.
 
@@ -103,7 +110,7 @@ To time indexing on your own collection: `cargo run --release -p patina-core --e
 
 ## Making a release
 
-The Release workflow builds the AppImage, the Flatpak, both APKs, the FreeBSD tarball and the Docker image from a tag, attaches the files to that tag's release and puts the image on ghcr.io. It only runs when you start it, never on a push.
+The Release workflow builds the AppImage, the Flatpak, both APKs, the FreeBSD tarball, the Windows EXE and the Docker image from a tag, attaches the files to that tag's release and puts the image on ghcr.io. It only runs when you start it, never on a push.
 
 1. Go to Releases on GitHub and click Draft a new release.
 2. Under Choose a tag, type a new tag (like `v5.3.0`) and create it there, on `main`. A release moves the middle number up (5.0.0, 5.1.0 ... 5.9.0), and after 5.9.0 comes 6.0.0. The version the apps report (`--version`, Android's app info) comes from this tag, with the letter taken off.
@@ -111,7 +118,7 @@ The Release workflow builds the AppImage, the Flatpak, both APKs, the FreeBSD ta
 3.5. If the version's header in `CHANGELOG.md` has no link yet, end it with ` - Release [here](https://github.com/NullAngst/PatinaPlayer/releases/tag/v5.3.0)`, with your tag as the last part. If you ever delete a release from GitHub, take its link out and keep the entry.
 4. Go to Actions and click the Release workflow.
 5. Click Run workflow, pick that tag under "Use workflow from", and run it.
-6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, both APKs, the FreeBSD tarball and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it, and the Docker image gets the `latest` tag beside its version.
+6. Wait. The first run takes about 15 minutes; later ones are faster, since FFmpeg and the Rust build are cached. The FreeBSD build runs in a VM and isn't cached, so it can take longer than the others. The AppImage, its `.zsync`, the Flatpak, both APKs, the FreeBSD tarball, the Windows EXE and the `Cargo.lock` the build used land on the release you made. Every build pulls the newest crates, so that lock file is the only record of what went in: to rebuild a release exactly, put it over `Cargo.lock` and skip the `cargo update` step. If one of them fails, the others still go up. The Windows EXE is built on Linux and then started on Windows, and it only goes up if it plays a song there. If the tag is your latest release, the Flatpak also goes to the `gh-pages` branch, where everyone's `flatpak update` finds it, and the Docker image gets the `latest` tag beside its version.
 
 If it was run on a branch, or there's no release for the tag yet, it stops in the first few seconds and says which. Running it again on the same tag replaces the files on the release.
 

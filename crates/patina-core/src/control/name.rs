@@ -8,7 +8,8 @@ use std::sync::OnceLock;
 const MAX: usize = 40;
 
 /// Where a phone's name comes from: Java, on Android. Set by the Android
-/// glue; nothing elsewhere.
+/// glue, and by any other system whose name for the device isn't its
+/// hostname.
 static PHONE_SOURCE: OnceLock<fn() -> Option<String>> = OnceLock::new();
 
 /// The Android glue says where the phone's name comes from.
@@ -26,7 +27,7 @@ pub fn device_name() -> &'static str {
             .or_else(|| pretty(&std::fs::read_to_string("/etc/machine-info").ok()?))
             .map(|n| tidy(&n))
             .filter(|n| !n.is_empty())
-            .or_else(|| told_apart(&rustix::system::uname().nodename().to_string_lossy()))
+            .or_else(|| told_apart(&hostname()?))
             .unwrap_or_else(|| {
                 if cfg!(target_os = "android") {
                     "Android phone".into()
@@ -35,6 +36,18 @@ pub fn device_name() -> &'static str {
                 }
             })
     })
+}
+
+#[cfg(unix)]
+fn hostname() -> Option<String> {
+    let name = rustix::system::uname();
+    Some(name.nodename().to_string_lossy().into_owned())
+}
+
+/// Elsewhere it comes from [`set_phone_source`].
+#[cfg(not(unix))]
+fn hostname() -> Option<String> {
+    None
 }
 
 /// A name as typed, made fit to show and to send: on one line, and not too

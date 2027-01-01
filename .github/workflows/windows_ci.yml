@@ -1,0 +1,138 @@
+name: Windows CI
+
+# The tests for the Windows version: the core's own, built for Windows on
+# Linux and run on Windows, and what's in Windows/tests. What it does is in
+# the scripts in Windows/.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # Nothing for Windows anywhere but in Windows/.
+      - name: Check the split
+        run: bash Windows/check_separate.sh
+
+      - name: Install the Windows compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang nasm jq shellcheck libz-mingw-w64-dev \
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+
+      - name: Check the scripts
+        run: shellcheck -x Windows/*.sh
+
+      - name: Install Rust (latest stable) and the Windows target
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup component add clippy
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Refresh lockfile
+        run: cargo update
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-tests
+          workspaces: ". -> target/windows-build"
+
+      - name: FFmpeg cache key
+        id: ffkey
+        run: |
+          branch="release/$(awk '/^name = "ffmpeg-sys-next"/ { getline; gsub(/[^0-9.]/, ""); print; exit }' Cargo.lock | cut -d. -f1,2)"
+          head="$(git ls-remote https://github.com/FFmpeg/FFmpeg "refs/heads/$branch" | cut -c1-12)"
+          echo "key=ffmpeg-windows-${head:-latest}-${{ hashFiles('Windows/build_ffmpeg.sh', 'Windows/ffmpeg_revocation.patch') }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        id: ffcache
+        with:
+          path: target/ffmpeg-windows
+          key: ${{ steps.ffkey.outputs.key }}
+
+      - name: FFmpeg for Windows
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: bash Windows/build_ffmpeg.sh
+
+      # A call only Unix has shows up here, in the core or the window too.
+      - name: Clippy for Windows
+        run: |
+          . Windows/windows_env.sh
+          cargo clippy --target "$WINDOWS_TARGET" --target-dir target/windows-build \
+            -p patina-windows -p patina-gui -p patina-core \
+            --no-default-features --features patina-windows/static-ffmpeg \
+            --all-targets -- -D warnings
+
+      - name: Build the tests
+        run: bash Windows/build_tests.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-tests
+          path: target/windows-tests
+          retention-days: 3
+
+  test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-tests
+          path: tests
+
+      # They make their own songs with it.
+      - name: Install the ffmpeg command
+        shell: bash
+        run: command -v ffmpeg || choco install ffmpeg -y --no-progress
+
+      - name: The core's tests
+        shell: bash
+        run: bash Windows/run_tests.sh tests/core
+
+      - name: The Windows tests
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash Windows/run_tests.sh tests/windows
+
+  # What comes out of a sound card, recorded. The runner has none, so this
+  # installs a virtual one (VB-CABLE). Its driver isn't ours and may not
+  # load, so the job doesn't fail for that, and says so.
+  sound:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-tests
+          path: tests
+
+      - name: Install a virtual sound card
+        id: card
+        continue-on-error: true
+        uses: LABSN/sound-ci-helpers@v1
+
+      - name: No sound card
+        if: steps.card.outcome != 'success'
+        shell: bash
+        run: echo "::warning::The virtual sound card didn't install, so nothing checked the sound this time."
+
+      - name: Sound
+        if: steps.card.outcome == 'success'
+        shell: bash
+        run: bash Windows/run_tests.sh tests/windows --ignored --test-threads 1 --nocapture

@@ -6,22 +6,17 @@
 //! they go in `~/.config/patinaplayer/secrets.toml`, readable only by you,
 //! and the caller is told so it can say where they went.
 //!
-//! The Secret Service session is the "plain" algorithm: the secret crosses
-//! the session bus unencrypted. That bus is private to your login, and it's
-//! what most clients do; the keyring itself stores it encrypted.
+//! A system with a store of its own puts that in place of the keyring
+//! ([`crate::system`]).
 
-use std::collections::HashMap;
+#[cfg(unix)]
+mod secret_service;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
 
 use crate::locks::LockExt;
 use serde::{Deserialize, Serialize};
-use zbus::blocking::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-
-const BUS_NAME: &str = "org.freedesktop.secrets";
-const APP: &str = "patinaplayer";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
@@ -31,18 +26,6 @@ pub enum SecretError {
     Dismissed,
     #[error("{path}: {msg}")]
     File { path: PathBuf, msg: String },
-}
-
-impl From<zbus::Error> for SecretError {
-    fn from(e: zbus::Error) -> Self {
-        SecretError::Keyring(e.to_string())
-    }
-}
-
-impl From<zbus::fdo::Error> for SecretError {
-    fn from(e: zbus::fdo::Error) -> Self {
-        SecretError::Keyring(e.to_string())
-    }
 }
 
 pub type Result<T> = std::result::Result<T, SecretError>;
@@ -57,70 +40,13 @@ pub enum Stored {
     NotNeeded,
 }
 
-/// (session, parameters, value, content type)
-type Secret = (OwnedObjectPath, Vec<u8>, Vec<u8>, String);
-
-#[zbus::proxy(
-    interface = "org.freedesktop.Secret.Service",
-    default_service = "org.freedesktop.secrets",
-    default_path = "/org/freedesktop/secrets"
-)]
-trait Service {
-    fn open_session(
-        &self,
-        algorithm: &str,
-        input: &Value<'_>,
-    ) -> zbus::Result<(OwnedValue, OwnedObjectPath)>;
-    fn search_items(
-        &self,
-        attributes: HashMap<&str, &str>,
-    ) -> zbus::Result<(Vec<OwnedObjectPath>, Vec<OwnedObjectPath>)>;
-    fn unlock(
-        &self,
-        objects: &[OwnedObjectPath],
-    ) -> zbus::Result<(Vec<OwnedObjectPath>, OwnedObjectPath)>;
-    fn get_secrets(
-        &self,
-        items: &[OwnedObjectPath],
-        session: &OwnedObjectPath,
-    ) -> zbus::Result<HashMap<OwnedObjectPath, Secret>>;
-    fn read_alias(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
-    fn create_collection(
-        &self,
-        properties: HashMap<&str, Value<'_>>,
-        alias: &str,
-    ) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)>;
-}
-
-#[zbus::proxy(
-    interface = "org.freedesktop.Secret.Collection",
-    default_service = "org.freedesktop.secrets"
-)]
-trait Collection {
-    fn create_item(
-        &self,
-        properties: HashMap<&str, Value<'_>>,
-        secret: &Secret,
-        replace: bool,
-    ) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)>;
-}
-
-#[zbus::proxy(
-    interface = "org.freedesktop.Secret.Item",
-    default_service = "org.freedesktop.secrets"
-)]
-trait Item {
-    fn delete(&self) -> zbus::Result<OwnedObjectPath>;
-}
-
-#[zbus::proxy(
-    interface = "org.freedesktop.Secret.Prompt",
-    default_service = "org.freedesktop.secrets"
-)]
-trait Prompt {
-    fn prompt(&self, window_id: &str) -> zbus::Result<()>;
-    #[zbus(signal)]
-    fn completed(&self, dismissed: bool, result: Value<'_>) -> zbus::Result<()>;
+/// The system's own store for passwords. One that's there but doesn't work
+/// says so with [`SecretError::Keyring`], and the file takes over.
+pub trait Keyring: Send + Sync {
+    fn get(&self, server: &str, user: &str) -> Result<Option<String>>;
+    /// Replaces an older one for the same server and user.
+    fn set(&self, server: &str, user: &str, secret: &str) -> Result<()>;
+    fn delete(&self, server: &str, user: &str) -> Result<()>;
 }
 
 /// Held while the file is read, changed and written. Each server has a
@@ -130,7 +56,7 @@ static FILE: Mutex<()> = Mutex::new(());
 
 /// The secrets store: the keyring when there is one, the file otherwise.
 pub struct Secrets {
-    keyring: Option<Connection>,
+    keyring: Option<Box<dyn Keyring>>,
     file: PathBuf,
 }
 
@@ -151,16 +77,36 @@ impl Secrets {
     /// The default place: the session's keyring, and
     /// `~/.config/patinaplayer/secrets.toml` as the fallback.
     pub fn open() -> Self {
-        Self::with(
-            Connection::session().ok(),
-            crate::config::config_dir().join("secrets.toml"),
-        )
+        let file = crate::config::config_dir().join("secrets.toml");
+        if let Some(store) = crate::system::get().passwords {
+            return Self {
+                keyring: Some(store()),
+                file,
+            };
+        }
+        #[cfg(unix)]
+        let keyring = zbus::blocking::Connection::session().ok();
+        #[cfg(not(unix))]
+        let keyring = None;
+        Self::with(keyring, file)
     }
 
     /// A given bus (None for no keyring) and fallback file. For tests.
-    pub fn with(bus: Option<Connection>, file: PathBuf) -> Self {
-        let keyring = bus.filter(has_service);
+    #[cfg(unix)]
+    pub fn with(bus: Option<zbus::blocking::Connection>, file: PathBuf) -> Self {
+        let keyring = bus
+            .and_then(secret_service::SecretService::on)
+            .map(|k| Box::new(k) as Box<dyn Keyring>);
         Self { keyring, file }
+    }
+
+    /// Only the file: there's no bus here.
+    #[cfg(not(unix))]
+    pub fn with(_no_bus: Option<std::convert::Infallible>, file: PathBuf) -> Self {
+        Self {
+            keyring: None,
+            file,
+        }
     }
 
     /// True when a keyring answered.
@@ -185,7 +131,7 @@ impl Secrets {
             (_, Ok(Some(s))) => Ok(Some(s)),
             (None, r) => r,
             // A file that can't be read is no reason not to ask the keyring.
-            (Some(c), r) => match keyring_get(c, server, user)? {
+            (Some(c), r) => match c.get(server, user)? {
                 Some(s) => Ok(Some(s)),
                 None => r,
             },
@@ -194,11 +140,7 @@ impl Secrets {
 
     /// Save a secret, replacing any older one for the same server and user.
     pub fn set(&self, server: &str, user: &str, secret: &str) -> Result<Stored> {
-        match self
-            .keyring
-            .as_ref()
-            .map(|c| keyring_set(c, server, user, secret))
-        {
+        match self.keyring.as_ref().map(|c| c.set(server, user, secret)) {
             Some(Ok(())) => {
                 // A copy left in the file from a keyring-less day would win
                 // over this one, and leak something; take it out.
@@ -234,159 +176,10 @@ impl Secrets {
         // Out of both, whichever of them works.
         let from_file = remove_from_file(&self.file, server, user);
         if let Some(c) = &self.keyring {
-            keyring_delete(c, server, user)?;
+            c.delete(server, user)?;
         }
         from_file
     }
-}
-
-fn has_service(c: &Connection) -> bool {
-    let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(c) else {
-        return false;
-    };
-    let Ok(name) = zbus::names::BusName::try_from(BUS_NAME) else {
-        return false;
-    };
-    if dbus.name_has_owner(name.clone()).unwrap_or(false) {
-        return true;
-    }
-    // Not running yet, but the bus can start it (GNOME Keyring, ksecretd).
-    dbus.list_activatable_names()
-        .map(|names| names.iter().any(|n| n.as_str() == BUS_NAME))
-        .unwrap_or(false)
-}
-
-fn attrs<'a>(server: &'a str, user: &'a str) -> HashMap<&'a str, &'a str> {
-    HashMap::from([("application", APP), ("server", server), ("user", user)])
-}
-
-/// Run a prompt (an unlock dialog) and wait for the user. True if they
-/// went through with it.
-fn run_prompt(c: &Connection, path: &OwnedObjectPath) -> Result<bool> {
-    if path.as_str() == "/" {
-        return Ok(true);
-    }
-    let prompt = PromptProxyBlocking::builder(c)
-        .path(path.clone())?
-        .build()?;
-    let mut done = prompt.receive_completed()?;
-    prompt.prompt("")?;
-    // The user may take a while to type a wallet password.
-    let (tx, rx) = crossbeam_channel::bounded(1);
-    std::thread::spawn(move || {
-        if let Some(sig) = done.next() {
-            let dismissed = sig.args().map(|a| a.dismissed).unwrap_or(true);
-            let _ = tx.send(dismissed);
-        }
-    });
-    match rx.recv_timeout(Duration::from_secs(120)) {
-        Ok(false) => Ok(true),
-        Ok(true) => Err(SecretError::Dismissed),
-        Err(_) => Err(SecretError::Keyring(
-            "no answer from the unlock prompt".into(),
-        )),
-    }
-}
-
-fn unlock(svc: &ServiceProxyBlocking, c: &Connection, paths: &[OwnedObjectPath]) -> Result<()> {
-    if paths.is_empty() {
-        return Ok(());
-    }
-    let (_, prompt) = svc.unlock(paths)?;
-    if run_prompt(c, &prompt)? {
-        Ok(())
-    } else {
-        Err(SecretError::Dismissed)
-    }
-}
-
-fn keyring_get(c: &Connection, server: &str, user: &str) -> Result<Option<String>> {
-    let svc = ServiceProxyBlocking::new(c)?;
-    let (unlocked, locked) = svc.search_items(attrs(server, user))?;
-    let mut items = unlocked;
-    if items.is_empty() && !locked.is_empty() {
-        unlock(&svc, c, &locked)?;
-        items = locked;
-    }
-    let Some(item) = items.into_iter().next() else {
-        return Ok(None);
-    };
-    let (_, session) = svc.open_session("plain", &Value::from(""))?;
-    let secrets = svc.get_secrets(std::slice::from_ref(&item), &session)?;
-    Ok(secrets
-        .get(&item)
-        .map(|(_, _, value, _)| String::from_utf8_lossy(value).into_owned()))
-}
-
-fn default_collection(svc: &ServiceProxyBlocking, c: &Connection) -> Result<OwnedObjectPath> {
-    let path = svc.read_alias("default")?;
-    if path.as_str() != "/" {
-        return Ok(path);
-    }
-    // No default collection yet (a fresh keyring): ask for one.
-    let props = HashMap::from([(
-        "org.freedesktop.Secret.Collection.Label",
-        Value::from("Login"),
-    )]);
-    let (path, prompt) = svc.create_collection(props, "default")?;
-    if path.as_str() != "/" {
-        return Ok(path);
-    }
-    run_prompt(c, &prompt)?;
-    let path = svc.read_alias("default")?;
-    if path.as_str() == "/" {
-        return Err(SecretError::Keyring(
-            "there is no keyring to save to".into(),
-        ));
-    }
-    Ok(path)
-}
-
-fn keyring_set(c: &Connection, server: &str, user: &str, secret: &str) -> Result<()> {
-    let svc = ServiceProxyBlocking::new(c)?;
-    let coll_path = default_collection(&svc, c)?;
-    unlock(&svc, c, std::slice::from_ref(&coll_path))?;
-    let (_, session) = svc.open_session("plain", &Value::from(""))?;
-    let coll = CollectionProxyBlocking::builder(c)
-        .path(coll_path)?
-        .build()?;
-    let attributes: HashMap<String, String> = attrs(server, user)
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-    let props = HashMap::from([
-        (
-            "org.freedesktop.Secret.Item.Label",
-            Value::from(format!("PatinaPlayer: {user} on {server}")),
-        ),
-        (
-            "org.freedesktop.Secret.Item.Attributes",
-            Value::from(attributes),
-        ),
-    ]);
-    let s: Secret = (
-        session,
-        Vec::new(),
-        secret.as_bytes().to_vec(),
-        "text/plain".into(),
-    );
-    let (item, prompt) = coll.create_item(props, &s, true)?;
-    if item.as_str() == "/" && !run_prompt(c, &prompt)? {
-        return Err(SecretError::Dismissed);
-    }
-    Ok(())
-}
-
-fn keyring_delete(c: &Connection, server: &str, user: &str) -> Result<()> {
-    let svc = ServiceProxyBlocking::new(c)?;
-    let (unlocked, locked) = svc.search_items(attrs(server, user))?;
-    unlock(&svc, c, &locked)?;
-    for path in unlocked.into_iter().chain(locked) {
-        let item = ItemProxyBlocking::builder(c).path(path)?.build()?;
-        let prompt = item.delete()?;
-        run_prompt(c, &prompt)?;
-    }
-    Ok(())
 }
 
 fn read_file(path: &Path) -> Result<SecretsFile> {
@@ -471,9 +264,12 @@ mod tests {
         s.set("https://b", "me", "three").unwrap();
         assert_eq!(s.get("https://a", "me").unwrap().as_deref(), Some("two"));
         assert_eq!(s.get("https://b", "me").unwrap().as_deref(), Some("three"));
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         s.delete("https://a", "me").unwrap();
         assert_eq!(s.get("https://a", "me").unwrap(), None);
         assert!(std::fs::read_to_string(&path).unwrap().contains("Only you"));

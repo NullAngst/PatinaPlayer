@@ -1,8 +1,8 @@
 name: Build
 
 # The builds: the AppImage, the Flatpak, the Android APK, the Android TV
-# APK, the FreeBSD tarball and the Docker image, each uploaded as an
-# artifact of the run. Nothing here publishes anything.
+# APK, the FreeBSD tarball, the Docker image and the Windows EXE, each
+# uploaded as an artifact of the run. Nothing here publishes anything.
 # Release (appimage.yml) runs this on a tag and attaches the files to that
 # tag's release; Test build (test-build.yml) runs it on any branch, to see
 # that everything builds before a release is made.
@@ -467,3 +467,9 @@ jobs:
         with:
           name: docker-${{ matrix.arch }}
           path: docker-${{ matrix.arch }}.tar.gz
+
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets: inherit

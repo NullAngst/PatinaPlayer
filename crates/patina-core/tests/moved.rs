@@ -100,6 +100,8 @@ fn a_renamed_file_keeps_its_plays_rating_and_playlists() {
 }
 
 /// No album artist, so the folder is part of what makes it an album.
+// Known by the file's number, which only Unix has without a slot filled.
+#[cfg(unix)]
 #[test]
 fn a_renamed_folder_keeps_its_albums_rating_and_its_star() {
     let mut s = Setup::new();
@@ -174,6 +176,7 @@ fn a_library_moved_to_another_folder_keeps_everything() {
 
 /// What a tagger does: new tags and a new name in one go. Only the file on
 /// the disk is still the same one.
+#[cfg(unix)]
 #[test]
 fn a_file_renamed_and_retagged_at_once_is_still_the_same_song() {
     let mut s = Setup::new();

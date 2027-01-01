@@ -138,8 +138,7 @@ pub fn load(lib: &Library, name: &str, size: u32) -> Option<RgbaImage> {
 /// When a file got here or last changed. A copy keeps the time of what it
 /// was copied from, so that one doesn't tell.
 fn put_there(p: &Path) -> Option<SystemTime> {
-    use std::os::unix::fs::MetadataExt;
-    let secs = std::fs::metadata(p).ok()?.ctime();
+    let secs = crate::file_facts::put_at(&std::fs::metadata(p).ok()?);
     Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs.try_into().ok()?))
 }
 
