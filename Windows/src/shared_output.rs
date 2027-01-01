@@ -32,6 +32,9 @@ const STUCK: Duration = Duration::from_secs(5);
 /// How long a stream waits for the song to have enough to start with. A slow
 /// radio station starts with what it has.
 const WARM_UP: Duration = Duration::from_millis(300);
+/// Hundredths of a second in the buffer below which there's no more waiting
+/// for the song: silence is better than what the device makes of nothing.
+const LOW: usize = 3;
 /// What's still on its way once the buffer is empty, where the device has no
 /// clock to tell.
 const IN_THE_MIXER: Duration = Duration::from_millis(40);
@@ -303,39 +306,45 @@ impl Playing {
             && (self.stream.written == 0 || !self.tail.left(self.stream.buffer))
     }
 
-    /// What the first block of a stream holds at most.
-    fn first_block(&self) -> usize {
-        self.stream.buffer.min(self.stream.rate as usize / 5)
-    }
-
-    /// The song is ready to start. The first block is a big one, and with
-    /// only the song's first moments there it would be silence after those.
-    /// In step with others it's their clock that says when to start.
+    /// The song is ready to start, with a twentieth of a second of it there.
+    /// Starting with less would play its first moments, then silence, then
+    /// the rest. In step with others it's their clock that says when to
+    /// start.
     fn has_enough(&self) -> bool {
-        self.cfg.in_step || self.renderer.is_urgent() || self.renderer.has(self.first_block())
+        self.cfg.in_step
+            || self.renderer.is_urgent()
+            || self.renderer.has(self.stream.rate as usize / 20)
     }
 
-    /// Fill what room there is. Returns the frames it took.
+    /// Fill what room there is, a hundredth of a second at a time. What the
+    /// song doesn't have yet is waited for as long as the device has enough
+    /// left: the renderer would make it silence. Returns the frames it took.
     fn fill(&mut self) -> Result<usize, WasapiError> {
+        let ch = self.renderer.format().channels as usize;
+        let block = (self.stream.rate as usize / 100).min(MAX_BLOCK_FRAMES);
         let mut room = self.stream.client.get_available_space_in_frames()? as usize;
-        if self.stream.written == 0 {
-            room = room.min(self.first_block());
-        }
         let mut done = 0;
-        while done < room {
-            let want = (room - done).min(MAX_BLOCK_FRAMES);
-            let ch = self.renderer.format().channels as usize;
-            let block = self.renderer.render(want);
-            let frames = block.len() / ch;
+        while room >= block {
+            let left = self.stream.buffer - room;
+            let can_wait = left > LOW * block
+                && !self.cfg.in_step
+                && self.renderer.is_on()
+                && !self.renderer.is_urgent();
+            if can_wait && !self.renderer.has(block) {
+                break;
+            }
+            let pcm = self.renderer.render(block);
+            let frames = pcm.len() / ch;
             if frames == 0 {
                 break;
             }
-            self.bytes.resize(block.len() * Sample::F32.bytes(), 0);
-            encode(block, Sample::F32, &mut self.bytes);
+            self.bytes.resize(pcm.len() * Sample::F32.bytes(), 0);
+            encode(pcm, Sample::F32, &mut self.bytes);
             self.stream.render.write_to_device(&self.bytes, None)?;
             self.stream.written += frames as u64;
             self.tail.sent(&self.renderer);
             done += frames;
+            room -= frames;
         }
         self.stream.start()?;
         if done > 0 {

@@ -12,7 +12,8 @@ use patina_core::audio::output::BitPerfect;
 use patina_core::level::{LevelConfig, LevelMode};
 use patina_core::{Command, Event, OutputConfig, Player, PlayerConfig, Snapshot};
 use wasapi::{
-    AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WasapiError, WaveFormat,
+    AudioClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode, WasapiError,
+    WaveFormat,
 };
 
 mod wav;
@@ -27,20 +28,12 @@ struct Recording {
 }
 
 impl Recording {
-    /// What the default device plays, as floats at 44.1 kHz.
+    /// What the default device plays.
     fn of_the_default() -> Self {
         Self::start(|| {
             let d = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
-            println!("recording {}", d.get_friendlyname()?);
-            let mut c = d.get_iaudioclient()?;
-            let f = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
-            let mode = StreamMode::PollingShared {
-                autoconvert: true,
-                buffer_duration_hns: 5_000_000,
-            };
             // Recording a device that plays is what it plays.
-            c.initialize_client(&f, Direction::Capture, mode, None)?;
-            Ok(c)
+            listen(&d)
         })
         .unwrap()
     }
@@ -76,24 +69,11 @@ impl Recording {
         Self { stop, thread }
     }
 
-    /// The far end of a virtual cable, as 16 bits at 48 kHz.
+    /// The far end of a virtual cable.
     fn of_the_cable() -> Result<Self, WasapiError> {
         Self::start(|| {
-            let all = DeviceEnumerator::new()?;
-            let d = all.get_default_device(Direction::Capture)?;
-            let mut c = d.get_iaudioclient()?;
-            println!(
-                "recording {}, which runs at {:?}",
-                d.get_friendlyname()?,
-                c.get_mixformat()?
-            );
-            let f = WaveFormat::new(16, 16, SampleType::Int, 48_000, 2, None);
-            let mode = StreamMode::PollingShared {
-                autoconvert: true,
-                buffer_duration_hns: 5_000_000,
-            };
-            c.initialize_client(&f, Direction::Capture, mode, None)?;
-            Ok(c)
+            let d = DeviceEnumerator::new()?.get_default_device(Direction::Capture)?;
+            listen(&d)
         })
     }
 
@@ -132,6 +112,19 @@ impl Recording {
         self.stop.store(true, Ordering::Relaxed);
         self.thread.join().unwrap()
     }
+}
+
+/// What comes out of it, as floats at 44.1 kHz.
+fn listen(d: &Device) -> Result<AudioClient, WasapiError> {
+    println!("recording {}", d.get_friendlyname()?);
+    let mut c = d.get_iaudioclient()?;
+    let f = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
+    let mode = StreamMode::PollingShared {
+        autoconvert: true,
+        buffer_duration_hns: 5_000_000,
+    };
+    c.initialize_client(&f, Direction::Capture, mode, None)?;
+    Ok(c)
 }
 
 fn player(output: OutputConfig) -> Player {
@@ -199,10 +192,15 @@ fn three_songs_come_out_as_one_whole_tone() {
     let snap = play(&p, paths);
     println!("{:?} on {:?}", snap.output, snap.output_device);
     assert!(snap.output.unwrap().starts_with("WASAPI"));
-    let heard: Vec<f32> = rec.stop().as_chunks::<8>().0.iter().map(left).collect();
+    let heard = rec.stop();
     silence.stop();
     p.send(Command::Quit);
+    check(&heard, frames);
+}
 
+/// It's the tone, all of it, in one piece.
+fn check(heard: &[u8], frames: usize) {
+    let heard: Vec<f32> = heard.as_chunks::<8>().0.iter().map(left).collect();
     let loud = |s: &f32| s.abs() > 0.02;
     let first = heard.iter().position(loud).expect("nothing came out");
     let last = heard.iter().rposition(loud).unwrap();
@@ -265,25 +263,17 @@ fn bit_perfect_plays_or_says_why_not() {
     }
 }
 
-/// Every bit of a song comes out of the other end of the cable. Noise, so
-/// every bit is busy.
+/// The same past Windows' mixer. The cable changes the rate on the way
+/// through, so its bits can't be compared.
 #[test]
 #[ignore = "needs a virtual cable"]
-fn bit_perfect_is_bit_for_bit() {
+fn three_songs_come_out_as_one_when_bit_perfect() {
     let p = player(OutputConfig {
         bit_perfect: BitPerfect::On,
         ..Default::default()
     });
-    let mut seed = 1u32;
-    let noise: Vec<i16> = (0..48_000 * 4)
-        .map(|_| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (seed >> 16) as i16
-        })
-        .collect();
     let dir = tempfile::tempdir().unwrap();
-    let song = dir.path().join("noise.wav");
-    wav::write(&song, &noise, 48_000);
+    let (paths, frames) = songs(&dir);
     let rec = match Recording::of_the_cable() {
         Ok(r) => r,
         Err(e) => {
@@ -291,40 +281,14 @@ fn bit_perfect_is_bit_for_bit() {
             return;
         }
     };
-    let snap = play(&p, vec![song]);
+    // What the cable still has from before comes out first.
+    Recording::keep_awake().stop();
+    let snap = play(&p, paths);
     let heard = rec.stop();
     p.send(Command::Quit);
     println!("{:?} / {:?}", snap.exclusive, snap.bit_perfect_refused);
-    let want: Vec<u8> = noise
-        .iter()
-        .flat_map(|s| [s.to_le_bytes(), s.to_le_bytes()].concat())
-        .collect();
-    let head = &want[..4096];
-    let Some(at) = heard.windows(head.len()).position(|w| w == head) else {
-        // Where it's most like the song, and what's different there.
-        let pcm: Vec<i64> = heard
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|f| i16::from_le_bytes([f[0], f[1]]).into())
-            .collect();
-        let like = |w: &[i64]| -> i64 {
-            let both = w.iter().zip(&noise);
-            both.map(|(a, b)| a * i64::from(*b)).sum()
-        };
-        let best = pcm.windows(1000).enumerate().max_by_key(|(_, w)| like(w));
-        let (i, w) = best.unwrap();
-        println!("most like it at frame {i} of {}: {}", pcm.len(), like(w));
-        let steps = pcm.chunks(4800).map(|c| c.iter().map(|s| s.abs()).max());
-        println!("loudness {:?}", steps.collect::<Vec<_>>());
-        println!("sent  {:?}", &noise[..24]);
-        println!("heard {:?}", &w[..24]);
-        panic!("the start of the song isn't in the recording");
-    };
-    let same = heard[at..].iter().zip(&want).take_while(|(a, b)| a == b);
-    let same = same.count();
-    println!("{same} of {} bytes the same, in a row", want.len());
-    assert_eq!(same, want.len());
+    assert!(snap.exclusive.is_some_and(|x| x.exact));
+    check(&heard, frames);
 }
 
 /// Paused, it lets the device go quiet, and goes on where it was.

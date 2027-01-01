@@ -9,7 +9,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use patina_core::audio::output::exclusive::{
     ExclusiveInfo, Refused, Sample, candidates, describe, encode,
@@ -28,6 +28,9 @@ use wasapi::{
 use crate::output_devices::pick;
 use crate::playing_clock::PlayingClock;
 use crate::sound::{code, hurry, wave_format};
+
+/// How long a song may take to have enough to start with.
+const WARM_UP: Duration = Duration::from_millis(300);
 
 pub struct ExclusiveOutput {
     info: ExclusiveInfo,
@@ -196,7 +199,18 @@ impl Stream {
         // Often enough that there's always most of a buffer left.
         let ms = self.buffer as u64 * 1000 / u64::from(self.f.rate.max(1));
         let nap = Duration::from_millis((ms / 8).clamp(1, 20));
+        // A song starts with a tenth of a second of it there. With less it
+        // would stop again after its first moments. One that's slow to come
+        // starts with what it has.
+        let enough = self.buffer.min(self.f.rate as usize / 10);
+        let mut waiting = Instant::now();
         while !stop.load(Ordering::Relaxed) {
+            if self.written > 0 || !r.is_on() {
+                waiting = Instant::now();
+            } else if !r.is_urgent() && !r.has(enough) && waiting.elapsed() < WARM_UP {
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
             let room = self.client.get_available_space_in_frames()? as usize;
             if room == 0 {
                 self.start()?;
