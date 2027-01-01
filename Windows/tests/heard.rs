@@ -196,12 +196,20 @@ fn three_songs_come_out_as_one_whole_tone() {
     let hz = f64::from(waves) / seconds;
     assert!((hz - HZ).abs() < 2.0, "{hz} Hz");
     // And never quiet for longer than a wave is near zero.
-    let (mut run, mut worst) = (0, 0);
-    for s in tone {
-        run = if loud(s) { 0 } else { run + 1 };
-        worst = worst.max(run);
+    let mut gaps = Vec::new();
+    let mut run = 0;
+    for (i, s) in tone.iter().enumerate() {
+        if loud(s) {
+            if run >= RATE as usize / 1000 {
+                gaps.push((i - run, run));
+            }
+            run = 0;
+        } else {
+            run += 1;
+        }
     }
-    assert!(worst < RATE as usize / 1000, "a gap of {worst} frames");
+    println!("gaps, as where and how long in frames: {gaps:?}");
+    assert!(gaps.is_empty(), "{gaps:?}");
 }
 
 #[test]
@@ -257,8 +265,12 @@ fn bit_perfect_is_bit_for_bit() {
         .flat_map(|s| [s.to_le_bytes(), s.to_le_bytes()].concat())
         .collect();
     let head = &want[..4096];
-    let at = heard.windows(head.len()).position(|w| w == head);
-    let at = at.expect("the start of the song isn't in the recording");
+    let Some(at) = heard.windows(head.len()).position(|w| w == head) else {
+        let first = heard.iter().position(|b| *b != 0).unwrap_or(0) & !3;
+        println!("sent  {:?}", &want[..64]);
+        println!("heard {:?}", &heard[first..][..64.min(heard.len() - first)]);
+        panic!("the start of the song isn't in the recording");
+    };
     let same = heard[at..].iter().zip(&want).take_while(|(a, b)| a == b);
     let same = same.count();
     println!("{same} of {} bytes the same, in a row", want.len());
