@@ -56,7 +56,7 @@ impl Recording {
                 std::thread::sleep(Duration::from_millis(10));
             }
             let bytes: Vec<u8> = bytes.into();
-            let left = bytes.chunks_exact(8);
+            let left = bytes.as_chunks::<8>().0.iter();
             left.map(|f| f32::from_le_bytes([f[0], f[1], f[2], f[3]]))
                 .collect()
         });

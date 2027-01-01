@@ -1,8 +1,9 @@
-//! Puts the icon, the version and the product's name in the EXE. Does
+//! Puts the icon, the manifest, the version and the product's name in the EXE. Does
 //! nothing for any other system.
 
 fn main() {
     println!("cargo:rerun-if-changed=patinaplayer.ico");
+    println!("cargo:rerun-if-changed=app.manifest");
     println!("cargo:rerun-if-env-changed=PATINA_VERSION");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -15,6 +16,7 @@ fn main() {
     let version = version.trim().trim_start_matches(['v', 'V']);
     let mut r = winresource::WindowsResource::new();
     r.set_icon("patinaplayer.ico")
+        .set_manifest_file("app.manifest")
         .set("ProductName", "PatinaPlayer")
         // What Task Manager and the volume mixer call it.
         .set("FileDescription", "PatinaPlayer")
@@ -25,7 +27,7 @@ fn main() {
     let n = numbers(version);
     r.set_version_info(winresource::VersionInfo::FILEVERSION, n);
     r.set_version_info(winresource::VersionInfo::PRODUCTVERSION, n);
-    r.compile().expect("the EXE's icon and version");
+    r.compile().expect("the EXE's icon, manifest and version");
 }
 
 /// "5.5.0-rc1" as Windows counts versions: four numbers of 16 bits.

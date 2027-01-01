@@ -53,7 +53,7 @@ Now you have the same EXE a release has. Wine opens it too, which is a quick way
 | `src/software_drawing.rs` | Starting again without the graphics card |
 | `src/settings_rows.rs` | Settings that are different here, or not there |
 | `tests/` | The library on Windows' file system, and what comes out of a sound device |
-| `build.rs` | Puts the icon and the version in the EXE |
+| `build.rs`, `app.manifest` | Put the icon and the version in the EXE, and what Windows has to know before it starts it |
 | `build_exe.sh`, `build_ffmpeg.sh` | The build |
 | `windows_env.sh`, `windows_dlls.txt` | What the build needs set, and the DLLs the EXE may ask for |
 | `ffmpeg_revocation.patch` | Lets FFmpeg reach a server whose revocation list it can't |

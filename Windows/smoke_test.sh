@@ -17,7 +17,7 @@ exe=$1
 want=$2
 [ -f "$exe" ] || die "no $exe"
 
-out="$("$exe" --version)" || die "it doesn't start"
+out="$("$exe" --version)" || die "it doesn't start: exit code $?"
 printf '%s\n' "$out"
 case "$out" in
 *" $want") ;;
