@@ -257,15 +257,21 @@ impl Stream {
         if self.written == 0 {
             return Ok(());
         }
-        let left = self.client.get_current_padding()?;
+        let left = heard::ns(f64::from(self.client.get_current_padding()?), self.f.rate);
+        let left = Duration::from_nanos(left.max(0) as u64) + Duration::from_millis(10);
         let room = self.client.get_available_space_in_frames()? as usize;
         let frame = self.f.channels as usize * self.sample.bytes();
         self.bytes.clear();
         self.bytes.resize(room * frame, 0);
         self.render.write_to_device(&self.bytes, None)?;
         self.start()?;
-        let ns = heard::ns(f64::from(left), self.f.rate).max(0) as u64;
-        std::thread::sleep(Duration::from_nanos(ns) + Duration::from_millis(10));
+        // By the device's own clock if that says longer, within reason.
+        let clock = self.clock.as_ref();
+        let heard = clock.and_then(|c| c.until_heard(self.written));
+        let heard = heard
+            .unwrap_or_default()
+            .min(left + Duration::from_millis(200));
+        std::thread::sleep(left.max(heard));
         self.empty()
     }
 

@@ -11,60 +11,91 @@ use std::time::{Duration, Instant};
 use patina_core::audio::output::BitPerfect;
 use patina_core::level::{LevelConfig, LevelMode};
 use patina_core::{Command, Event, OutputConfig, Player, PlayerConfig, Snapshot};
-use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+use wasapi::{
+    AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WasapiError, WaveFormat,
+};
 
 mod wav;
 
 const RATE: u32 = 44_100;
 const HZ: f64 = 441.0;
 
-/// Records the left side of what the default device plays, until it's told
-/// to stop.
+/// What a device sends out, until it's told to stop.
 struct Recording {
     stop: Arc<AtomicBool>,
-    thread: std::thread::JoinHandle<Vec<f32>>,
+    thread: std::thread::JoinHandle<Vec<u8>>,
 }
 
 impl Recording {
-    fn start() -> Self {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop2 = stop.clone();
-        let (ready, is_ready) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            let d = DeviceEnumerator::new()
-                .unwrap()
-                .get_default_device(Direction::Render)
-                .unwrap();
-            println!("recording {}", d.get_friendlyname().unwrap());
-            let mut c = d.get_iaudioclient().unwrap();
-            let format = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
+    /// What the default device plays, as floats at 44.1 kHz.
+    fn of_the_default() -> Self {
+        Self::start(|| {
+            let d = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
+            println!("recording {}", d.get_friendlyname()?);
+            let mut c = d.get_iaudioclient()?;
+            let f = WaveFormat::new(32, 32, SampleType::Float, RATE as usize, 2, None);
             let mode = StreamMode::PollingShared {
                 autoconvert: true,
                 buffer_duration_hns: 5_000_000,
             };
             // Recording a device that plays is what it plays.
-            c.initialize_client(&format, Direction::Capture, mode, None)
-                .unwrap();
-            let get = c.get_audiocaptureclient().unwrap();
-            c.start_stream().unwrap();
-            ready.send(()).unwrap();
-            let mut bytes = VecDeque::new();
-            while !stop2.load(Ordering::Relaxed) {
-                while get.get_next_packet_size().unwrap().is_some_and(|n| n > 0) {
-                    get.read_from_device_to_deque(&mut bytes).unwrap();
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let bytes: Vec<u8> = bytes.into();
-            let left = bytes.as_chunks::<8>().0.iter();
-            left.map(|f| f32::from_le_bytes([f[0], f[1], f[2], f[3]]))
-                .collect()
-        });
-        is_ready.recv().unwrap();
-        Self { stop, thread }
+            c.initialize_client(&f, Direction::Capture, mode, None)?;
+            Ok(c)
+        })
+        .unwrap()
     }
 
-    fn stop(self) -> Vec<f32> {
+    /// The far end of a virtual cable, past Windows' mixer, as 16 bits at
+    /// 48 kHz, which is what the cable itself runs at.
+    fn of_the_cable() -> Result<Self, WasapiError> {
+        Self::start(|| {
+            let all = DeviceEnumerator::new()?;
+            let d = all.get_default_device(Direction::Capture)?;
+            println!("recording {}", d.get_friendlyname()?);
+            let mut c = d.get_iaudioclient()?;
+            let f = WaveFormat::new(16, 16, SampleType::Int, 48_000, 2, None);
+            let f = c.is_supported_exclusive_with_quirks(&f)?;
+            let (usual, _) = c.get_device_period()?;
+            let mode = StreamMode::PollingExclusive {
+                period_hns: usual,
+                buffer_duration_hns: 2_000_000,
+            };
+            c.initialize_client(&f, Direction::Capture, mode, None)?;
+            Ok(c)
+        })
+    }
+
+    fn start(
+        open: impl FnOnce() -> Result<AudioClient, WasapiError> + Send + 'static,
+    ) -> Result<Self, WasapiError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let (ready, is_ready) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let c = match open() {
+                Ok(c) => c,
+                Err(e) => {
+                    ready.send(Err(e)).unwrap();
+                    return Vec::new();
+                }
+            };
+            let get = c.get_audiocaptureclient().unwrap();
+            c.start_stream().unwrap();
+            ready.send(Ok(())).unwrap();
+            let mut bytes = VecDeque::new();
+            while !stop2.load(Ordering::Relaxed) {
+                while c.get_current_padding().unwrap() > 0 {
+                    get.read_from_device_to_deque(&mut bytes).unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            bytes.into()
+        });
+        is_ready.recv().unwrap()?;
+        Ok(Self { stop, thread })
+    }
+
+    fn stop(self) -> Vec<u8> {
         std::thread::sleep(Duration::from_millis(500));
         self.stop.store(true, Ordering::Relaxed);
         self.thread.join().unwrap()
@@ -83,6 +114,11 @@ fn player(output: OutputConfig) -> Player {
         },
         ..Default::default()
     })
+}
+
+/// The left side of a frame.
+fn left(f: &[u8; 8]) -> f32 {
+    f32::from_le_bytes([f[0], f[1], f[2], f[3]])
 }
 
 /// A tone in three songs, cut where no wave ends.
@@ -125,11 +161,11 @@ fn three_songs_come_out_as_one_whole_tone() {
     let p = player(OutputConfig::default());
     let dir = tempfile::tempdir().unwrap();
     let (paths, frames) = songs(&dir);
-    let rec = Recording::start();
+    let rec = Recording::of_the_default();
     let snap = play(&p, paths);
     println!("{:?} on {:?}", snap.output, snap.output_device);
     assert!(snap.output.unwrap().starts_with("WASAPI"));
-    let heard = rec.stop();
+    let heard: Vec<f32> = rec.stop().as_chunks::<8>().0.iter().map(left).collect();
     p.send(Command::Quit);
 
     let loud = |s: &f32| s.abs() > 0.02;
@@ -184,6 +220,49 @@ fn bit_perfect_plays_or_says_why_not() {
         (None, Some(why)) => assert!(!why.is_empty()),
         (None, None) => panic!("neither"),
     }
+}
+
+/// Every bit of a song comes out of the other end of the cable. Noise, so
+/// every bit is busy.
+#[test]
+#[ignore = "needs a virtual cable"]
+fn bit_perfect_is_bit_for_bit() {
+    let p = player(OutputConfig {
+        bit_perfect: BitPerfect::On,
+        ..Default::default()
+    });
+    let mut seed = 1u32;
+    let noise: Vec<i16> = (0..48_000 * 4)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as i16
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("noise.wav");
+    wav::write(&song, &noise, 48_000);
+    let rec = match Recording::of_the_cable() {
+        Ok(r) => r,
+        Err(e) => {
+            println!("there's no cable to listen to: {e}");
+            return;
+        }
+    };
+    let snap = play(&p, vec![song]);
+    let heard = rec.stop();
+    p.send(Command::Quit);
+    println!("{:?} / {:?}", snap.exclusive, snap.bit_perfect_refused);
+    let want: Vec<u8> = noise
+        .iter()
+        .flat_map(|s| [s.to_le_bytes(), s.to_le_bytes()].concat())
+        .collect();
+    let head = &want[..4096];
+    let at = heard.windows(head.len()).position(|w| w == head);
+    let at = at.expect("the start of the song isn't in the recording");
+    let same = heard[at..].iter().zip(&want).take_while(|(a, b)| a == b);
+    let same = same.count();
+    println!("{same} of {} bytes the same, in a row", want.len());
+    assert_eq!(same, want.len());
 }
 
 /// Paused, it lets the device go quiet, and goes on where it was.

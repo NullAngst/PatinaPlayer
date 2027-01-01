@@ -29,6 +29,12 @@ use crate::sound::{code, hurry, wave_format};
 /// How long the device may take nothing before it's given up on.
 const STUCK: Duration = Duration::from_secs(5);
 
+/// What's still on its way once the buffer is empty, where the device has no
+/// clock to tell.
+const IN_THE_MIXER: Duration = Duration::from_millis(40);
+/// And the longest to wait for it. Bluetooth takes a while.
+const MOST_IN_THE_MIXER: Duration = Duration::from_millis(400);
+
 pub struct SharedOutput {
     stop: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
@@ -363,6 +369,11 @@ impl Playing {
             {
                 std::thread::sleep(Duration::from_millis(5));
             }
+            // What the buffer had is still on its way through the mixer, and
+            // stopping now would cut that off.
+            let s = &self.stream;
+            let rest = s.clock.as_ref().and_then(|c| c.until_heard(s.written));
+            std::thread::sleep(rest.unwrap_or(IN_THE_MIXER).min(MOST_IN_THE_MIXER));
         }
         let _ = self.stream.empty();
     }

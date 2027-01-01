@@ -1,6 +1,8 @@
 //! When sound that's handed to Windows comes out, from the device's own
 //! clock. Output On keeps rooms in step by it.
 
+use std::time::Duration;
+
 use patina_core::audio::output::heard;
 use wasapi::{AudioClient, AudioClock};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -35,6 +37,15 @@ impl PlayingClock {
         let ago = ticks_now()? - at as i64;
         let ahead = heard::ns(written as f64 - played, self.rate);
         Some(heard::now() - ago * 100 + ahead)
+    }
+}
+
+impl PlayingClock {
+    /// How long until the last of the `written` frames has been heard. Longer
+    /// than until the buffer is empty: Windows has some on its way then.
+    pub fn until_heard(&self, written: u64) -> Option<Duration> {
+        let left = self.next_heard(written)? - heard::now();
+        Some(Duration::from_nanos(left.max(0) as u64))
     }
 }
 
