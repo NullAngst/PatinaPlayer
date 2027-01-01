@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
 use std::time::Duration;
 
+#[cfg(unix)]
 use patina_core::library::marks::FavKind;
 use patina_core::library::{Folders, LibEvent, Library, LibraryService};
 
