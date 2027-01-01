@@ -76,20 +76,21 @@ impl Recording {
         Self { stop, thread }
     }
 
-    /// The far end of a virtual cable, past Windows' mixer, as 16 bits at
-    /// 48 kHz, which is what the cable itself runs at.
+    /// The far end of a virtual cable, as 16 bits at 48 kHz.
     fn of_the_cable() -> Result<Self, WasapiError> {
         Self::start(|| {
             let all = DeviceEnumerator::new()?;
             let d = all.get_default_device(Direction::Capture)?;
-            println!("recording {}", d.get_friendlyname()?);
             let mut c = d.get_iaudioclient()?;
+            println!(
+                "recording {}, which runs at {:?}",
+                d.get_friendlyname()?,
+                c.get_mixformat()?
+            );
             let f = WaveFormat::new(16, 16, SampleType::Int, 48_000, 2, None);
-            let f = c.is_supported_exclusive_with_quirks(&f)?;
-            let (usual, _) = c.get_device_period()?;
-            let mode = StreamMode::PollingExclusive {
-                period_hns: usual,
-                buffer_duration_hns: 2_000_000,
+            let mode = StreamMode::PollingShared {
+                autoconvert: true,
+                buffer_duration_hns: 5_000_000,
             };
             c.initialize_client(&f, Direction::Capture, mode, None)?;
             Ok(c)
@@ -313,7 +314,9 @@ fn bit_perfect_is_bit_for_bit() {
         };
         let best = pcm.windows(1000).enumerate().max_by_key(|(_, w)| like(w));
         let (i, w) = best.unwrap();
-        println!("most like it at frame {i} of {}", pcm.len());
+        println!("most like it at frame {i} of {}: {}", pcm.len(), like(w));
+        let steps = pcm.chunks(4800).map(|c| c.iter().map(|s| s.abs()).max());
+        println!("loudness {:?}", steps.collect::<Vec<_>>());
         println!("sent  {:?}", &noise[..24]);
         println!("heard {:?}", &w[..24]);
         panic!("the start of the song isn't in the recording");

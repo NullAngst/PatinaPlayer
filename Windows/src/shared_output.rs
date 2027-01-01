@@ -29,6 +29,9 @@ use crate::sound::{code, hurry, wave_format};
 /// How long the device may take nothing before it's given up on.
 const STUCK: Duration = Duration::from_secs(5);
 
+/// How long a stream waits for the song to have enough to start with. A slow
+/// radio station starts with what it has.
+const WARM_UP: Duration = Duration::from_millis(300);
 /// What's still on its way once the buffer is empty, where the device has no
 /// clock to tell.
 const IN_THE_MIXER: Duration = Duration::from_millis(40);
@@ -266,6 +269,10 @@ impl Playing {
                 took = Instant::now();
                 continue;
             }
+            if self.stream.written == 0 && !self.has_enough() && took.elapsed() < WARM_UP {
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
             match self.fill() {
                 Ok(0) => {}
                 Ok(_) => took = Instant::now(),
@@ -296,9 +303,24 @@ impl Playing {
             && (self.stream.written == 0 || !self.tail.left(self.stream.buffer))
     }
 
+    /// What the first block of a stream holds at most.
+    fn first_block(&self) -> usize {
+        self.stream.buffer.min(self.stream.rate as usize / 5)
+    }
+
+    /// The song is ready to start. The first block is a big one, and with
+    /// only the song's first moments there it would be silence after those.
+    /// In step with others it's their clock that says when to start.
+    fn has_enough(&self) -> bool {
+        self.cfg.in_step || self.renderer.is_urgent() || self.renderer.has(self.first_block())
+    }
+
     /// Fill what room there is. Returns the frames it took.
     fn fill(&mut self) -> Result<usize, WasapiError> {
-        let room = self.stream.client.get_available_space_in_frames()? as usize;
+        let mut room = self.stream.client.get_available_space_in_frames()? as usize;
+        if self.stream.written == 0 {
+            room = room.min(self.first_block());
+        }
         let mut done = 0;
         while done < room {
             let want = (room - done).min(MAX_BLOCK_FRAMES);
