@@ -202,7 +202,18 @@ fn three_songs_come_out_as_one_whole_tone() {
 fn check(heard: &[u8], frames: usize) {
     let heard: Vec<f32> = heard.as_chunks::<8>().0.iter().map(left).collect();
     let loud = |s: &f32| s.abs() > 0.02;
-    let first = heard.iter().position(loud).expect("nothing came out");
+    let mut first = heard.iter().position(loud).expect("nothing came out");
+    // The cable starts with a click now and then: a few frames of what went
+    // through it before, then nothing. The song has to start from its own
+    // beginning after that, or the click was a piece of it.
+    let soon = &heard[first..][..220];
+    if !soon[20..].iter().any(loud) {
+        println!("a click first: {:.2?}", &soon[..20]);
+        first += 220;
+        first += heard[first..].iter().position(loud).expect("only a click");
+        println!("then {:.2?}", &heard[first..][..20]);
+        assert!(heard[first].abs() < 0.1, "the song goes on in the middle");
+    }
     let last = heard.iter().rposition(loud).unwrap();
     let tone = &heard[first..=last];
     let seconds = tone.len() as f64 / f64::from(RATE);
