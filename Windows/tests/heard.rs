@@ -217,7 +217,14 @@ fn check(heard: &[u8], most_lost: f64) {
         println!("then {:.2?}", &heard[first..][..20]);
         assert!(heard[first].abs() < 0.1, "the song goes on in the middle");
     }
-    let last = heard.iter().rposition(loud).unwrap();
+    let mut last = heard.iter().rposition(loud).unwrap();
+    // And it ends with one.
+    let before = &heard[last - 220..last - 20];
+    if !before.iter().any(loud) {
+        println!("a click last: {:.2?}", &heard[last - 20..=last]);
+        last -= 220;
+        last = heard[..last].iter().rposition(loud).unwrap();
+    }
     let tone = &heard[first..=last];
     let seconds = tone.len() as f64 / f64::from(RATE);
     println!("heard {seconds:.3} s of tone");
