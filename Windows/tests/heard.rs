@@ -138,15 +138,26 @@ fn three_songs_come_out_as_one_whole_tone() {
     let tone = &heard[first..=last];
     let seconds = tone.len() as f64 / f64::from(RATE);
     println!("heard {seconds:.3} s of tone");
+    // How loud each hundredth of a second is, at both ends.
+    let loudest = |t: &[f32]| t.iter().fold(0f32, |m, s| m.max(s.abs()));
+    let steps = |t: &[f32]| t.chunks(441).map(loudest).collect::<Vec<_>>();
+    println!("it begins {:.2?}", steps(&tone[..4410]));
+    println!("and ends {:.2?}", steps(&tone[tone.len() - 4410..]));
     // All of it: the end isn't cut off.
     let off = tone.len() as f64 - frames as f64;
     assert!(off.abs() < 0.02 * f64::from(RATE), "off by {off} frames");
-    // At its own pitch.
-    let ups = tone
-        .windows(2)
-        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
-        .count();
-    let hz = ups as f64 / seconds;
+    // At its own pitch. A wave counts once it has been well below zero and
+    // well above it: right at zero a little noise crosses it many times.
+    let (mut waves, mut low) = (0, false);
+    for s in tone {
+        if *s < -0.1 {
+            low = true;
+        } else if *s > 0.1 && low {
+            low = false;
+            waves += 1;
+        }
+    }
+    let hz = f64::from(waves) / seconds;
     assert!((hz - HZ).abs() < 2.0, "{hz} Hz");
     // And never quiet for longer than a wave is near zero.
     let (mut run, mut worst) = (0, 0);
