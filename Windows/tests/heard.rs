@@ -45,6 +45,37 @@ impl Recording {
         .unwrap()
     }
 
+    /// Silence on the default device for as long as this is kept. It doesn't
+    /// run otherwise until a song starts, and its first moments are its own.
+    fn keep_awake() -> Self {
+        Self::run(|stop| {
+            let d = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
+            let mut c = d.get_iaudioclient()?;
+            let f = c.get_mixformat()?;
+            let mode = StreamMode::PollingShared {
+                autoconvert: true,
+                buffer_duration_hns: 2_000_000,
+            };
+            c.initialize_client(&f, Direction::Render, mode, None)?;
+            let out = c.get_audiorenderclient()?;
+            let frame = f.get_blockalign() as usize;
+            c.start_stream()?;
+            while !stop.load(Ordering::Relaxed) {
+                let room = c.get_available_space_in_frames()? as usize;
+                out.write_to_device(&vec![0; room * frame], None)?;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(Vec::new())
+        })
+    }
+
+    fn run(go: impl FnOnce(&AtomicBool) -> Result<Vec<u8>, WasapiError> + Send + 'static) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let thread = std::thread::spawn(move || go(&stop2).unwrap());
+        Self { stop, thread }
+    }
+
     /// The far end of a virtual cable, past Windows' mixer, as 16 bits at
     /// 48 kHz, which is what the cable itself runs at.
     fn of_the_cable() -> Result<Self, WasapiError> {
@@ -161,11 +192,14 @@ fn three_songs_come_out_as_one_whole_tone() {
     let p = player(OutputConfig::default());
     let dir = tempfile::tempdir().unwrap();
     let (paths, frames) = songs(&dir);
+    let silence = Recording::keep_awake();
+    std::thread::sleep(Duration::from_millis(500));
     let rec = Recording::of_the_default();
     let snap = play(&p, paths);
     println!("{:?} on {:?}", snap.output, snap.output_device);
     assert!(snap.output.unwrap().starts_with("WASAPI"));
     let heard: Vec<f32> = rec.stop().as_chunks::<8>().0.iter().map(left).collect();
+    silence.stop();
     p.send(Command::Quit);
 
     let loud = |s: &f32| s.abs() > 0.02;
@@ -266,9 +300,22 @@ fn bit_perfect_is_bit_for_bit() {
         .collect();
     let head = &want[..4096];
     let Some(at) = heard.windows(head.len()).position(|w| w == head) else {
-        let first = heard.iter().position(|b| *b != 0).unwrap_or(0) & !3;
-        println!("sent  {:?}", &want[..64]);
-        println!("heard {:?}", &heard[first..][..64.min(heard.len() - first)]);
+        // Where it's most like the song, and what's different there.
+        let pcm: Vec<i64> = heard
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|f| i16::from_le_bytes([f[0], f[1]]).into())
+            .collect();
+        let like = |w: &[i64]| -> i64 {
+            let both = w.iter().zip(&noise);
+            both.map(|(a, b)| a * i64::from(*b)).sum()
+        };
+        let best = pcm.windows(1000).enumerate().max_by_key(|(_, w)| like(w));
+        let (i, w) = best.unwrap();
+        println!("most like it at frame {i} of {}", pcm.len());
+        println!("sent  {:?}", &noise[..24]);
+        println!("heard {:?}", &w[..24]);
         panic!("the start of the song isn't in the recording");
     };
     let same = heard[at..].iter().zip(&want).take_while(|(a, b)| a == b);
