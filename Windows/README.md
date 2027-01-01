@@ -6,15 +6,15 @@ It's experimental until somebody has gone through [the list at the end](#to-try-
 
 ## Building the EXE
 
-It's built on Linux with MinGW, the way the releases are. On Windows itself, WSL with Ubuntu works the same.
+It's built on Linux with MinGW, the way the releases are. On Windows itself, WSL with Ubuntu 26.04 works the same.
 
 ### Prerequisites
 
 - Rust, latest stable, through rustup, since that's what gets the Windows target
-- MinGW's compiler for 64-bit Windows, and zlib for it
+- MinGW-w64's compiler for 64-bit Windows, and zlib for it. IT HAS TO BE NEWER THAN VERSION 11, which is what Ubuntu 24.04 has: an EXE made with that crashes on Windows before it starts. The releases are built with 13, from Ubuntu 26.04.
 - nasm, clang, pkg-config, make, git and patch
 
-On Ubuntu 24.04:
+On Ubuntu 26.04:
 
 ```
 sudo apt install pkg-config clang nasm make git patch libz-mingw-w64-dev gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix

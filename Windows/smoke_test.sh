@@ -12,12 +12,24 @@ die() {
     exit 1
 }
 
+# What Windows wrote down about a program that crashed: which part of it, and
+# where. It takes a moment to get there.
+what_windows_says() {
+    sleep 5
+    powershell -NoProfile -Command "Get-WinEvent -MaxEvents 3 -ErrorAction \
+        SilentlyContinue -FilterHashtable @{LogName='Application'; Level=1,2} | \
+        Format-List TimeCreated, ProviderName, Message" >&2 || true
+}
+
 [ "$#" -eq 2 ] || die "usage: $0 EXE VERSION"
 exe=$1
 want=$2
 [ -f "$exe" ] || die "no $exe"
 
-out="$("$exe" --version)" || die "it doesn't start: exit code $?"
+if ! out="$("$exe" --version)"; then
+    what_windows_says
+    die "it doesn't start"
+fi
 printf '%s\n' "$out"
 case "$out" in
 *" $want") ;;
@@ -57,5 +69,8 @@ cat -- "$log" || die "it wrote no log"
 
 # Both: the song can be read while the window fails to open.
 grep -F 'measured' -- "$log" >/dev/null || die "it didn't read the song"
-kill -0 "$pid" 2>/dev/null || die "it's not running any more"
+if ! kill -0 "$pid" 2>/dev/null; then
+    what_windows_says
+    die "it's not running any more"
+fi
 printf 'It starts, and plays.\n'

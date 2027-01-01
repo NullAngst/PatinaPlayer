@@ -20,6 +20,13 @@ for c in git cargo pkg-config clang x86_64-w64-mingw32-gcc x86_64-w64-mingw32-ob
 done
 [ "${#missing[@]}" -eq 0 ] || die "missing commands: ${missing[*]}"
 
+# The code MinGW 11 starts a program with crashes on Windows when Rust's
+# thread locals are in it. Wine doesn't mind, so it isn't noticed here.
+mingw="$(x86_64-w64-mingw32-gcc -dM -E -include _mingw.h - </dev/null |
+    sed -n 's/^#define __MINGW64_VERSION_MAJOR //p')"
+[ "${mingw:-0}" -ge 12 ] ||
+    die "MinGW-w64 ${mingw:-of an unknown version} is too old: the EXE would crash at start. Ubuntu 26.04 has 13."
+
 HERE="$(cd -- "$(dirname -- "$0")" && pwd)" || exit 1
 ROOT="$(cd -- "$HERE/.." && pwd)" || exit 1
 cd -- "$ROOT" || exit 1

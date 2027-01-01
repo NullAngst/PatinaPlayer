@@ -238,7 +238,8 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 3. `Windows/ffmpeg_revocation.patch`: the build stops with "doesn't fit this FFmpeg any more" if FFmpeg has changed that code. Look at `tls_open` in `libavformat/tls_schannel.c` on the new branch. When FFmpeg verifies a server, it has to set `SCH_CRED_IGNORE_NO_REVOCATION_CHECK` and `SCH_CRED_IGNORE_REVOCATION_OFFLINE` too. Write the patch again with `git diff`, or delete it and the line in `Windows/build_ffmpeg.sh` if FFmpeg does that itself by now.
 4. If the Rust bindings stop compiling after an FFmpeg update, with errors about `D3D11` or `DXVA2`, there's a new Direct3D header. Add it to the list at the end of `Windows/build_ffmpeg.sh`.
 5. If the build says the EXE asks for a DLL that may not be there, look at the name. One that comes with Windows 10 goes in `Windows/windows_dlls.txt`. Anything like `libgcc` or `libwinpthread` means the compiler's own libraries stopped being linked in, and has to be fixed in `Windows/windows_env.sh`.
-6. Start the newest EXE on a Windows PC, or ask somebody who has one. Good: it opens, plays, shows up in the volume panel with its cover, and the tray icon works. Once the list in `Windows/README.md` has been gone through on a real PC, take "experimental" out of the README.
+6. If every test and the EXE crash on Windows with nothing printed ("Segmentation fault" in the log), MinGW doesn't fit Rust's newest Windows libraries any more. That's how Ubuntu 24.04's version 11 failed with Rust 1.101. Move both Windows workflows to the newest Ubuntu runner.
+7. Start the newest EXE on a Windows PC, or ask somebody who has one. Good: it opens, plays, shows up in the volume panel with its cover, and the tray icon works. Once the list in `Windows/README.md` has been gone through on a real PC, take "experimental" out of the README.
 
 ## 6. ListenBrainz and Last.fm
 
