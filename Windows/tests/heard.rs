@@ -4,8 +4,8 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use patina_core::audio::output::BitPerfect;
@@ -127,7 +127,29 @@ fn listen(d: &Device) -> Result<AudioClient, WasapiError> {
     Ok(c)
 }
 
+/// What the app logged as wrong.
+static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Listener;
+
+impl log::Log for Listener {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Warn
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            println!("log: {}", r.args());
+            SAID.lock().unwrap().push(r.args().to_string());
+        }
+    }
+    fn flush(&self) {}
+}
+
 fn player(output: OutputConfig) -> Player {
+    if log::set_logger(&Listener).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+    SAID.lock().unwrap().clear();
     patina_windows::start_with_windows();
     Player::spawn(PlayerConfig {
         output,
@@ -233,20 +255,7 @@ fn check(heard: &[u8], most_lost: f64) {
     let steps = |t: &[f32]| t.chunks(441).map(loudest).collect::<Vec<_>>();
     println!("it begins {:.2?}", steps(&tone[..4410]));
     println!("and ends {:.2?}", steps(&tone[tone.len() - 4410..]));
-    // At its own pitch. A wave counts once it has been well below zero and
-    // well above it: right at zero a little noise crosses it many times.
-    let (mut waves, mut low) = (0, false);
-    for s in tone {
-        if *s < -0.1 {
-            low = true;
-        } else if *s > 0.1 && low {
-            low = false;
-            waves += 1;
-        }
-    }
-    let hz = f64::from(waves) / seconds;
-    assert!((hz - HZ).abs() < 2.0, "{hz} Hz");
-    // And never quiet for longer than a wave is near zero.
+    // Never quiet for longer than a wave is near zero.
     let mut gaps = Vec::new();
     let mut run = 0;
     for (i, s) in tone.iter().enumerate() {
@@ -260,16 +269,31 @@ fn check(heard: &[u8], most_lost: f64) {
         }
     }
     println!("gaps, as where and how long in frames: {gaps:?}");
-    // The machines this runs on stall now and then, and the cable loses
-    // some of what comes at once at the start. So it's the joins that have
-    // to be whole, counted from the end, and all of the song has to be
-    // there when nothing else is between.
+    // The machines this runs on stall now and then, with nobody at fault for
+    // a hole. What the app can be blamed for is a device that ran dry, a
+    // hole where songs meet, counted from the end, and music that's missing.
+    let said = SAID.lock().unwrap().clone();
+    assert!(!said.iter().any(|l| l.contains("ran dry")), "{said:?}");
     for cut in CUTS {
         let join = tone.len().saturating_sub(FRAMES - cut);
         let near = |(at, n): &&(usize, usize)| at + n + 2205 > join && *at < join + 2205;
         assert_eq!(gaps.iter().find(near), None, "a gap where songs meet");
     }
     let held: usize = gaps.iter().map(|g| g.1).sum();
+    let seconds = (tone.len() - held) as f64 / f64::from(RATE);
+    // At its own pitch. A wave counts once it has been well below zero and
+    // well above it: right at zero a little noise crosses it many times.
+    let (mut waves, mut low) = (0, false);
+    for s in tone {
+        if *s < -0.1 {
+            low = true;
+        } else if *s > 0.1 && low {
+            low = false;
+            waves += 1;
+        }
+    }
+    let hz = f64::from(waves) / seconds;
+    assert!((hz - HZ).abs() < 2.0, "{hz} Hz");
     let off = (tone.len() - held) as f64 - FRAMES as f64;
     println!("off by {off} frames, without the gaps");
     assert!(off < 882.0 && off > -most_lost, "off by {off} frames");

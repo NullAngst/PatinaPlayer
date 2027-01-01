@@ -323,6 +323,9 @@ impl Playing {
         let ch = self.renderer.format().channels as usize;
         let block = (self.stream.rate as usize / 100).min(MAX_BLOCK_FRAMES);
         let mut room = self.stream.client.get_available_space_in_frames()? as usize;
+        if self.stream.running && room == self.stream.buffer && self.renderer.is_on() {
+            log::warn!("the sound device ran dry");
+        }
         let mut done = 0;
         while room >= block {
             let left = self.stream.buffer - room;

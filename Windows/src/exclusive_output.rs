@@ -212,6 +212,9 @@ impl Stream {
                 continue;
             }
             let room = self.client.get_available_space_in_frames()? as usize;
+            if self.running && room == self.buffer && r.is_on() && !r.is_done() {
+                log::warn!("the bit-perfect device ran dry");
+            }
             if room == 0 {
                 self.start()?;
                 std::thread::sleep(nap);
