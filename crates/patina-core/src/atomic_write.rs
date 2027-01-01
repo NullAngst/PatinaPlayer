@@ -5,7 +5,6 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -15,7 +14,8 @@ use std::time::Duration;
 pub enum Access {
     /// What the file had before, or the usual (umask) for a new one.
     Keep,
-    /// Only you (0600), from the moment the file exists.
+    /// Only you (0600), from the moment the file exists. Without Unix's
+    /// modes it's up to the folder: the app's own are yours alone anyway.
     Private,
 }
 
@@ -46,18 +46,23 @@ pub fn write_with(
         let mut opts = OpenOptions::new();
         // create_new: never write through a file someone else put there.
         opts.write(true).create_new(true);
+        #[cfg(unix)]
         if access == Access::Private {
-            opts.mode(0o600);
+            std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
         }
         let mut out = BufWriter::new(opts.open(&tmp)?);
         fill(&mut out)?;
         let file = out.into_inner().map_err(|e| e.into_error())?;
+        #[cfg(unix)]
         if access == Access::Keep
             && let Ok(old) = std::fs::metadata(path)
         {
+            use std::os::unix::fs::PermissionsExt;
             let mode = old.permissions().mode() & 0o7777;
             file.set_permissions(std::fs::Permissions::from_mode(mode))?;
         }
+        #[cfg(not(unix))]
+        let _ = access;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&tmp, path)
@@ -185,8 +190,10 @@ mod tests {
         assert!(leftovers(d.path()).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_is_0600_and_keep_keeps_the_mode() {
+        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let s = d.path().join("secrets.toml");
         write_private(&s, "x").unwrap();

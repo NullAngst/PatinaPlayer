@@ -21,6 +21,7 @@ pub fn now() -> i64 {
 
 /// A time as `now` gives it, from one on the system's monotonic clock,
 /// which is how the system's audio says it.
+#[cfg(unix)]
 #[cfg_attr(
     not(any(feature = "pipewire", target_os = "android")),
     allow(dead_code)
@@ -65,6 +66,7 @@ impl Heard {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn the_systems_clock_and_this_one_agree() {
         let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);

@@ -8,6 +8,7 @@
 //! mismatch.
 //!
 //! Needs the `ffmpeg` command and libasound (no hardware).
+#![cfg(feature = "alsa")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command as Proc;

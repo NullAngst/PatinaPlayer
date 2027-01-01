@@ -150,7 +150,7 @@ fn song_path(root: &Path, s: &RemoteSong) -> PathBuf {
     for c in rel {
         p.push(c);
     }
-    p
+    crate::path_bytes::tidy(p)
 }
 
 /// `name.flac` becomes `name [id].flac`, for two songs claiming one path.
@@ -163,7 +163,7 @@ fn with_id(path: &Path, id: &str) -> PathBuf {
         Some(e) => format!("{stem} [{}].{}", clean(id), e.to_string_lossy()),
         None => format!("{stem} [{}]", clean(id)),
     };
-    path.with_file_name(name)
+    crate::path_bytes::tidy(path.with_file_name(name))
 }
 
 fn album_key(source_id: i64, s: &RemoteSong, dir: &Path) -> String {

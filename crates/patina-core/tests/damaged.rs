@@ -44,7 +44,8 @@ fn a_damaged_stretch_doesnt_end_the_song() {
         ("m4a", &["-c:a", "aac"]),
         ("ogg", &["-c:a", "libvorbis"]),
         ("opus", &["-c:a", "libopus"]),
-        ("wv", &["-c:a", "wavpack"]),
+        // In blocks of a second. Newer FFmpegs make them tiny otherwise.
+        ("wv", &["-af", "asetnsamples=n=44100", "-c:a", "wavpack"]),
         ("alac.m4a", &["-c:a", "alac"]),
     ];
     let mut short = Vec::new();

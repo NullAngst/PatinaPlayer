@@ -756,6 +756,7 @@ fn a_song_replaced_on_the_server_comes_again() {
 
 /// A full disk stops the downloads, with one word about it. What came of
 /// the one that filled it goes.
+#[cfg(unix)]
 #[test]
 fn a_full_disk_holds_the_rest_back() {
     let _t = turn();
@@ -975,6 +976,7 @@ fn a_kept_file_somebody_deleted_comes_again() {
     assert!(wait_for(10, || f.is_file()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_song_plays_from_the_server_when_the_disk_is_full() {
     let _t = turn();
@@ -1093,6 +1095,7 @@ fn pins_follow_a_renamed_server() {
 
 /// A seek far ahead of the download, on a connection that breaks: the song
 /// goes on. So does one there's no room to keep.
+#[cfg(unix)]
 #[test]
 fn a_song_outlasts_a_connection_that_breaks_after_a_seek() {
     let body = noise(2 * 1024 * 1024);
@@ -1214,7 +1217,7 @@ fn while_a_server_is_away_only_kept_songs_play() {
     assert!(a.plays(&genre("Grunge"), ArtistMode::AlbumArtist));
     assert!(!a.plays(&genre("Shoegaze"), ArtistMode::AlbumArtist));
     let dir = |p: &str| Item::Dir {
-        path: remote::root("CacheG").join(p),
+        path: patina_core::path_bytes::tidy(remote::root("CacheG").join(p)),
         name: p.into(),
     };
     assert!(a.plays(&dir("Nirvana"), ArtistMode::AlbumArtist));

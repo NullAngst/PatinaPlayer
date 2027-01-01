@@ -320,7 +320,7 @@ F5           check folders and feeds for changes
 Ctrl+Q       quit. Closing the window only hides it to the tray
              while there's a tray icon (Settings, Desktop)
 
-Media keys and the desktop's media controls work through MPRIS.
+Media keys and the desktop's media controls work too.
 Mono, width, crossfeed and balance are in Settings, Channel tools.
 Right-click anything for everything else you can do with it.";
 

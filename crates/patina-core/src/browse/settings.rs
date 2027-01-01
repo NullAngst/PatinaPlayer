@@ -615,6 +615,9 @@ pub fn rows(
     if cfg!(target_os = "android") {
         v = for_android(v);
     }
+    if let Some(shown_here) = crate::system::get().settings {
+        v = shown_here(v);
+    }
     v
 }
 

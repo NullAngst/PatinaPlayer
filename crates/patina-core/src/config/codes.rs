@@ -1,8 +1,6 @@
 //! Remote control codes in the config. One opens the whole app, here or on
 //! another device, so a file that has any is for you alone to read.
 
-use std::os::unix::fs::PermissionsExt;
-
 use super::*;
 
 impl Config {
@@ -34,9 +32,21 @@ pub fn close_to_others(path: &Path, config: &Config) -> std::io::Result<()> {
     if !config.has_codes() {
         return Ok(());
     }
+    only_mine(path)
+}
+
+#[cfg(unix)]
+fn only_mine(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(path)?.permissions().mode();
     if mode & 0o077 == 0 {
         return Ok(());
     }
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o700))
+}
+
+/// Without Unix's modes: the folder it's in is only yours already.
+#[cfg(not(unix))]
+fn only_mine(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }

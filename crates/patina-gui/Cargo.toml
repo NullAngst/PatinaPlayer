@@ -35,6 +35,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = "1.18"
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+
+[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
 # The tray icon (StatusNotifierItem). Its own small executor, no tokio.
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 

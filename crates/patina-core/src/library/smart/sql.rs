@@ -4,6 +4,7 @@
 //! picking cannot_inject` throws injection payloads at it.
 
 use super::*;
+use crate::path_bytes::path_bytes;
 
 pub(super) fn like_escape(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -160,7 +161,11 @@ impl Sql {
                 let test = if op == Op::Contains {
                     // Bytes, since paths are stored as their raw bytes.
                     let a = self.arg(Value::Blob(
-                        format!("%{}%", like_escape(&p.to_string_lossy())).into_bytes(),
+                        format!(
+                            "%{}%",
+                            like_escape(&String::from_utf8_lossy(&path_bytes(&p)))
+                        )
+                        .into_bytes(),
                     ));
                     format!("(CAST(path AS TEXT) LIKE CAST({a} AS TEXT) ESCAPE '\\')")
                 } else {

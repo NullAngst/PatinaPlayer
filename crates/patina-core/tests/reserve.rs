@@ -1,5 +1,6 @@
 //! Device reservation over D-Bus, against a private bus with a stand-in for
 //! PipeWire holding the card. Skipped when `dbus-daemon` isn't installed.
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};

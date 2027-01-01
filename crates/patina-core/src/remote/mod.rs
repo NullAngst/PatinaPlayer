@@ -656,7 +656,7 @@ pub(crate) fn renamed(info: &crate::TrackInfo, new: &str) -> crate::TrackInfo {
     if let Some(old) = server_of(&info.path)
         && let Ok(rest) = info.path.strip_prefix(root(old))
     {
-        t.path = root(new).join(rest);
+        t.path = crate::path_bytes::tidy(root(new).join(rest));
     }
     t
 }

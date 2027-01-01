@@ -8,6 +8,7 @@ use std::time::Duration;
 use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
 use lofty::tag::{Accessor, ItemKey, Tag};
 
+use crate::path_bytes::path_bytes;
 use crate::track::TrackInfo;
 
 /// Everything the index stores about one file, from its tags and headers.
@@ -309,8 +310,7 @@ pub fn album_dir(dir: &Path) -> &Path {
 /// different "Greatest Hits" apart and keeps a compilation together even
 /// though every track has a different artist.
 pub fn album_key(meta: &TrackMeta, dir: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let folder = String::from_utf8_lossy(album_dir(dir).as_os_str().as_bytes()).into_owned();
+    let folder = String::from_utf8_lossy(&path_bytes(album_dir(dir))).into_owned();
     match (&meta.album_artist, &meta.album) {
         (Some(aa), Some(al)) => format!("aa\u{1f}{}\u{1f}{}", fold(aa), fold(al)),
         (None, Some(al)) => format!("dir\u{1f}{folder}\u{1f}{}", fold(al)),

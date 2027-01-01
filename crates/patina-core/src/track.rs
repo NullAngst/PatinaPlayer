@@ -3,13 +3,13 @@
 //! arrives with the library index; for now FFmpeg's metadata is enough.
 
 use std::collections::HashSet;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ffmpeg_next as ffmpeg;
 
 use crate::audio::decoder::{DecodeError, file_input};
+use crate::file_facts;
 
 /// What kind of thing a queue entry is. Decides how it's opened and which
 /// processing applies (tempo and silence trimming only touch podcasts).
@@ -284,10 +284,10 @@ pub fn expand_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// `been` is the folders seen so far, by disk and inode: a symlink to one
+/// `been` is the folders seen so far, by where they really are: a symlink to one
 /// further up would go round and round.
-fn walk(dir: &Path, been: &mut HashSet<(u64, u64)>, out: &mut Vec<PathBuf>) {
-    let new = std::fs::metadata(dir).is_ok_and(|m| been.insert((m.dev(), m.ino())));
+fn walk(dir: &Path, been: &mut HashSet<String>, out: &mut Vec<PathBuf>) {
+    let new = file_facts::place(dir).is_some_and(|p| been.insert(p));
     if !new {
         return;
     }
@@ -376,6 +376,7 @@ mod tests {
         assert_eq!(o.badge(), "Opus 192");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_to_the_folder_above_isnt_followed_round() {
         let d = tempfile::tempdir().unwrap();

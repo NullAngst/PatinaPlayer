@@ -840,6 +840,7 @@ fn the_library_backs_up_to_a_working_copy() {
     assert!(size > 0);
     let copy = Library::open(&dest).unwrap();
     assert_eq!(copy.track_count().unwrap(), tracks);
+    drop(copy);
     // Again over the top of it.
     patina_core::library::backup(&db, &dest).unwrap();
     drop(lib);

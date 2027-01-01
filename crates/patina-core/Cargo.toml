@@ -22,8 +22,6 @@ ffmpeg-next = { version = "9", default-features = false, features = ["codec", "f
 # 0.3.50 has what says how long sound takes to come out.
 pipewire = { version = "0.10", optional = true, features = ["v0_3_50"] }
 alsa = { version = "0.12", optional = true }
-# Device reservation over D-Bus, for the bit-perfect output.
-zbus = "5"
 rtrb = "0.4"
 crossbeam-channel = "0.5"
 thiserror = "2"
@@ -64,9 +62,6 @@ libloading = "0.8"
 # Chromecasts, Snapcast servers and other PatinaPlayers on the network.
 rust_cast = "0.21"
 mdns-sd = "0.21"
-# The hostname on any system, and waiting for a connection without looking
-# for one over and over. Already here through zbus.
-rustix = { version = "1", features = ["event", "system", "time"] }
 # Long lists sent to a remote control. Already here through reqwest.
 flate2 = "1"
 # The visualizer's spectrum. Already here through rubato.
@@ -76,6 +71,14 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 
 [dev-dependencies]
 tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+# D-Bus: the keyring, media keys, whether the connection is metered, and
+# reserving the sound card for the bit-perfect output.
+zbus = "5"
+# The hostname, and waiting for a connection without looking for one over
+# and over. Already here through zbus.
+rustix = { version = "1", features = ["event", "system", "time"] }
 
 # Android: AAudio for output.
 [target.'cfg(target_os = "android")'.dependencies]

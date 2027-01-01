@@ -2,6 +2,17 @@
 
 Format: [Better Changelogs](https://github.com/NullAngst/Better_Changelogs)
 
+## 2027.01.01 - v5.5.0 - The desktop app on Windows, as an experiment - Release [here](https://github.com/NullAngst/PatinaPlayer/releases/tag/v5.5.0)
+
+* Added a Windows version: the desktop app in one EXE for 64-bit Windows 10 and 11, with nothing to install. It's EXPERIMENTAL. It's tested automatically on GitHub's Windows machines, and nobody has used it on a real PC yet. It isn't signed, so Windows warns about it the first time.
+* Added what Windows has of its own to it: sound through WASAPI that follows the default device, media keys and the media panel with the cover, a tray icon, and passwords in Credential Manager. The iPod sync and the terminal app aren't in it.
+* Added bit-perfect on Windows through WASAPI's exclusive mode. It's off until you turn it on, and nobody has heard it yet.
+* Added starting over without the graphics card on Windows when the window can't open with it, as over Remote Desktop.
+* Changed remote control to send folders the same way from every system, so a phone that controls a Windows PC sees its folders, and the other way round.
+* Changed where the code for Windows lives: all of it is in the `Windows` folder, and the other versions are built without any of it.
+
+Why: There was no version for Windows at all, and the same window and player could run there.
+
 ## 2026.12.30 - Pictures for radio stations
 
 * Added a picture for each radio station, from an image file. Right-click a station in Radio, or press and hold it on a phone, or do that on the big cover while it plays. It shows wherever covers do, in place of the disc, and on the device you play on.

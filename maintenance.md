@@ -231,6 +231,16 @@ Slint's Android backend panics on a mouse wheel (`MotionAction::Scroll => todo!(
 3. Run it with `CONTROL_PLAY: both`, control it and press New code in its Settings. Restart the container: the new code should still work, until `PATINA_KEY` is set to something else.
 4. `CONTROL_PLAY: control` needs the same remote control version as the app. If the app says one of them has to be updated, pull the image again.
 
+## 5.23. The Windows EXE
+
+1. Actions, Windows CI: open the latest run on `main`. Good: every job is green. It runs on every push, and pulls the newest crates like the others.
+2. In its "Sound" job, read what the tests printed. They play through a virtual sound card (VB-CABLE, from `LABSN/sound-ci-helpers`) and record it. Good: "off by" a few frames at most, and no gaps, for the one through Windows' mixer. A gap with no "ran dry" in the log is GitHub's machine stalling. The bit-perfect one always loses about 8,000 frames, since the cable keeps the last of what it's given. That job doesn't fail the run when the driver itself won't install, and says so with a warning. If it warns for months, nothing checks the sound any more, so look for another driver.
+3. `Windows/ffmpeg_revocation.patch`: the build stops with "doesn't fit this FFmpeg any more" if FFmpeg has changed that code. Look at `tls_open` in `libavformat/tls_schannel.c` on the new branch. When FFmpeg verifies a server, it has to set `SCH_CRED_IGNORE_NO_REVOCATION_CHECK` and `SCH_CRED_IGNORE_REVOCATION_OFFLINE` too. Write the patch again with `git diff`, or delete it and the line in `Windows/build_ffmpeg.sh` if FFmpeg does that itself by now.
+4. If the Rust bindings stop compiling after an FFmpeg update, with errors about `D3D11` or `DXVA2`, there's a new Direct3D header. Add it to the list at the end of `Windows/build_ffmpeg.sh`.
+5. If the build says the EXE asks for a DLL that may not be there, look at the name. One that comes with Windows 10 goes in `Windows/windows_dlls.txt`. Anything like `libgcc` or `libwinpthread` means the compiler's own libraries stopped being linked in, and has to be fixed in `Windows/windows_env.sh`.
+6. If every test and the EXE crash on Windows with nothing printed ("Segmentation fault" in the log), MinGW doesn't fit Rust's newest Windows libraries any more. That's how Ubuntu 24.04's version 11 failed with Rust 1.101. Move both Windows workflows to the newest Ubuntu runner.
+7. Start the newest EXE on a Windows PC, or ask somebody who has one. Good: it opens, plays, shows up in the volume panel with its cover, and the tray icon works. Once the list in `Windows/README.md` has been gone through on a real PC, take "experimental" out of the README.
+
 ## 6. ListenBrainz and Last.fm
 
 1. In Settings, check the ListenBrainz row still shows your user name. If it says the token is refused, make a new one at listenbrainz.org/settings and paste it in.
@@ -271,19 +281,19 @@ With a real iPod, every few months is enough: plug it in, send an album, eject, 
 
 ## 7.5. The icon
 
-The SVGs in `assets/` are the source of every icon; the PNGs are rendered from them. After changing an SVG, run `bash packaging/make-icons.sh` and commit the PNGs it writes. It needs `rsvg-convert`. `assets/banner.svg` is the wide one, for the README and the TV's row of apps.
+The SVGs in `assets/` are the source of every icon; the PNGs are rendered from them. After changing an SVG, run `bash packaging/make-icons.sh` and commit the PNGs it writes. It needs `rsvg-convert`. Then run `bash Windows/make_icon.sh`, which makes the EXE's icon from those and needs `icotool`. `assets/banner.svg` is the wide one, for the README and the TV's row of apps.
 
 Once in a while, after a release:
 
 1. Check the AppImage still has its icon: `./PatinaPlayer-*.AppImage --appimage-extract .DirIcon` and open `squashfs-root/.DirIcon`. It should be the 256 px PNG. The build fails if it's missing, but a linuxdeploy update could change what it puts there.
-2. Start the AppImage with Settings, Desktop, "In the app menu" on, and look at the title bar, the taskbar and the Alt+Tab switcher. A generic icon there means the window's name no longer matches the desktop file: check `slint::set_xdg_app_id` in `crates/patina-gui/src/main.rs` is still called before the window is shown, and that it matches `StartupWMClass` in `assets/patinaplayer.desktop`.
+2. Start the AppImage with Settings, Desktop, "In the app menu" on, and look at the title bar, the taskbar and the Alt+Tab switcher. A generic icon there means the window's name no longer matches the desktop file: check `slint::set_xdg_app_id` in `crates/patina-gui/src/run.rs` is still called before the window is shown, and that it matches `StartupWMClass` in `assets/patinaplayer.desktop`.
 2.5. Turn "In the app menu" off: `~/.local/share/applications/patinaplayer.desktop` and `~/.local/share/icons/hicolor/scalable/apps/patinaplayer.svg` should be gone. `cargo test -p patina-core --lib menu_entry` checks both ways, and that one you put there yourself is left alone.
 3. On the phone, the launcher icon should fill the launcher's shape, and turn one colour with themed icons on.
 
 ## 8. Things that age on their own
 
 - The bundled fonts in `crates/patina-gui/ui/fonts/`. Check Inter and JetBrains Mono for new releases once a year. They're drop-in replacements.
-- The AppImage's minimum glibc follows the runner. When `ubuntu-24.04` is retired, move both workflows to the next LTS and update the glibc line in the README.
+- The AppImage's minimum glibc follows the runner. When `ubuntu-24.04` is retired, move the workflows to the next LTS and update the glibc line in the README.
 - `spake2`, which the remote control pairs with, still uses `curve25519-dalek` 4. RUSTSEC-2026-0620 is about that, but only in a build with nightly Rust, on a processor with AVX-512. Ours are built with stable. When `spake2` 0.5 is out, move to it.
 - `CHANGELOG.md`: add an entry for every update, in the format its first lines link to. An update that isn't a release gets no version.
 - The screenshots in `assets/screenshots/`. After a change to how the app looks, compare them with the app and take new ones of what's different, at twice the size, as WebP. There's one of each layout, and the rest are in Library. The artists and covers in them are made up, so they can be shown anywhere. Don't use your own library for them.

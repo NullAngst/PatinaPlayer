@@ -1,0 +1,95 @@
+name: Windows
+
+# The Windows EXE. build.yml calls this, for Release and Test build. What
+# it does is in the scripts in Windows/.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version in the file name"
+        type: string
+        required: true
+
+jobs:
+  # Built on Linux, like everything else. Not on 24.04: what its MinGW (11)
+  # makes crashes on Windows before it has started.
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install the Windows compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang nasm libz-mingw-w64-dev \
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+
+      - name: Install Rust (latest stable) and the Windows target
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Refresh lockfile
+        run: cargo update
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+          workspaces: ". -> target/windows-build"
+
+      # FFmpeg only rebuilds when its branch moves, or what's built changes.
+      - name: FFmpeg cache key
+        id: ffkey
+        run: |
+          branch="release/$(awk '/^name = "ffmpeg-sys-next"/ { getline; gsub(/[^0-9.]/, ""); print; exit }' Cargo.lock | cut -d. -f1,2)"
+          head="$(git ls-remote https://github.com/FFmpeg/FFmpeg "refs/heads/$branch" | cut -c1-12)"
+          echo "key=ffmpeg-windows-${head:-latest}-${{ hashFiles('Windows/build_ffmpeg.sh', 'Windows/ffmpeg_revocation.patch') }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        id: ffcache
+        with:
+          path: target/ffmpeg-windows
+          key: ${{ steps.ffkey.outputs.key }}
+
+      - name: Build the EXE
+        env:
+          SKIP_FFMPEG: ${{ steps.ffcache.outputs.cache-hit == 'true' && '1' || '' }}
+          VERSION: ${{ inputs.version }}
+          PATINA_LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
+          PATINA_LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: bash Windows/build_exe.sh
+
+      # Not called PatinaPlayer-*, which Release would attach: it hasn't
+      # been on Windows yet.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: untested-windows-exe
+          path: target/windows/PatinaPlayer-*.exe
+
+  # It starts and plays on Windows before it can go on a release. If it
+  # doesn't, the other files still ship.
+  test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: untested-windows-exe
+          path: dist
+
+      - name: Smoke test
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash Windows/smoke_test.sh dist/PatinaPlayer-*.exe "${VERSION#[vV]}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PatinaPlayer-Windows
+          path: dist/PatinaPlayer-*.exe

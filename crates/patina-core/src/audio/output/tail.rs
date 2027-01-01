@@ -9,18 +9,24 @@ use crate::audio::render::Renderer;
 
 /// Frames of silence handed to the device since the last sound. Counted on
 /// the output thread and read on the one that closes the device.
-pub(crate) struct Tail(AtomicUsize);
+pub struct Tail(AtomicUsize);
 
 /// Nothing worth waiting for.
 const NONE: usize = usize::MAX;
 
+impl Default for Tail {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Tail {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self(AtomicUsize::new(NONE))
     }
 
     /// The device was handed the block the renderer last made.
-    pub(crate) fn sent(&self, r: &Renderer) {
+    pub fn sent(&self, r: &Renderer) {
         if r.last_was_flush() {
             self.0.store(NONE, Ordering::Relaxed);
         } else {
@@ -40,7 +46,7 @@ impl Tail {
     }
 
     /// Whether a device that holds this many frames still has sound in it.
-    pub(crate) fn left(&self, buffer: usize) -> bool {
+    pub fn left(&self, buffer: usize) -> bool {
         self.0.load(Ordering::Relaxed) < buffer
     }
 }

@@ -7,6 +7,7 @@ members = [
     "crates/patina-android",
     "crates/patina-headless",
     "crates/patina-tv",
+    "Windows",
 ]
 
 [workspace.package]

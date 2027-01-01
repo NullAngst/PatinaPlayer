@@ -10,6 +10,7 @@ use crossbeam_channel::Receiver;
 use super::{Browser, Item, Section, SideEntry, Source};
 use crate::library::marks::{FavKind, Favorite};
 use crate::lyrics::Lyrics;
+use crate::path_bytes::path_bytes;
 use crate::remote::ServerState;
 use crate::remote::service::Job;
 
@@ -51,10 +52,9 @@ pub(super) struct LyricsJob {
 /// What a row would be kept under in Favorites, without asking which
 /// server it's on: for showing whether it's in there.
 pub fn fav_key(item: &Item) -> Option<(FavKind, Vec<u8>)> {
-    use std::os::unix::ffi::OsStrExt;
     match item {
         Item::Dir { path, .. } | Item::Root { path, .. } => {
-            Some((FavKind::Folder, path.as_os_str().as_bytes().to_vec()))
+            Some((FavKind::Folder, path_bytes(path).into_owned()))
         }
         Item::Album(a) => Some((FavKind::Album, a.key.clone().into_bytes())),
         Item::Artist(a) => Some((FavKind::Artist, a.name.clone().into_bytes())),
@@ -98,10 +98,9 @@ impl Browser {
     }
 
     fn folder_target(&self, path: &std::path::Path, name: Option<&str>) -> FavTarget {
-        use std::os::unix::ffi::OsStrExt;
         FavTarget {
             kind: FavKind::Folder,
-            key: path.as_os_str().as_bytes().to_vec(),
+            key: path_bytes(path).into_owned(),
             label: name.map(str::to_string).unwrap_or_else(|| {
                 path.file_name()
                     .map(|n| n.to_string_lossy().into_owned())

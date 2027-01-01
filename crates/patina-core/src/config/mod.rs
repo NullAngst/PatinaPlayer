@@ -100,6 +100,7 @@ mod tests {
 
     /// Other people on this computer can read a config, but not one with a
     /// remote control code in it.
+    #[cfg(unix)]
     #[test]
     fn a_config_with_a_code_is_private() {
         use std::os::unix::fs::PermissionsExt;
@@ -404,6 +405,7 @@ mod tests {
     }
 
     /// Dotfiles kept somewhere else, with a link here.
+    #[cfg(unix)]
     #[test]
     fn a_linked_config_stays_a_link() {
         let dir = tempfile::tempdir().unwrap();

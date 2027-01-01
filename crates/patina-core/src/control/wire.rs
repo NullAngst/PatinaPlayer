@@ -4,8 +4,6 @@
 //! has no word for.
 
 use std::collections::{BTreeSet, HashSet};
-use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
@@ -14,11 +12,13 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::locks::LockExt;
+use crate::path_bytes::{bytes_path, path_bytes};
 
 // ----- Paths -----
 
-/// A path: text where it is text, else its bytes. Linux file names can be
-/// anything, and a song with an odd one has to come back as itself.
+/// A path: text where it is text, else its bytes, parted by "/" whatever
+/// this system does, so the other one can take it apart. Linux file names
+/// can be anything, and a song with an odd one has to come back as itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WirePath(pub PathBuf);
 
@@ -67,16 +67,17 @@ pub mod path {
     use super::*;
 
     pub fn serialize<S: Serializer>(p: &Path, s: S) -> Result<S::Ok, S::Error> {
-        match p.to_str() {
-            Some(t) => s.serialize_str(t),
-            None => p.as_os_str().as_bytes().serialize(s),
+        let b = path_bytes(p);
+        match std::str::from_utf8(&b) {
+            Ok(t) => s.serialize_str(t),
+            Err(_) => b.serialize(s),
         }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<PathBuf, D::Error> {
         Ok(match PathForm::deserialize(d)? {
-            PathForm::Text(t) => t.into(),
-            PathForm::Bytes(b) => OsString::from_vec(b).into(),
+            PathForm::Text(t) => bytes_path(t.into_bytes()),
+            PathForm::Bytes(b) => bytes_path(b),
         })
     }
 }
@@ -210,7 +211,7 @@ mod tests {
     #[test]
     fn odd_file_names_come_back_as_themselves() {
         for bytes in [&b"/music/Bj\xf6rk.flac"[..], "/music/Björk.flac".as_bytes()] {
-            let p = WirePath(OsString::from_vec(bytes.to_vec()).into());
+            let p = WirePath(bytes_path(bytes.to_vec()));
             let s = serde_json::to_string(&p).unwrap();
             assert_eq!(serde_json::from_str::<WirePath>(&s).unwrap(), p, "{s}");
         }

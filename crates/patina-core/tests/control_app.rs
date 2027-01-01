@@ -286,7 +286,7 @@ fn a_long_list_isnt_sent_again_for_one_row() {
     // The last of them is there to be played.
     db.execute(
         "UPDATE tracks SET path = ?1 WHERE title = 'Song 3000'",
-        [song.as_os_str().as_encoded_bytes()],
+        [&*patina_core::path_bytes::path_bytes(&song)],
     )
     .unwrap();
     let mut far = h.control();

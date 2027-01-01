@@ -16,6 +16,8 @@ use std::ptr;
 
 use libloading::{Library, Symbol};
 
+use crate::path_bytes::{bytes_path, path_bytes};
+
 /// Handles to libgpod's own objects. They're only good while the database
 /// they came from is open: every one comes from [`Gpod::parse`] or a call
 /// on what it returned, and none outlives the [`Gpod::free`] that ends it.
@@ -140,8 +142,7 @@ fn cstr(s: &str) -> CString {
 }
 
 fn path_cstr(p: &Path) -> CString {
-    use std::os::unix::ffi::OsStrExt;
-    CString::new(p.as_os_str().as_bytes().to_vec()).unwrap_or_default()
+    CString::new(path_bytes(p).into_owned()).unwrap_or_default()
 }
 
 impl Gpod {
@@ -336,7 +337,6 @@ impl Gpod {
 
     /// Where a track's file is on the mounted iPod.
     pub fn file_on_ipod(&self, t: Track) -> Option<std::path::PathBuf> {
-        use std::os::unix::ffi::OsStringExt;
         unsafe {
             let p = (self.filename)(t.0);
             if p.is_null() {
@@ -344,7 +344,7 @@ impl Gpod {
             }
             let v = CStr::from_ptr(p).to_bytes().to_vec();
             (self.gfree)(p.cast());
-            Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(v)))
+            Some(bytes_path(v))
         }
     }
 

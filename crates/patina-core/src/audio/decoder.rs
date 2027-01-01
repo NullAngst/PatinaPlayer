@@ -137,10 +137,12 @@ const DAMAGED_MAX: u32 = 500;
 
 /// Have FFmpeg open a file. Its wrapper only takes a name that's text, and
 /// panics at any other. A file can have one that isn't (from an old disk,
-/// say), so that's opened here and read through.
+/// say), so that's opened here and read through. So is every file where
+/// FFmpeg having it open would keep others from replacing it.
 pub(crate) fn file_input(path: &Path) -> Result<ffmpeg::format::context::Input, DecodeError> {
     init_ffmpeg();
-    if let Some(name) = path.to_str().filter(|n| !n.contains('\0')) {
+    let here = crate::system::get().open_files_here;
+    if !here && let Some(name) = path.to_str().filter(|n| !n.contains('\0')) {
         return Ok(ffmpeg::format::input(name)?);
     }
     let file = std::io::BufReader::new(std::fs::File::open(path)?);

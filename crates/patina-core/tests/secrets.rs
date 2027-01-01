@@ -1,6 +1,7 @@
 //! The keyring path of [`patina_core::secrets`], against a small Secret
 //! Service of our own on a private D-Bus: store, find, replace, unlock
 //! through a prompt, and delete. Skipped when `dbus-daemon` isn't installed.
+#![cfg(unix)]
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};

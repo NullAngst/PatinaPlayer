@@ -24,6 +24,7 @@ use super::{Browser, Item, ViewPrefs, tracks_of};
 use crate::library::marks::FavKind;
 use crate::library::search::plain;
 use crate::library::{AlbumSort, ArtistMode, ArtistRow, Library, TrackRow};
+use crate::path_bytes::{bytes_path, path_bytes};
 
 /// A list gets at most this many rows in the car.
 pub const MAX: usize = 200;
@@ -128,14 +129,12 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 }
 
 fn dir_id(p: &std::path::Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    format!("dir:{}", hex(p.as_os_str().as_bytes()))
+    format!("dir:{}", hex(&path_bytes(p)))
 }
 
 fn dir_of(id: &str) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
     let b = unhex(id.strip_prefix("dir:")?)?;
-    Some(PathBuf::from(std::ffi::OsString::from_vec(b)))
+    Some(bytes_path(b))
 }
 
 fn songs_line(n: usize) -> String {
@@ -166,13 +165,10 @@ fn track_items(list: &str, tracks: &[TrackRow]) -> Vec<AutoItem> {
 fn favorite_item(lib: &Library, kind: FavKind, key: &[u8], label: &str) -> Option<Item> {
     let key_str = String::from_utf8_lossy(key).into_owned();
     Some(match kind {
-        FavKind::Folder => {
-            use std::os::unix::ffi::OsStringExt;
-            Item::Dir {
-                path: PathBuf::from(std::ffi::OsString::from_vec(key.to_vec())),
-                name: label.to_string(),
-            }
-        }
+        FavKind::Folder => Item::Dir {
+            path: bytes_path(key.to_vec()),
+            name: label.to_string(),
+        },
         FavKind::Album => Item::Album(lib.album(&key_str).ok().flatten()?),
         FavKind::Artist => Item::Artist(ArtistRow {
             name: key_str,

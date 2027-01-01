@@ -1,6 +1,6 @@
 # PatinaPlayer
 
-PatinaPlayer is a music player for Linux and Android, for people who have their own music and want one good place to play all of it.
+PatinaPlayer is a music player for Linux and Android, for people who have their own music and want one good place to play all of it. There's an experimental version for Windows too.
 
 ![PatinaPlayer: a copper cassette behind green waves](assets/banner.svg)
 
@@ -26,7 +26,7 @@ Maybe your music is a folder of FLACs. Maybe it's a Navidrome box in the closet,
 
 **It leaves you alone.** Delete something by mistake and you press Undo, instead of answering "Are you sure?" every time. Lyrics show when you ask for them. It stays quick, too: with 85,000 songs in the library, a search takes less than a tenth of a second.
 
-What it isn't: it doesn't play from Spotify or any other streaming service, and there's no version for Windows, Mac or iPhone.
+What it isn't: it doesn't play from Spotify or any other streaming service, and there's no version for Mac or iPhone.
 
 ## Three layouts
 
@@ -75,7 +75,7 @@ It has a second look, Minimal, for when all of that is too much: one color from 
 
 ## Getting it
 
-Everything is on the [Releases](https://github.com/NullAngst/PatinaPlayer/releases/latest) page. On Linux, take the Flatpak if you want updates to come on their own, or the AppImage if you want one file and nothing to install. On a phone, take the APK. For a TV or a server there's a small version that plays what your computer or phone sends it.
+Everything is on the [Releases](https://github.com/NullAngst/PatinaPlayer/releases/latest) page. On Linux, take the Flatpak if you want updates to come on their own, or the AppImage if you want one file and nothing to install. On a phone, take the APK. On Windows, take the EXE. For a TV or a server there's a small version that plays what your computer or phone sends it.
 
 ### The Flatpak
 
@@ -153,13 +153,27 @@ Download `PatinaPlayer-<version>-freebsd-amd64.tar.gz` from Releases.
 
 FFmpeg is built in, as in the AppImage. Sound goes through PipeWire when it's running, and through alsa-lib otherwise, which plays to OSS on FreeBSD. The tray icon needs a desktop with StatusNotifierItem (Plasma, or a panel plugin for it). This build is made in a FreeBSD VM on every release; I don't run FreeBSD myself, so tell me if something's off.
 
-To build it yourself, see [Releases_Readme.md](Releases_Readme.md).
+### Windows (experimental)
+
+Download `PatinaPlayer-<version>-windows-x86_64.exe` from Releases. It's for 64-bit Windows 10 and 11, and it's the desktop app in one file, with nothing to install.
+
+THIS ONE IS EXPERIMENTAL. It's tested automatically on GitHub's Windows machines, but nobody has used it on a real Windows PC yet. If something's off, [tell me](https://github.com/NullAngst/PatinaPlayer/issues), and attach a log: `PatinaPlayer-<version>-windows-x86_64.exe --log log.txt` writes one.
+
+1. Put it in a folder of your own, like `C:\Apps\PatinaPlayer`, and open it.
+2. Windows says "Windows protected your PC", since the EXE isn't signed. Click More info, then Run anyway. If it doesn't give you Run anyway, right-click the file, open Properties, check Unblock and click OK.
+3. For an update, put the new EXE in place of the old one.
+
+Your settings are in `%APPDATA%\patinaplayer`, and the library, downloads and cache are in `%LOCALAPPDATA%\patinaplayer`. Deleting those two and the EXE removes all of it. Passwords for your servers are in Credential Manager, under Generic Credentials, as "PatinaPlayer: ...".
+
+It doesn't have the iPod sync or the terminal app. If you have your own certificate authority, add it to Windows' trusted ones, since radio streams only go by those. Everything else here goes for it too, where Linux isn't named.
+
+To build it yourself, see [Windows/README.md](Windows/README.md) for this one and [Releases_Readme.md](Releases_Readme.md) for the rest.
 
 ## First run
 
 Both apps work the same here. They share the config and the library, though you'd only run one at a time.
 
-1. Run it once: `patinaplayer` (or `patinaplayer-tui`). That writes `~/.config/patinaplayer/config.toml`, with your Music folder (`xdg-user-dir MUSIC`) already in it if your system has one.
+1. Run it once: `patinaplayer` (or `patinaplayer-tui`). That writes `~/.config/patinaplayer/config.toml`, with your Music folder (`xdg-user-dir MUSIC`) already in it if your system has one. On Windows, open the EXE instead, and that file is `%APPDATA%\patinaplayer\config.toml`.
 2. To add another folder, open the All sources button beside the search, choose Add music, then A folder. On the Record Wall, that button is in the list of places, behind the big button at the bottom left. The scan starts right away. In the terminal app, or if you'd rather type the path, it's in Settings, under Library.
 
 From the command line, if you'd rather: `patinaplayer --add-folder /mnt/storage/music` adds one and exits, and `--remove-folder` takes one out.
@@ -783,7 +797,7 @@ On Android all of it lives in the app's private storage.
 - Plex is built from Plex's published API and tested against a stand-in that follows it, not yet against a real Plex Media Server. Some developers report that a server token plex.tv hands out for a Plex JWT gets refused by their server; the app then tries the account's token, and if that's refused too, Add by hand with a classic token works. Plex has no favorites, so stars don't sync with it, and no saved play queue. Plex's podcasts and its Live TV aren't music libraries and don't come across.
 - A Plex conversion comes as HLS segments (the only way Plex's docs offer it), joined into one file as it downloads, so like any conversion it seeks only as far as what's downloaded.
 - Icecast needs 2.4 or newer for its JSON status page. A stream that needs a password to listen won't play.
-- Metered connections are only detected through NetworkManager.
+- On Linux, metered connections are only detected through NetworkManager.
 - inotify needs one watch per folder, so a very large library can run past `fs.inotify.max_user_watches`. The app says so if it does, and raising the limit with `sysctl` fixes it.
 - On Android, a library backup can be saved but not restored from the app yet.
 - On Android, folders are added by path, so a folder from a cloud app's storage provider can't go in. Add that music through a server instead. Bit-perfect depends on the phone's maker offering it.
@@ -798,11 +812,12 @@ On Android all of it lives in the app's private storage.
 - Output On has been measured with two players on one computer through PipeWire, where they stayed within 0.1 ms of what was set. It hasn't been measured across a real house yet, or on ALSA and Android sound cards, Chromecasts, DLNA speakers and Snapcast.
 - With Output On, a Chromecast or a DLNA speaker is muted for the second or two it takes to line up. If the app is killed right then, it can stay muted until you turn it back up.
 - With remote control on, whoever has the code can do anything the app can, deleting playlists and removing folders included. Give it only to people you'd let do that, and make a new one in Settings if it gets out. Everything between the two players is encrypted, and saved server passwords are never sent. A controller gets the pictures of your music, and no other files unless it adds a folder. The code sits in `config.toml` as written, which only you can read. Finding players and devices needs multicast (mDNS, SSDP), like finding DLNA servers.
+- The Windows version is experimental. Its sound, library and passwords are tested on GitHub's Windows machines and through a virtual sound card, and nobody has used it on a real PC yet. Bit-perfect, Output On, the media panel and a real DAC being unplugged are the parts I'd trust least. Nobody has heard bit-perfect there at all.
 - Crossfeed is a simple bs2b-style crossfeed, not a measured head model. Width, balance and crossfeed only touch stereo; anything with more channels passes through untouched.
 
 ## When it crashes
 
-A crash writes what happened, with a backtrace, to `crash.txt` in the app's data folder (`~/.local/share/patinaplayer`, or the app's own storage on Android). The next start says so, and moves it to `last-crash.txt`, which is the file to attach to a bug report. The log has it too. Since a crash on one of the app's threads no longer takes the window down with it, the app may carry on: restarting it is still the safe thing to do.
+A crash writes what happened, with a backtrace, to `crash.txt` in the app's data folder (`~/.local/share/patinaplayer`, `%LOCALAPPDATA%\patinaplayer` on Windows, or the app's own storage on Android). The next start says so, and moves it to `last-crash.txt`, which is the file to attach to a bug report. The log has it too. Since a crash on one of the app's threads no longer takes the window down with it, the app may carry on: restarting it is still the safe thing to do.
 
 ## More
 
